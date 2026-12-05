@@ -1,0 +1,53 @@
+name: Semiannual Maintenance Update
+
+on:
+  schedule:
+    - cron: "0 14 1 6,12 *" # June 1 & December 1 at 14:00 UTC
+  workflow_dispatch:
+    inputs:
+      bump_rezmason:
+        description: "Update pinned Rezmason/matrix commit if upstream has new commits"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  maintenance:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Refresh dependencies, rebuild both RIDs, and run self-tests
+        id: refresh
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $bumpRaw = "${{ inputs.bump_rezmason }}"
+          $bump = if ([string]::IsNullOrWhiteSpace($bumpRaw)) { $true } else { [System.Convert]::ToBoolean($bumpRaw) }
+          ./scripts/Run-SemiannualRefresh.ps1 `
+            -BumpRezmason:$bump `
+            -PrBodyPath "${{ runner.temp }}/semiannual-pr-body.md" `
+            -StepSummaryPath $env:GITHUB_STEP_SUMMARY `
+            -GitHubOutputPath $env:GITHUB_OUTPUT
+
+      - name: Open automated maintenance PR
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: chore/semiannual-update
+          delete-branch: true
+          author: "nonlinearsugar <81880476+nonlinearsugar@users.noreply.github.com>"
+          committer: "nonlinearsugar <81880476+nonlinearsugar@users.noreply.github.com>"
+          commit-message: "chore: semiannual maintenance update (v${{ steps.refresh.outputs.next_version }})"
+          title: "chore: semiannual maintenance update (v${{ steps.refresh.outputs.next_version }})"
+          body-path: ${{ runner.temp }}/semiannual-pr-body.md
+          draft: false

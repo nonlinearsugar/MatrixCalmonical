@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00E676.svg)](LICENSE)
 [![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64%20%2F%20ARM64)-0078D6.svg)](https://github.com/nonlinearsugar/MatrixCanonical/releases)
-[![.NET 8 Single-File](https://img.shields.io/badge/.NET%208-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCanonical/MatrixCanonical.csproj)
+[![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCanonical/MatrixCanonical.csproj)
 [![100% Offline](https://img.shields.io/badge/Network-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](#zero-telemetry--100-offline)
 
 Zero-daemon, 100% offline, standalone single-file Windows 10/11 GPU screensaver powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) shader & digital-rain engine — engineered with 120Hz+ multi-monitor VSync locking, DisplayID/EDID/DXGI per-monitor OLED burn-in protection, DPI-calibrated symbol sizing, and an instant-hot-swap dark Settings UI.
@@ -82,7 +82,7 @@ Also included: `classic` (*Reloaded* 2D), `megacity` (*Revolutions*), and `night
 
 ## Building from Source
 
-Requires the **.NET 8 SDK** (`net8.0-windows`) on Windows:
+Requires the **.NET 10 SDK** (`net10.0-windows`) on Windows:
 
 ```powershell
 # Clone Rezmason/matrix at pinned audited commit
