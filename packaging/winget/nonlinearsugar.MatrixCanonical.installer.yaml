@@ -8,9 +8,9 @@ Commands:
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/nonlinearsugar/MatrixCanonical/releases/download/v1.0.0/MatrixCanonical-win-x64.scr
-  InstallerSha256: <X64_SHA256>
+  InstallerSha256: 1E6355B76DEB3EA89B594D50D1F39B4A0403E6FC71CF7EF17B2A6BC0CD4A1CBB
 - Architecture: arm64
   InstallerUrl: https://github.com/nonlinearsugar/MatrixCanonical/releases/download/v1.0.0/MatrixCanonical-win-arm64.scr
-  InstallerSha256: <ARM64_SHA256>
+  InstallerSha256: 88AD56539DF853D91DACC94300CDD8EC6E9ED08D01BE7FF69F536DF368543540
 ManifestType: installer
 ManifestVersion: 1.6.0
