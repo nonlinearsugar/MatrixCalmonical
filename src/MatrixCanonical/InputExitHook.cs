@@ -1,0 +1,168 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace MatrixCanonical;
+
+public sealed class InputExitHook : IDisposable
+{
+    private const int GracePeriodMs = 1500;
+    private const double MouseMoveThresholdPx = 18.0;
+
+    private readonly NativeWin32.LowLevelHookProc _keyboardProc;
+    private readonly NativeWin32.LowLevelHookProc _mouseProc;
+    private readonly Stopwatch _uptime = new();
+
+    private Thread? _hookThread;
+    private uint _hookThreadId;
+    private IntPtr _keyboardHook = IntPtr.Zero;
+    private IntPtr _mouseHook = IntPtr.Zero;
+    private bool _hasAnchor;
+    private NativeWin32.POINT _anchor;
+    private volatile bool _triggered;
+    private volatile bool _disposed;
+
+    public event Action? ExitRequested;
+
+    public InputExitHook()
+    {
+        _keyboardProc = KeyboardHookCallback;
+        _mouseProc = MouseHookCallback;
+    }
+
+    public void Install()
+    {
+        if (_disposed || _hookThread is not null)
+        {
+            return;
+        }
+
+        _uptime.Restart();
+        using var ready = new ManualResetEventSlim(false);
+
+        _hookThread = new Thread(() =>
+        {
+            _hookThreadId = NativeWin32.GetCurrentThreadId();
+            IntPtr hMod = NativeWin32.GetModuleHandleW(null);
+            _keyboardHook = NativeWin32.SetWindowsHookExW(NativeWin32.WH_KEYBOARD_LL, _keyboardProc, hMod, 0);
+            _mouseHook = NativeWin32.SetWindowsHookExW(NativeWin32.WH_MOUSE_LL, _mouseProc, hMod, 0);
+            ready.Set();
+
+            try
+            {
+                while (!_disposed && NativeWin32.GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
+                {
+                    NativeWin32.TranslateMessage(ref msg);
+                    NativeWin32.DispatchMessageW(ref msg);
+                }
+            }
+            finally
+            {
+                if (_keyboardHook != IntPtr.Zero)
+                {
+                    NativeWin32.UnhookWindowsHookEx(_keyboardHook);
+                    _keyboardHook = IntPtr.Zero;
+                }
+                if (_mouseHook != IntPtr.Zero)
+                {
+                    NativeWin32.UnhookWindowsHookEx(_mouseHook);
+                    _mouseHook = IntPtr.Zero;
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "MatrixCanonical_InputHook",
+            Priority = ThreadPriority.Highest
+        };
+
+        _hookThread.Start();
+        ready.Wait(1000);
+    }
+
+    private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && !_triggered)
+        {
+            int msg = wParam.ToInt32();
+            if (msg == NativeWin32.WM_KEYDOWN || msg == NativeWin32.WM_SYSKEYDOWN)
+            {
+                var kb = Marshal.PtrToStructure<NativeWin32.KBDLLHOOKSTRUCT>(lParam);
+                if (kb.vkCode == NativeWin32.VK_ESCAPE || _uptime.ElapsedMilliseconds >= GracePeriodMs)
+                {
+                    TriggerExit();
+                }
+            }
+        }
+
+        return NativeWin32.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+    }
+
+    private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && !_triggered && _uptime.ElapsedMilliseconds >= GracePeriodMs)
+        {
+            int msg = wParam.ToInt32();
+            var info = Marshal.PtrToStructure<NativeWin32.MSLLHOOKSTRUCT>(lParam);
+
+            if (msg is NativeWin32.WM_LBUTTONDOWN
+                or NativeWin32.WM_RBUTTONDOWN
+                or NativeWin32.WM_MBUTTONDOWN
+                or NativeWin32.WM_XBUTTONDOWN
+                or NativeWin32.WM_MOUSEWHEEL
+                or NativeWin32.WM_MOUSEHWHEEL)
+            {
+                TriggerExit();
+            }
+            else if (msg == NativeWin32.WM_MOUSEMOVE)
+            {
+                if (!_hasAnchor)
+                {
+                    if (!NativeWin32.GetCursorPos(out _anchor))
+                    {
+                        _anchor = info.pt;
+                    }
+                    _hasAnchor = true;
+                }
+                else
+                {
+                    double dx = info.pt.X - _anchor.X;
+                    double dy = info.pt.Y - _anchor.Y;
+                    if (Math.Sqrt(dx * dx + dy * dy) > MouseMoveThresholdPx)
+                    {
+                        TriggerExit();
+                    }
+                }
+            }
+        }
+
+        return NativeWin32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+    }
+
+    private void TriggerExit()
+    {
+        if (_triggered)
+        {
+            return;
+        }
+        _triggered = true;
+        ExitRequested?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        _disposed = true;
+
+        uint tid = _hookThreadId;
+        if (tid != 0)
+        {
+            NativeWin32.PostThreadMessageW(tid, NativeWin32.WM_QUIT, UIntPtr.Zero, IntPtr.Zero);
+        }
+
+        try { _hookThread?.Join(500); } catch { }
+        _hookThread = null;
+    }
+}

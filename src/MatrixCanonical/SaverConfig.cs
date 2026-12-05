@@ -1,0 +1,245 @@
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace MatrixCanonical;
+
+public enum PowerProfileMode
+{
+    Auto,
+    Performance,
+    Efficiency
+}
+
+public enum MonitorPanelOverride
+{
+    Auto,
+    ForceOLED,
+    ForceLCD
+}
+
+public sealed record PresetVisualDefaults(
+    string Preset,
+    string DisplayName,
+    string DefaultFont,
+    bool Volumetric,
+    double SymbolSizeDip,
+    double AnimationSpeed,
+    double Density,
+    double FallSpeed,
+    double CycleSpeed,
+    double RaindropLength,
+    double BloomSize,
+    double BloomStrength,
+    double DitherMagnitude,
+    double SlantDegrees,
+    double ForwardSpeed,
+    double RippleSpeed,
+    double RippleIntensity);
+
+public sealed class SaverConfig
+{
+    private const int CurrentConfigVersion = 4;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public int ConfigVersion { get; set; } = CurrentConfigVersion;
+    public string Preset { get; set; } = "operator";
+    public string FontOverride { get; set; } = "";
+    public string Renderer { get; set; } = "regl";
+
+    public double SymbolSizeDip { get; set; } = 9.0;
+    public double AnimationSpeed { get; set; } = 1.0;
+    public double Density { get; set; } = 0.50;
+    public double FallSpeed { get; set; } = 0.20;
+    public double CycleSpeed { get; set; } = 0.0030;
+    public double RaindropLength { get; set; } = 1.5;
+    public double BloomSize { get; set; } = 0.38;
+    public double BloomStrength { get; set; } = 0.28;
+    public double DitherMagnitude { get; set; } = 0.08;
+    public double SlantDegrees { get; set; } = 0.0;
+    public bool GlyphFlip { get; set; } = false;
+    public double ForwardSpeed { get; set; } = 0.08;
+    public double RippleSpeed { get; set; } = 0.08;
+    public double RippleIntensity { get; set; } = 0.24;
+    public double MasterOpacity { get; set; } = 1.0;
+
+    public bool UseCustomColor { get; set; } = false;
+    public double CustomHueDegrees { get; set; } = 120.0;
+    public double CustomSaturation { get; set; } = 0.90;
+
+    public PowerProfileMode PowerMode { get; set; } = PowerProfileMode.Auto;
+    public int BlankAfterMinutes { get; set; } = 0;
+
+    public int OledOrbitXPx { get; set; } = 28;
+    public int OledOrbitYPx { get; set; } = 20;
+    public int OledOrbitPeriodSec { get; set; } = 180;
+
+    public Dictionary<string, MonitorPanelOverride> MonitorOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public static string ConfigFilePath =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "MatrixCanonical",
+            "config.json");
+
+    public static readonly IReadOnlyList<PresetVisualDefaults> CanonicalPresets =
+    [
+        new("operator",      "The Matrix (1999) — Operator",          "matrixcode",    false,  9.0, 1.00, 0.50, 0.200, 0.0030, 1.50, 0.38, 0.28, 0.08,  0.0, 0.08, 0.080, 0.24),
+        new("classic",       "The Matrix Reloaded (2003) — Classic",  "matrixcode",    false, 12.0, 1.00, 0.50, 0.100, 0.0100, 0.75, 0.32, 0.26, 0.08,  0.0, 0.08, 0.080, 0.24),
+        new("3d",            "The Matrix Reloaded (2003) — 3D",       "matrixcode",    true,   6.5, 1.00, 0.55, 0.125, 0.0075, 0.30, 0.35, 0.35, 0.08,  0.0, 0.06, 0.080, 0.24),
+        new("megacity",      "The Matrix Revolutions (2003) — Megacity","megacity",    false, 24.0, 0.50, 0.50, 0.150, 0.0150, 0.75, 0.36, 0.38, 0.08,  0.0, 0.08, 0.080, 0.24),
+        new("resurrections", "The Matrix Resurrections (2021)",       "resurrections", false, 13.5, 1.00, 0.50, 0.100, 0.0100, 0.75, 0.36, 0.38, 0.08,  0.0, 0.08, 0.080, 0.24),
+        new("nightmare",     "Lore Extra — Nightmare",                "gothic",        false, 16.0, 1.00, 0.65, 0.450, 0.1200, 0.50, 0.36, 0.40, 0.08, 22.5, 0.08, 0.080, 0.24),
+        new("paradise",      "Lore Extra — Paradise",                 "coptic",        false, 24.0, 1.00, 0.55, 0.020, 0.0025, 0.40, 0.32, 0.30, 0.08,  0.0, 0.08, 0.032, 0.22),
+    ];
+
+    public static readonly IReadOnlyList<string> AvailableFonts =
+    [
+        "",
+        "matrixcode",
+        "megacity",
+        "resurrections",
+        "gothic",
+        "coptic",
+        "neomatrixology",
+        "huberfishA",
+        "huberfishD"
+    ];
+
+    public static PresetVisualDefaults GetPresetDefaults(string preset) =>
+        CanonicalPresets.FirstOrDefault(p => string.Equals(p.Preset, preset, StringComparison.OrdinalIgnoreCase))
+        ?? CanonicalPresets[0];
+
+    public void ApplyPresetDefaults(string preset)
+    {
+        var d = GetPresetDefaults(preset);
+        Preset = d.Preset;
+        FontOverride = "";
+        SymbolSizeDip = d.SymbolSizeDip;
+        AnimationSpeed = d.AnimationSpeed;
+        Density = d.Density;
+        FallSpeed = d.FallSpeed;
+        CycleSpeed = d.CycleSpeed;
+        RaindropLength = d.RaindropLength;
+        BloomSize = d.BloomSize;
+        BloomStrength = d.BloomStrength;
+        DitherMagnitude = d.DitherMagnitude;
+        SlantDegrees = d.SlantDegrees;
+        ForwardSpeed = d.ForwardSpeed;
+        RippleSpeed = d.RippleSpeed;
+        RippleIntensity = d.RippleIntensity;
+    }
+
+    public static SaverConfig Load()
+    {
+        try
+        {
+            if (File.Exists(ConfigFilePath))
+            {
+                string json = File.ReadAllText(ConfigFilePath, Encoding.UTF8);
+                int diskVersion = 1;
+                using (var doc = JsonDocument.Parse(json))
+                {
+                    if (doc.RootElement.TryGetProperty("ConfigVersion", out var vProp) &&
+                        vProp.TryGetInt32(out int parsedVer))
+                    {
+                        diskVersion = parsedVer;
+                    }
+                }
+
+                var cfg = JsonSerializer.Deserialize<SaverConfig>(json, JsonOptions);
+                if (cfg is not null)
+                {
+                    cfg.MonitorOverrides ??= new(StringComparer.OrdinalIgnoreCase);
+                    if (diskVersion < CurrentConfigVersion)
+                    {
+                        cfg.ApplyPresetDefaults(cfg.Preset);
+                        cfg.ConfigVersion = CurrentConfigVersion;
+                        cfg.Save();
+                    }
+                    else
+                    {
+                        cfg.Sanitize();
+                    }
+                    return cfg;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to canonical defaults if config file is corrupt
+        }
+
+        var def = new SaverConfig();
+        def.Sanitize();
+        return def;
+    }
+
+    public void Save()
+    {
+        Sanitize();
+        string path = ConfigFilePath;
+        string dir = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(dir);
+
+        string tempPath = path + ".tmp";
+        string json = JsonSerializer.Serialize(this, JsonOptions);
+        File.WriteAllText(tempPath, json, Encoding.UTF8);
+        File.Move(tempPath, path, overwrite: true);
+    }
+
+    public SaverConfig Clone()
+    {
+        var copy = (SaverConfig)MemberwiseClone();
+        copy.MonitorOverrides = new Dictionary<string, MonitorPanelOverride>(MonitorOverrides, StringComparer.OrdinalIgnoreCase);
+        return copy;
+    }
+
+    public void Sanitize()
+    {
+        if (!CanonicalPresets.Any(p => string.Equals(p.Preset, Preset, StringComparison.OrdinalIgnoreCase)))
+        {
+            Preset = "operator";
+        }
+        else
+        {
+            Preset = GetPresetDefaults(Preset).Preset;
+        }
+
+        if (!string.IsNullOrEmpty(FontOverride) && !AvailableFonts.Contains(FontOverride, StringComparer.Ordinal))
+        {
+            FontOverride = "";
+        }
+
+        ConfigVersion = CurrentConfigVersion;
+        Renderer = string.Equals(Renderer, "webgpu", StringComparison.OrdinalIgnoreCase) ? "webgpu" : "regl";
+        SymbolSizeDip = Math.Clamp(SymbolSizeDip, 5.0, 64.0);
+        AnimationSpeed = Math.Clamp(AnimationSpeed, 0.10, 3.00);
+        Density = Math.Clamp(Density, 0.15, 2.50);
+        FallSpeed = Math.Clamp(FallSpeed, 0.005, 3.00);
+        CycleSpeed = Math.Clamp(CycleSpeed, 0.0005, 0.50);
+        RaindropLength = Math.Clamp(RaindropLength, 0.10, 5.00);
+        BloomSize = Math.Clamp(BloomSize, 0.0, 1.0);
+        BloomStrength = Math.Clamp(BloomStrength, 0.0, 1.0);
+        DitherMagnitude = Math.Clamp(DitherMagnitude, 0.0, 0.50);
+        SlantDegrees = Math.Clamp(SlantDegrees, -90.0, 90.0);
+        ForwardSpeed = Math.Clamp(ForwardSpeed, 0.0, 2.00);
+        RippleSpeed = Math.Clamp(RippleSpeed, 0.0, 1.00);
+        RippleIntensity = Math.Clamp(RippleIntensity, 0.0, 0.80);
+        MasterOpacity = Math.Clamp(MasterOpacity, 0.05, 1.0);
+
+        CustomHueDegrees = Math.Clamp(CustomHueDegrees, 0.0, 360.0);
+        CustomSaturation = Math.Clamp(CustomSaturation, 0.0, 1.0);
+        BlankAfterMinutes = Math.Clamp(BlankAfterMinutes, 0, 240);
+
+        OledOrbitXPx = Math.Clamp(OledOrbitXPx, 0, 120);
+        OledOrbitYPx = Math.Clamp(OledOrbitYPx, 0, 90);
+        OledOrbitPeriodSec = Math.Clamp(OledOrbitPeriodSec, 30, 900);
+    }
+}

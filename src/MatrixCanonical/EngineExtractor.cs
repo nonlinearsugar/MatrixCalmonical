@@ -1,0 +1,188 @@
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace MatrixCanonical;
+
+public static class EngineExtractor
+{
+    private const string ResourceName = "MatrixCanonical.Assets.EngineBundle.zip";
+    private const string HashResourceName = "MatrixCanonical.Assets.EngineBundle.sha256";
+    private const string StampFileName = ".bundle.sha256";
+
+    public static string EngineDirectory =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MatrixCanonical",
+            "engine");
+
+    public static string EnsureExtracted()
+    {
+        var assembly = Assembly.GetExecutingAssembly();
+        string? embeddedSha = null;
+        using (var hashStream = assembly.GetManifestResourceStream(HashResourceName))
+        {
+            if (hashStream is not null)
+            {
+                using var reader = new StreamReader(hashStream, Encoding.ASCII);
+                embeddedSha = reader.ReadToEnd().Trim();
+            }
+        }
+
+        string targetDir = EngineDirectory;
+        string stampPath = Path.Combine(targetDir, StampFileName);
+        string indexPath = Path.Combine(targetDir, "index.html");
+        string noticesPath = Path.Combine(targetDir, "THIRD_PARTY_NOTICES.md");
+
+        if (!string.IsNullOrEmpty(embeddedSha) &&
+            Directory.Exists(targetDir) &&
+            File.Exists(stampPath) &&
+            File.Exists(indexPath) &&
+            File.Exists(noticesPath))
+        {
+            string existing = File.ReadAllText(stampPath, Encoding.ASCII).Trim();
+            if (string.Equals(existing, embeddedSha, StringComparison.OrdinalIgnoreCase))
+            {
+                return targetDir;
+            }
+        }
+
+        using var stream = assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidOperationException($"Embedded engine bundle '{ResourceName}' not found.");
+
+        string bundleSha = embeddedSha ?? "";
+        if (string.IsNullOrEmpty(bundleSha))
+        {
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            bundleSha = Convert.ToHexString(SHA256.HashData(ms.ToArray())).ToLowerInvariant();
+            stream.Position = 0;
+
+            if (Directory.Exists(targetDir) &&
+                File.Exists(stampPath) &&
+                File.Exists(indexPath) &&
+                File.Exists(noticesPath))
+            {
+                string existing = File.ReadAllText(stampPath, Encoding.ASCII).Trim();
+                if (string.Equals(existing, bundleSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    return targetDir;
+                }
+            }
+        }
+
+        string parentDir = Path.GetDirectoryName(targetDir)!;
+        Directory.CreateDirectory(parentDir);
+
+        string stagingDir = Path.Combine(parentDir, $"engine.staging.{Environment.ProcessId}");
+        if (Directory.Exists(stagingDir))
+        {
+            Directory.Delete(stagingDir, recursive: true);
+        }
+        Directory.CreateDirectory(stagingDir);
+
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            foreach (var entry in archive.Entries)
+            {
+                if (string.IsNullOrEmpty(entry.Name))
+                {
+                    continue;
+                }
+
+                string relativePath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
+                string destPath = Path.GetFullPath(Path.Combine(stagingDir, relativePath));
+                if (!destPath.StartsWith(Path.GetFullPath(stagingDir), StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException($"Unsafe zip entry path: {entry.FullName}");
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+                entry.ExtractToFile(destPath, overwrite: true);
+            }
+        }
+
+        File.WriteAllText(Path.Combine(stagingDir, StampFileName), bundleSha, Encoding.ASCII);
+
+        if (Directory.Exists(targetDir))
+        {
+            string backupDir = Path.Combine(parentDir, $"engine.old.{Environment.ProcessId}");
+            if (Directory.Exists(backupDir))
+            {
+                try { Directory.Delete(backupDir, recursive: true); } catch { }
+            }
+
+            try
+            {
+                Directory.Move(targetDir, backupDir);
+                Directory.Move(stagingDir, targetDir);
+                try { Directory.Delete(backupDir, recursive: true); } catch { }
+            }
+            catch
+            {
+                // Fallback if targetDir is locked by another process: copy files in-place
+                CopyDirectoryOverwrite(stagingDir, targetDir);
+                try { Directory.Delete(stagingDir, recursive: true); } catch { }
+            }
+        }
+        else
+        {
+            Directory.Move(stagingDir, targetDir);
+        }
+
+        if (!File.Exists(indexPath))
+        {
+            throw new FileNotFoundException("Extracted engine bundle is missing index.html.", indexPath);
+        }
+
+        return targetDir;
+    }
+
+    public static string ReadThirdPartyNotices()
+    {
+        try
+        {
+            string dir = EnsureExtracted();
+            string path = Path.Combine(dir, "THIRD_PARTY_NOTICES.md");
+            if (File.Exists(path))
+            {
+                return File.ReadAllText(path, Encoding.UTF8);
+            }
+        }
+        catch
+        {
+            // Fall through to direct embedded zip read
+        }
+
+        var assembly = Assembly.GetExecutingAssembly();
+        using var stream = assembly.GetManifestResourceStream(ResourceName);
+        if (stream is null)
+        {
+            return "Rezmason/matrix (MIT License) - https://github.com/Rezmason/matrix";
+        }
+
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        var entry = archive.GetEntry("THIRD_PARTY_NOTICES.md");
+        if (entry is null)
+        {
+            return "Rezmason/matrix (MIT License) - https://github.com/Rezmason/matrix";
+        }
+
+        using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    private static void CopyDirectoryOverwrite(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        foreach (string file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(sourceDir, file);
+            string dest = Path.Combine(destDir, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(file, dest, overwrite: true);
+        }
+    }
+}

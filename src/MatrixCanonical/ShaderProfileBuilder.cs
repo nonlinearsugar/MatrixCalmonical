@@ -1,0 +1,584 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Forms;
+
+namespace MatrixCanonical;
+
+public enum ProtectionMode
+{
+    LcdCanonical,
+    Oled2dLissajousOrbit,
+    Oled3dVolumetricDrift
+}
+
+public enum EffectivePowerProfile
+{
+    HighPerf,
+    LowPower
+}
+
+public sealed record RenderProfile(
+    DisplayDescriptor Display,
+    EffectivePowerProfile PowerProfile,
+    ProtectionMode ProtectionMode,
+    string Renderer,
+    bool Volumetric,
+    double SymbolSizeDip,
+    int EffectiveColumns,
+    double AnimationSpeed,
+    double TargetFps,
+    double ResolutionScale,
+    double DitherMagnitude,
+    double BloomSize,
+    double BloomStrength,
+    double BrightnessGain,
+    double MasterOpacity,
+    int OrbitXPx,
+    int OrbitYPx,
+    int OrbitPeriodSec,
+    double DriftPercent,
+    int DriftPeriodSec,
+    string EngineUrl,
+    string QueryString,
+    string StructuralKey,
+    string PipelineKey,
+    string ColorKey,
+    string LiveUniformsJson,
+    string LiveProtectionJson);
+
+public static class ShaderProfileBuilder
+{
+    public const string VirtualHostName = "matrix.app.example";
+
+    public static EffectivePowerProfile ResolvePowerProfile(SaverConfig config)
+    {
+        return config.PowerMode switch
+        {
+            PowerProfileMode.Performance => EffectivePowerProfile.HighPerf,
+            PowerProfileMode.Efficiency => EffectivePowerProfile.LowPower,
+            _ => SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline
+                ? EffectivePowerProfile.LowPower
+                : EffectivePowerProfile.HighPerf
+        };
+    }
+
+    public static RenderProfile Build(
+        SaverConfig config,
+        DisplayDescriptor display,
+        EffectivePowerProfile? forcedPower = null,
+        string? rendererOverride = null,
+        System.Drawing.Size? previewDipSize = null,
+        bool preload = false,
+        bool paused = false)
+    {
+        config.Sanitize();
+        var power = forcedPower ?? ResolvePowerProfile(config);
+        string preset = config.Preset;
+        bool isOperator = string.Equals(preset, "operator", StringComparison.OrdinalIgnoreCase);
+        bool is3dPreset = string.Equals(preset, "3d", StringComparison.OrdinalIgnoreCase);
+
+        string renderer = !string.IsNullOrWhiteSpace(rendererOverride)
+            ? rendererOverride
+            : config.Renderer;
+
+        double nativeHz = Math.Max(30.0, display.RefreshRateHz);
+        double targetFps = power == EffectivePowerProfile.LowPower
+            ? Math.Min(45.0, nativeHz)
+            : nativeHz;
+
+        double resolution = power == EffectivePowerProfile.LowPower ? 0.60 : 1.0;
+
+        double bloomSize = config.BloomSize;
+        double bloomStrength = config.BloomStrength;
+        if (power == EffectivePowerProfile.LowPower)
+        {
+            bloomSize = Math.Min(bloomSize, 0.25);
+            bloomStrength = Math.Min(bloomStrength, 0.35);
+        }
+
+        double dither = config.DitherMagnitude;
+        bool volumetric = is3dPreset;
+        ProtectionMode protectionMode;
+        double brightnessGain;
+        int orbitX = 0;
+        int orbitY = 0;
+        int orbitPeriod = 180;
+        double driftPct = 0.0;
+        int driftPeriod = 240;
+
+        if (display.PanelTech == PanelTech.LCD)
+        {
+            protectionMode = ProtectionMode.LcdCanonical;
+            dither = Math.Max(dither, 0.08);
+            brightnessGain = 1.0;
+        }
+        else if (isOperator)
+        {
+            // OLED + 1999 operator: keep canonical 2D grid intact + 2D Lissajous pixel-orbit + 75-nit HDR / 0.52 sRGB cap
+            protectionMode = ProtectionMode.Oled2dLissajousOrbit;
+            volumetric = false;
+            bloomStrength = Math.Min(bloomStrength, 0.22);
+            brightnessGain = display.HdrActive
+                ? ComputeHdrBrightnessGain(75.0, display.SdrWhiteNits)
+                : 0.52;
+            orbitX = config.OledOrbitXPx;
+            orbitY = config.OledOrbitYPx;
+            orbitPeriod = config.OledOrbitPeriodSec;
+        }
+        else
+        {
+            // OLED + all other presets: force 3D volumetric camera drift + 100-nit HDR / 0.68 sRGB cap
+            protectionMode = ProtectionMode.Oled3dVolumetricDrift;
+            volumetric = true;
+            bloomStrength = Math.Min(bloomStrength, 0.30);
+            brightnessGain = display.HdrActive
+                ? ComputeHdrBrightnessGain(100.0, display.SdrWhiteNits)
+                : 0.68;
+            driftPct = 2.4;
+            driftPeriod = 240;
+        }
+
+        // Upstream js/config.js zeros bloomStrength when bloomSize <= 0
+        if (bloomSize <= 0.0)
+        {
+            bloomStrength = 0.0;
+        }
+
+        var (effectiveColumns, effectiveDensity) = ComputeCalibratedGrid(
+            config,
+            display,
+            volumetric,
+            previewDipSize);
+
+        string effectiveFont = ResolveEffectiveFont(config, preset);
+
+        string url = BuildEngineUrl(
+            config,
+            preset,
+            effectiveFont,
+            renderer,
+            volumetric,
+            effectiveColumns,
+            effectiveDensity,
+            targetFps,
+            resolution,
+            dither,
+            bloomSize,
+            bloomStrength,
+            preload,
+            paused);
+
+        int qIdx = url.IndexOf('?');
+        string queryString = qIdx >= 0 ? url[(qIdx + 1)..] : "";
+
+        string pipelineKey = string.Join(
+            "|",
+            preset,
+            effectiveFont,
+            volumetric ? "1" : "0",
+            effectiveColumns.ToString(CultureInfo.InvariantCulture),
+            volumetric ? Fmt(effectiveDensity) : "1",
+            Fmt(bloomSize),
+            bloomSize > 0.0 ? "1" : "0",
+            Fmt(resolution),
+            Fmt(targetFps));
+
+        string colorKey = string.Join(
+            "|",
+            config.UseCustomColor ? "1" : "0",
+            Fmt(config.CustomHueDegrees),
+            Fmt(config.CustomSaturation));
+
+        string structuralKey = string.Join(
+            "|",
+            renderer,
+            pipelineKey,
+            colorKey,
+            protectionMode.ToString());
+
+        string liveUniformsJson = JsonSerializer.Serialize(new
+        {
+            animationSpeed = config.AnimationSpeed,
+            fallSpeed = config.FallSpeed,
+            cycleSpeed = config.CycleSpeed,
+            raindropLength = config.RaindropLength,
+            rainDensity = volumetric ? 1.0 : config.Density,
+            rippleSpeed = config.RippleSpeed,
+            rippleIntensity = config.RippleIntensity,
+            slant = config.SlantDegrees * (Math.PI / 180.0),
+            glyphFlip = config.GlyphFlip,
+            forwardSpeed = config.ForwardSpeed,
+            bloomStrength,
+            ditherMagnitude = dither
+        });
+
+        string liveProtectionJson = JsonSerializer.Serialize(new
+        {
+            mode = protectionMode.ToString(),
+            brightnessGain,
+            opacity = config.MasterOpacity,
+            orbitXPx = orbitX,
+            orbitYPx = orbitY,
+            orbitPeriodSec = orbitPeriod,
+            driftPercent = driftPct,
+            driftPeriodSec = driftPeriod
+        });
+
+        return new RenderProfile(
+            display,
+            power,
+            protectionMode,
+            renderer,
+            volumetric,
+            config.SymbolSizeDip,
+            effectiveColumns,
+            config.AnimationSpeed,
+            targetFps,
+            resolution,
+            dither,
+            bloomSize,
+            bloomStrength,
+            brightnessGain,
+            config.MasterOpacity,
+            orbitX,
+            orbitY,
+            orbitPeriod,
+            driftPct,
+            driftPeriod,
+            url,
+            queryString,
+            structuralKey,
+            pipelineKey,
+            colorKey,
+            liveUniformsJson,
+            liveProtectionJson);
+    }
+
+    private static (int EffectiveColumns, double EffectiveDensity) ComputeCalibratedGrid(
+        SaverConfig config,
+        DisplayDescriptor display,
+        bool volumetric,
+        System.Drawing.Size? previewDipSize)
+    {
+        double dipW;
+        double dipH;
+        if (previewDipSize.HasValue)
+        {
+            dipW = Math.Max(160.0, previewDipSize.Value.Width);
+            dipH = Math.Max(120.0, previewDipSize.Value.Height);
+        }
+        else
+        {
+            double scale = Math.Max(0.5, display.DpiScale);
+            dipW = display.PhysicalBounds.Width / scale;
+            dipH = display.PhysicalBounds.Height / scale;
+        }
+
+        double symbolDip = Math.Clamp(config.SymbolSizeDip, 5.0, 64.0);
+        if (!volumetric)
+        {
+            // In 2D mode, Rezmason/matrix scales the square grid by max(viewportW, viewportH),
+            // so physical glyph size is uniform when numColumns tracks max(dipW, dipH) / symbolDip.
+            int cols2d = Math.Clamp((int)Math.Round(Math.Max(dipW, dipH) / symbolDip), 16, 768);
+            return (cols2d, config.Density);
+        }
+
+        // In 3D volumetric mode, perspective fovY=90° sizes glyphs by viewport height,
+        // and rainPass allocates numColumns * floor(numColumns * density) quads (O(N^2)).
+        int cols3d = Math.Clamp((int)Math.Round((dipH / symbolDip) * 1.15), 24, 260);
+        double maxSafeDensity = 32000.0 / Math.Max(1.0, (double)cols3d * cols3d);
+        double safeDensity = Math.Max(0.25, Math.Min(config.Density, maxSafeDensity));
+        return (cols3d, safeDensity);
+    }
+
+    public static double ComputeHdrBrightnessGain(double targetPeakNits, double sdrWhiteNits)
+    {
+        double clampedRatio = Math.Clamp(targetPeakNits / Math.Max(80.0, sdrWhiteNits), 0.08, 1.0);
+        return Math.Pow(clampedRatio, 1.0 / 2.2);
+    }
+
+    private static string ResolveEffectiveFont(SaverConfig config, string preset) =>
+        !string.IsNullOrWhiteSpace(config.FontOverride)
+            ? config.FontOverride
+            : (string.Equals(preset, "resurrections", StringComparison.OrdinalIgnoreCase) ? "resurrections" : "");
+
+    private static string BuildEngineUrl(
+        SaverConfig config,
+        string preset,
+        string effectiveFont,
+        string renderer,
+        bool volumetric,
+        int effectiveColumns,
+        double effectiveDensity,
+        double targetFps,
+        double resolution,
+        double dither,
+        double bloomSize,
+        double bloomStrength,
+        bool preload,
+        bool paused)
+    {
+        var query = new List<(string Key, string Value)>
+        {
+            ("version", preset),
+            ("renderer", renderer),
+            ("volumetric", volumetric ? "true" : "false"),
+            ("numColumns", effectiveColumns.ToString(CultureInfo.InvariantCulture)),
+            ("animationSpeed", Fmt(config.AnimationSpeed)),
+            ("fallSpeed", Fmt(config.FallSpeed)),
+            ("cycleSpeed", Fmt(config.CycleSpeed)),
+            ("raindropLength", Fmt(config.RaindropLength)),
+            ("rainDensity", volumetric ? "1" : Fmt(config.Density)),
+            ("rippleSpeed", Fmt(config.RippleSpeed)),
+            ("rippleIntensity", Fmt(config.RippleIntensity)),
+            ("rippleThickness", "0.38"),
+            ("bloomSize", Fmt(bloomSize)),
+            ("bloomStrength", Fmt(bloomStrength)),
+            ("ditherMagnitude", Fmt(dither)),
+            ("slant", Fmt(config.SlantDegrees)),
+            ("glyphFlip", config.GlyphFlip ? "true" : "false"),
+            ("fps", Fmt(targetFps)),
+            ("resolution", Fmt(resolution)),
+            ("skipIntro", "true"),
+            ("suppressWarnings", "true")
+        };
+
+        if (!string.IsNullOrWhiteSpace(effectiveFont))
+        {
+            query.Add(("font", effectiveFont));
+        }
+
+        if (volumetric)
+        {
+            query.Add(("density", Fmt(effectiveDensity)));
+            query.Add(("forwardSpeed", Fmt(config.ForwardSpeed)));
+        }
+
+        if (config.UseCustomColor)
+        {
+            string h = Fmt(config.CustomHueDegrees / 360.0);
+            string s = Fmt(config.CustomSaturation);
+            string palette = $"{h},{s},0.0,0.0,{h},{s},0.2,0.2,{h},{s},0.7,0.7,{h},{s},0.85,0.95";
+            string cursor = $"{h},{s},0.82";
+            query.Add(("paletteHSL", palette));
+            query.Add(("cursorHSL", cursor));
+        }
+
+        if (preload)
+        {
+            query.Add(("preload", "true"));
+        }
+
+        if (paused)
+        {
+            query.Add(("paused", "true"));
+        }
+
+        var sb = new StringBuilder($"https://{VirtualHostName}/index.html?");
+        for (int i = 0; i < query.Count; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append('&');
+            }
+            sb.Append(Uri.EscapeDataString(query[i].Key));
+            sb.Append('=');
+            sb.Append(Uri.EscapeDataString(query[i].Value));
+        }
+        return sb.ToString();
+    }
+
+    public static string BuildProtectionScript(RenderProfile profile, bool hideCursor)
+    {
+        string mode = profile.ProtectionMode.ToString();
+        string gain = Fmt(profile.BrightnessGain);
+        string opacity = Fmt(profile.MasterOpacity);
+        string orbitX = profile.OrbitXPx.ToString(CultureInfo.InvariantCulture);
+        string orbitY = profile.OrbitYPx.ToString(CultureInfo.InvariantCulture);
+        string orbitPeriod = profile.OrbitPeriodSec.ToString(CultureInfo.InvariantCulture);
+        string driftPct = Fmt(profile.DriftPercent);
+        string driftPeriod = profile.DriftPeriodSec.ToString(CultureInfo.InvariantCulture);
+        string cursorCss = hideCursor ? "cursor: none !important;" : "";
+        string inputTrapJs = hideCursor ? """
+  let startWall = performance.now();
+  window.__mcResetInputGrace = () => { startWall = performance.now(); };
+  window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' || (performance.now() - startWall) >= 1500) {
+      post({ type: 'userInput' });
+    }
+  }, { capture: true, passive: true });
+  window.addEventListener('mousedown', () => {
+    if ((performance.now() - startWall) >= 1500) {
+      post({ type: 'userInput' });
+    }
+  }, { capture: true, passive: true });
+""" : "";
+
+        return $$"""
+(() => {
+  if (window.__mcInstalled) return;
+  window.__mcInstalled = true;
+  window.__mcErrors = [];
+
+  const post = (payload) => {
+    try {
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage(payload);
+      }
+    } catch {}
+  };
+
+{{inputTrapJs}}
+
+  window.addEventListener('error', (ev) => {
+    const msg = ev && ev.message ? String(ev.message) : 'window.error';
+    window.__mcErrors.push(msg);
+    post({ type: 'jsError', message: msg });
+  });
+
+  window.addEventListener('unhandledrejection', (ev) => {
+    const msg = ev && ev.reason ? String(ev.reason) : 'unhandledrejection';
+    window.__mcErrors.push(msg);
+    post({ type: 'jsError', message: msg });
+  });
+
+  const state = {
+    mode: '{{mode}}',
+    gain: {{gain}},
+    opacity: {{opacity}},
+    orbitX: {{orbitX}},
+    orbitY: {{orbitY}},
+    orbitPeriod: {{orbitPeriod}},
+    driftPct: {{driftPct}},
+    driftPeriod: {{driftPeriod}},
+  };
+
+  const syncStyle = () => {
+    if (!document.head) return;
+    const styleId = '__mc_protection_style';
+    let style = document.getElementById(styleId);
+    if (!style) {
+      style = document.createElement('style');
+      style.id = styleId;
+      document.head.appendChild(style);
+    }
+    const g = Number(state.gain).toFixed(4);
+    const o = Number(state.opacity).toFixed(4);
+    style.textContent = `
+      html, body {
+        background: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        user-select: none !important;
+        {{cursorCss}}
+      }
+      canvas {
+        display: block !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        transform-origin: center center !important;
+        will-change: transform !important;
+        filter: brightness(${g}) !important;
+        opacity: ${o} !important;
+      }
+    `;
+  };
+
+  let orbitRunning = false;
+  const orbitStart = performance.now();
+  const tickOrbit = (now) => {
+    const canvas = document.querySelector('canvas');
+    if (canvas) {
+      if (state.mode === 'LcdCanonical') {
+        if (canvas.style.transform) canvas.style.transform = '';
+      } else {
+        const vw = Math.max(window.innerWidth, 1);
+        const vh = Math.max(window.innerHeight, 1);
+        const elapsed = (now - orbitStart) / 1000.0;
+        if (state.mode === 'Oled2dLissajousOrbit') {
+          const ox = Number(state.orbitX) || 0;
+          const oy = Number(state.orbitY) || 0;
+          const op = Math.max(1, Number(state.orbitPeriod) || 180);
+          const overscan = Math.max(1.0 + (ox * 2.2) / vw, 1.0 + (oy * 2.2) / vh, 1.04);
+          const tx = Math.sin((2.0 * Math.PI * elapsed) / op) * ox;
+          const ty = Math.sin((2.0 * Math.PI * elapsed) / Math.max(1, op * 0.61803398875)) * oy;
+          canvas.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${overscan.toFixed(4)})`;
+        } else if (state.mode === 'Oled3dVolumetricDrift') {
+          const dp = Number(state.driftPct) || 0;
+          const dPer = Math.max(1, Number(state.driftPeriod) || 240);
+          const overscan = 1.0 + (dp * 2.3) / 100.0;
+          const dx = Math.sin((2.0 * Math.PI * elapsed) / dPer) * dp;
+          const dy = Math.sin((2.0 * Math.PI * elapsed) / Math.max(1, dPer * 0.61803398875)) * (dp * 0.72);
+          canvas.style.transform = `translate3d(${dx.toFixed(3)}vw, ${dy.toFixed(3)}vh, 0) scale(${overscan.toFixed(4)})`;
+        }
+      }
+    }
+    if (orbitRunning) {
+      requestAnimationFrame(tickOrbit);
+    }
+  };
+
+  const ensureOrbit = () => {
+    if (state.mode === 'LcdCanonical') {
+      const canvas = document.querySelector('canvas');
+      if (canvas && canvas.style.transform) canvas.style.transform = '';
+      orbitRunning = false;
+      return;
+    }
+    if (!orbitRunning) {
+      orbitRunning = true;
+      requestAnimationFrame(tickOrbit);
+    }
+  };
+
+  window.__mcUpdateProtection = (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    if (patch.mode !== undefined) state.mode = String(patch.mode);
+    if (patch.brightnessGain !== undefined) state.gain = Number(patch.brightnessGain);
+    if (patch.opacity !== undefined) state.opacity = Number(patch.opacity);
+    if (patch.orbitXPx !== undefined) state.orbitX = Number(patch.orbitXPx);
+    if (patch.orbitYPx !== undefined) state.orbitY = Number(patch.orbitYPx);
+    if (patch.orbitPeriodSec !== undefined) state.orbitPeriod = Number(patch.orbitPeriodSec);
+    if (patch.driftPercent !== undefined) state.driftPct = Number(patch.driftPercent);
+    if (patch.driftPeriodSec !== undefined) state.driftPeriod = Number(patch.driftPeriodSec);
+    syncStyle();
+    ensureOrbit();
+  };
+
+  const applyProtection = () => {
+    syncStyle();
+    ensureOrbit();
+
+    let announced = false;
+    const waitFrames = (remaining) => {
+      const c = document.querySelector('canvas');
+      if (c && c.width > 0 && c.height > 0 && remaining <= 0) {
+        ensureOrbit();
+        if (!announced) {
+          announced = true;
+          post({ type: 'firstFrame', width: c.width, height: c.height });
+        }
+        return;
+      }
+      requestAnimationFrame(() => waitFrames(Math.max(0, remaining - 1)));
+    };
+    requestAnimationFrame(() => waitFrames(1));
+  };
+
+  if (document.readyState !== 'loading') {
+    applyProtection();
+  } else {
+    document.addEventListener('DOMContentLoaded', applyProtection, { once: true });
+    window.addEventListener('load', applyProtection, { once: true });
+  }
+})();
+""";
+    }
+
+    private static string Fmt(double value) =>
+        value.ToString("0.####", CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: nonlinearsugar.MatrixCanonical
+PackageVersion: 1.0.0
+InstallerType: portable
+Commands:
+- matrixcanonical
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/nonlinearsugar/MatrixCanonical/releases/download/v1.0.0/MatrixCanonical-win-x64.scr
+  InstallerSha256: <X64_SHA256>
+- Architecture: arm64
+  InstallerUrl: https://github.com/nonlinearsugar/MatrixCanonical/releases/download/v1.0.0/MatrixCanonical-win-arm64.scr
+  InstallerSha256: <ARM64_SHA256>
+ManifestType: installer
+ManifestVersion: 1.6.0

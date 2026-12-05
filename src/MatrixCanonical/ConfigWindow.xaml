@@ -1,0 +1,736 @@
+<Window x:Class="MatrixCanonical.ConfigWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="MatrixCanonical — Screensaver Settings"
+        Width="1180"
+        Height="820"
+        MinWidth="960"
+        MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="#0B0F0D"
+        Foreground="#E8F3EC"
+        FontFamily="Segoe UI">
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="BgBrush" Color="#0B0F0D" />
+        <SolidColorBrush x:Key="CardBrush" Color="#131B16" />
+        <SolidColorBrush x:Key="InputBrush" Color="#19241E" />
+        <SolidColorBrush x:Key="BorderBrushDark" Color="#263B2F" />
+        <SolidColorBrush x:Key="TextBrush" Color="#E8F3EC" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#8BA597" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#00E676" />
+
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+
+        <Style x:Key="SectionHint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,-2,0,10" />
+        </Style>
+
+        <Style x:Key="ControlHint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#759182" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style TargetType="ToolTip">
+            <Setter Property="Background" Value="#141F19" />
+            <Setter Property="Foreground" Value="#E8F3EC" />
+            <Setter Property="BorderBrush" Value="#00E676" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="MaxWidth" Value="340" />
+        </Style>
+
+        <Style x:Key="CardBorder" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrushDark}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,4" />
+        </Style>
+
+        <Style TargetType="Slider">
+            <Setter Property="IsSnapToTickEnabled" Value="False" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="8,0" />
+        </Style>
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="#16201B" />
+            <Setter Property="Foreground" Value="#E8F3EC" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#21382B" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1A442D" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#E8F3EC" />
+            <Setter Property="Background" Value="#19241E" />
+            <Setter Property="BorderBrush" Value="#2B4637" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton"
+                                          Grid.Column="2"
+                                          Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Border"
+                                                Background="#19241E"
+                                                BorderBrush="#2B4637"
+                                                BorderThickness="1"
+                                                CornerRadius="4">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="24" />
+                                                </Grid.ColumnDefinitions>
+                                                <Path Grid.Column="1"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      Data="M 0 0 L 4 4 L 8 0 Z"
+                                                      Fill="#8BA597" />
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Border" Property="BorderBrush" Value="#00E676" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              Margin="8,3,28,3"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left" />
+                            <Popup x:Name="Popup"
+                                   Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Slide">
+                                <Grid x:Name="DropDown"
+                                      SnapsToDevicePixels="True"
+                                      MinWidth="{TemplateBinding ActualWidth}"
+                                      MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <Border x:Name="DropDownBorder"
+                                            Background="#16201B"
+                                            BorderBrush="#2E4A3B"
+                                            BorderThickness="1"
+                                            CornerRadius="4" />
+                                    <ScrollViewer Margin="2" SnapsToDevicePixels="True">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Grid>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkButton" TargetType="Button">
+            <Setter Property="Background" Value="#1B2821" />
+            <Setter Property="Foreground" Value="#E8F3EC" />
+            <Setter Property="BorderBrush" Value="#2E4A3B" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#00E676" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
+            <Setter Property="Background" Value="#00C853" />
+            <Setter Property="Foreground" Value="#04140B" />
+            <Setter Property="BorderBrush" Value="#00E676" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="430" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Column: Live Preview & Quick Actions -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="280" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Margin="0,0,0,2">
+                    <TextBlock Text="MATRIX CANONICAL"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Foreground="#00E676" />
+                    <TextBlock Text="Live GPU preview · adjustments apply instantly as you tune them"
+                               FontSize="11"
+                               Foreground="#8BA597" />
+                </StackPanel>
+
+                <Border Grid.Row="1"
+                        Background="#000000"
+                        BorderBrush="#263B2F"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Margin="0,8,0,8">
+                    <Grid>
+                        <wv2:WebView2 x:Name="PreviewWebView" DefaultBackgroundColor="Black" />
+                        <Border x:Name="PreviewFallbackOverlay"
+                                Background="#050806"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="PreviewFallbackText"
+                                       Text="Initializing GPU Preview..."
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="#8BA597" />
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="2" Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <TextBlock x:Name="PreviewStatusText"
+                                   Text="Protection: LCD Canonical · 120 Hz · Gain 1.00"
+                                   FontSize="12"
+                                   Foreground="#8BA597"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8" />
+                        <CheckBox x:Name="SimulateOledPreviewCheck"
+                                  Content="Simulate OLED Protection in Preview"
+                                  ToolTip="Test OLED burn-in protection (2D orbital pixel shift on Operator 1999, 3D volumetric drift + brightness caps on other presets) even on IPS/VA displays."
+                                  Checked="OnAnyControlChanged"
+                                  Unchecked="OnAnyControlChanged" />
+                        <TextBlock Text="Previews OLED orbit/drift motion and luminance caps even if you're on an IPS/VA monitor."
+                                   Style="{StaticResource ControlHint}"
+                                   Margin="20,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="Test Fullscreen (/s)"
+                                    Style="{StaticResource PrimaryButton}"
+                                    ToolTip="Launch the real multi-monitor screensaver right now using pre-warmed displays. Press any key or move the mouse to return."
+                                    Click="TestFullscreen_Click"
+                                    Margin="0,0,8,0" />
+                            <Button Content="MIT Credits"
+                                    Style="{StaticResource DarkButton}"
+                                    ToolTip="View MIT license details and credits for Jeremy Sachs (Rezmason/matrix), regl, and gl-matrix."
+                                    Click="CreditsButton_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Detected Displays Card -->
+                <Border Grid.Row="3" Style="{StaticResource CardBorder}" Margin="0">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="DETECTED MONITORS &amp; PANEL PROTECTION"
+                                       Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Each display is probed for panel type, HDR status, and SDR white level. Use the dropdown if a display needs manual OLED or IPS/VA forcing."
+                                       Style="{StaticResource SectionHint}" />
+                        </StackPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="MonitorsItemsControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#19241E"
+                                                BorderBrush="#263B2F"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="8"
+                                                Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="125" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding TitleLine}" FontWeight="SemiBold" FontSize="12" />
+                                                    <TextBlock Text="{Binding TelemetryLine}" FontSize="11" Foreground="#8BA597" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding ProtectionLine}" FontSize="11" Foreground="#00E676" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <ComboBox Grid.Column="1"
+                                                          Tag="{Binding MonitorKey}"
+                                                          SelectedValuePath="Tag"
+                                                          SelectedValue="{Binding OverrideMode, Mode=TwoWay}"
+                                                          ToolTip="Auto uses DisplayID/EDID/DXGI hardware probing. Force OLED enables pixel-orbit/3D drift + brightness caps; Force IPS-VA uses canonical flat rendering."
+                                                          SelectionChanged="MonitorOverride_SelectionChanged">
+                                                    <ComboBoxItem Content="Auto (Hardware)" Tag="Auto" />
+                                                    <ComboBoxItem Content="Force OLED" Tag="ForceOLED" />
+                                                    <ComboBoxItem Content="Force IPS-VA" Tag="ForceLCD" />
+                                                </ComboBox>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- Right Column: Scrollable Settings -->
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                <StackPanel>
+                    <!-- Film Preset & Engine -->
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="CANONICAL FILM PRESET &amp; RENDERER" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Choose which Matrix movie style to run, optionally mix in another glyph alphabet, or switch the WebGL / WebGPU graphics backend."
+                                       Style="{StaticResource SectionHint}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="210" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,5,10,5">
+                                    <TextBlock Text="Film Style Preset" FontWeight="Medium" />
+                                    <TextBlock Text="Loads authentic film defaults" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="PresetCombo"
+                                          SelectedValuePath="Tag"
+                                          ToolTip="Pick a faithful preset from the films or lore extras. Switching resets speed, raindrop trails, glow, and palette to that film's baseline."
+                                          SelectionChanged="PresetCombo_SelectionChanged">
+                                    <ComboBoxItem Content="The Matrix (1999) — Classic Operator phosphor" Tag="operator" />
+                                    <ComboBoxItem Content="The Matrix Reloaded (2003) — Sharp green grid" Tag="classic" />
+                                    <ComboBoxItem Content="The Matrix Reloaded (2003) — Volumetric 3D depth" Tag="3d" />
+                                    <ComboBoxItem Content="The Matrix Revolutions (2003) — Mega City skyline glyphs" Tag="megacity" />
+                                    <ComboBoxItem Content="The Matrix Resurrections (2021) — Dual-layer glint glyphs" Tag="resurrections" />
+                                    <ComboBoxItem Content="Lore Extra — Crimson Gothic lightning (Nightmare)" Tag="nightmare" />
+                                    <ComboBoxItem Content="Lore Extra — Radial Coptic gold waves (Paradise)" Tag="paradise" />
+                                </ComboBox>
+
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,5,10,5">
+                                    <TextBlock Text="Glyph Font Override" FontWeight="Medium" />
+                                    <TextBlock Text="Swap alphabet while keeping preset rules" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FontCombo"
+                                          SelectedValuePath="Tag"
+                                          ToolTip="Keep 'Preset Default' for the film's authentic alphabet, or mix any bundled MSDF symbol set into the active preset."
+                                          SelectionChanged="OnAnyControlChanged">
+                                    <ComboBoxItem Content="Preset Default (Authentic film glyphs)" Tag="" />
+                                    <ComboBoxItem Content="Matrix Code — Classic 1999/2003 half-width kana" Tag="matrixcode" />
+                                    <ComboBoxItem Content="Mega City — Revolutions technical symbols" Tag="megacity" />
+                                    <ComboBoxItem Content="Resurrections — 2021 sharp MSDF + metallic glints" Tag="resurrections" />
+                                    <ComboBoxItem Content="Gothic — Sharp medieval runes (Nightmare)" Tag="gothic" />
+                                    <ComboBoxItem Content="Coptic — Ancient Gnostic script (Paradise)" Tag="coptic" />
+                                    <ComboBoxItem Content="NeoMatrixology — Geometric minimal blocks" Tag="neomatrixology" />
+                                    <ComboBoxItem Content="Huberfish A — Alternate angular fan cipher" Tag="huberfishA" />
+                                    <ComboBoxItem Content="Huberfish D — Rounded alien fan cipher" Tag="huberfishD" />
+                                </ComboBox>
+
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,5,10,5">
+                                    <TextBlock Text="Web Graphics API" FontWeight="Medium" />
+                                    <TextBlock Text="Shader backend for GPU rendering" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="RendererCombo"
+                                          SelectedValuePath="Tag"
+                                          ToolTip="regl (WebGL/D3D11 ANGLE) is battle-tested and instant hot-swap capable. webgpu is experimental and falls back automatically on errors."
+                                          SelectionChanged="OnAnyControlChanged">
+                                    <ComboBoxItem Content="regl (WebGL / D3D11 ANGLE — Instant Hot-Swap &amp; Recommended)" Tag="regl" />
+                                    <ComboBoxItem Content="webgpu (Experimental with auto-fallback)" Tag="webgpu" />
+                                </ComboBox>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Granular Visual Controls -->
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="SHADER &amp; GEOMETRY PARAMETERS" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Fine-tune symbol scale, motion speed, bloom halo, ripple energy, and camera depth. Most sliders update at 120Hz with zero reload."
+                                       Style="{StaticResource SectionHint}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="210" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="64" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Symbol Size (px)" FontWeight="Medium" />
+                                    <TextBlock Text="Physical glyph size across monitors" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="0" Grid.Column="1" x:Name="SymbolSizeSlider" Minimum="5.0" Maximum="64.0"
+                                        ToolTip="Controls how large each character appears in device-independent pixels, keeping glyphs consistent across ultrawide, 4K, and secondary monitors."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="SymbolSizeValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Master Speed" FontWeight="Medium" />
+                                    <TextBlock Text="Overall animation pace multiplier" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="1" Grid.Column="1" x:Name="MasterSpeedSlider" Minimum="0.10" Maximum="3.00"
+                                        ToolTip="Scales fall speed, cipher mutation, and 3D fly-through together without altering your relative balance."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="MasterSpeedValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Rain Density" FontWeight="Medium" />
+                                    <TextBlock Text="How crowded the streams appear" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="2" Grid.Column="1" x:Name="DensitySlider" Minimum="0.15" Maximum="2.50"
+                                        ToolTip="Lowers or raises the number of active digital rain streams without shrinking glyph size."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="2" Grid.Column="2" x:Name="DensityValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="3" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Fall Speed" FontWeight="Medium" />
+                                    <TextBlock Text="Vertical raindrop drop rate" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="3" Grid.Column="1" x:Name="FallSpeedSlider" Minimum="0.005" Maximum="3.00"
+                                        ToolTip="How quickly raindrop columns cascade downward across the grid."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="3" Grid.Column="2" x:Name="FallSpeedValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="4" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Cipher Cycle Speed" FontWeight="Medium" />
+                                    <TextBlock Text="How often characters mutate" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="4" Grid.Column="1" x:Name="CycleSpeedSlider" Minimum="0.0005" Maximum="0.50"
+                                        ToolTip="Controls how rapidly symbols scramble inside existing columns."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="4" Grid.Column="2" x:Name="CycleSpeedValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="5" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Trail Length" FontWeight="Medium" />
+                                    <TextBlock Text="Length &amp; fade of each stream" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="5" Grid.Column="1" x:Name="TrailLengthSlider" Minimum="0.10" Maximum="5.00"
+                                        ToolTip="Shortens trails for minimal bursts or stretches them for long glowing curtains of code."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="5" Grid.Column="2" x:Name="TrailLengthValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="6" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Bloom Size" FontWeight="Medium" />
+                                    <TextBlock Text="Radius of outer CRT halo" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="6" Grid.Column="1" x:Name="BloomSizeSlider" Minimum="0.0" Maximum="1.0"
+                                        ToolTip="Controls how wide the phosphor glow spreads around bright symbols (0 disables blur passes cleanly)."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="6" Grid.Column="2" x:Name="BloomSizeValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="7" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Bloom Strength" FontWeight="Medium" />
+                                    <TextBlock Text="Brightness of phosphor glow" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="7" Grid.Column="1" x:Name="BloomStrengthSlider" Minimum="0.0" Maximum="1.0"
+                                        ToolTip="Intensity of the additive glow pyramid. Automatically capped gently on OLED displays."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="7" Grid.Column="2" x:Name="BloomStrengthValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="8" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Ripple / Wave Speed" FontWeight="Medium" />
+                                    <TextBlock Text="Pulse travel speed (Operator / Paradise)" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="8" Grid.Column="1" x:Name="RippleSpeedSlider" Minimum="0.0" Maximum="0.50"
+                                        ToolTip="Speed at which energy waves ripple outward on presets that use organic box/circle wave envelopes."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="8" Grid.Column="2" x:Name="RippleSpeedValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="9" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Ripple / Wave Intensity" FontWeight="Medium" />
+                                    <TextBlock Text="Brightness of expanding pulses" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="9" Grid.Column="1" x:Name="RippleIntensitySlider" Minimum="0.0" Maximum="0.80"
+                                        ToolTip="Controls how subtle or pronounced the smooth pulse waves appear across the Matrix grid."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="9" Grid.Column="2" x:Name="RippleIntensityValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="10" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Anti-Banding Dither" FontWeight="Medium" />
+                                    <TextBlock Text="Smooths dark green gradients" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="10" Grid.Column="1" x:Name="DitherSlider" Minimum="0.0" Maximum="0.50"
+                                        ToolTip="Adds fine per-pixel film grain so 8-bit monitors don't show harsh tonal steps in dark shadows."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="10" Grid.Column="2" x:Name="DitherValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="11" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Slant Angle (°)" FontWeight="Medium" />
+                                    <TextBlock Text="Tilts rain direction (-90° to +90°)" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="11" Grid.Column="1" x:Name="SlantSlider" Minimum="-90" Maximum="90"
+                                        ToolTip="Rotates the entire cascade diagonally (such as 22.5° wind-blown rain in Nightmare mode)."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="11" Grid.Column="2" x:Name="SlantValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="12" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="3D Forward Speed" FontWeight="Medium" />
+                                    <TextBlock Text="Camera fly-through speed (3D / OLED)" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="12" Grid.Column="1" x:Name="ForwardSpeedSlider" Minimum="0.0" Maximum="2.00"
+                                        ToolTip="How fast the viewpoint flies forward through volumetric 3D rain columns."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="12" Grid.Column="2" x:Name="ForwardSpeedValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="13" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Master Opacity" FontWeight="Medium" />
+                                    <TextBlock Text="Global dimming against black background" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="13" Grid.Column="1" x:Name="OpacitySlider" Minimum="0.05" Maximum="1.0"
+                                        ToolTip="Dials overall screensaver output down for dark rooms or extra OLED longevity."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="13" Grid.Column="2" x:Name="OpacityValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="14" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,6,0,0">
+                                    <CheckBox x:Name="GlyphFlipCheck"
+                                              Content="Mirror / Flip Glyphs Horizontally (Authentic backwards katakana)"
+                                              ToolTip="Reverses characters left-to-right to match the mirrored typography used in The Matrix films."
+                                              Checked="OnAnyControlChanged"
+                                              Unchecked="OnAnyControlChanged" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Color Customization -->
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="COLOR PALETTE OVERRIDE" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Keep the preset's signature grading, or tint all glyphs and leading cursors smoothly with a single custom HSL hue."
+                                       Style="{StaticResource SectionHint}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <CheckBox x:Name="CustomColorCheck"
+                                          Content="Enable Custom Palette &amp; Cursor Hue"
+                                          ToolTip="Overrides the active film preset's color ramp with the custom Hue and Saturation sliders below."
+                                          Checked="OnAnyControlChanged"
+                                          Unchecked="OnAnyControlChanged" />
+                                <Border x:Name="ColorSwatch"
+                                        Width="26"
+                                        Height="16"
+                                        CornerRadius="3"
+                                        BorderBrush="#2E4A3B"
+                                        BorderThickness="1"
+                                        ToolTip="Live swatch showing the active custom hue &amp; saturation."
+                                        Margin="14,0,0,0" />
+                            </StackPanel>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="210" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="64" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Hue (0°–360°)" FontWeight="Medium" />
+                                    <TextBlock Text="Base color tint around the wheel" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="0" Grid.Column="1" x:Name="HueSlider" Minimum="0" Maximum="360"
+                                        ToolTip="Shifts glyph and cursor colors from phosphor green (~140°) to amber gold (~42°), crimson (~0°), or cyan (~185°)."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="HueValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Saturation" FontWeight="Medium" />
+                                    <TextBlock Text="Color vividness (0 = monochrome)" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="1" Grid.Column="1" x:Name="SaturationSlider" Minimum="0.0" Maximum="1.0"
+                                        ToolTip="Blends from silver-white monochrome (0.0) up to deep neon saturation (1.0)."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="SaturationValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="1999 Phosphor" Style="{StaticResource DarkButton}" Tag="140,0.85" ToolTip="Warm P39 CRT teal-green phosphor tint (140°, 0.85)." Click="ColorSwatchPreset_Click" Margin="0,0,6,0" />
+                                <Button Content="Reloaded Green" Style="{StaticResource DarkButton}" Tag="110,0.92" ToolTip="Saturated electric Matrix green (110°, 0.92)." Click="ColorSwatchPreset_Click" Margin="0,0,6,0" />
+                                <Button Content="Amber Gold" Style="{StaticResource DarkButton}" Tag="42,0.95" ToolTip="Warm monochrome amber CRT terminal hue (42°, 0.95)." Click="ColorSwatchPreset_Click" Margin="0,0,6,0" />
+                                <Button Content="Red Pill" Style="{StaticResource DarkButton}" Tag="0,0.95" ToolTip="Deep crimson threat-mode phosphor hue (0°, 0.95)." Click="ColorSwatchPreset_Click" Margin="0,0,6,0" />
+                                <Button Content="Cyber Cyan" Style="{StaticResource DarkButton}" Tag="185,0.90" ToolTip="Cool electric ice-cyan Matrix hue (185°, 0.90)." Click="ColorSwatchPreset_Click" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Power & OLED Protection -->
+                    <Border Style="{StaticResource CardBorder}" Margin="0">
+                        <StackPanel>
+                            <TextBlock Text="POWER EFFICIENCY &amp; OLED PANEL PROTECTION" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Balance 120Hz+ native sharpness against battery life, schedule automatic monitor sleep, and configure burn-in protection motion for OLED panels."
+                                       Style="{StaticResource SectionHint}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="210" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="64" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,5,10,5">
+                                    <TextBlock Text="GPU Power Profile" FontWeight="Medium" />
+                                    <TextBlock Text="Balances framerate, resolution &amp; GPU" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <ComboBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2" x:Name="PowerModeCombo"
+                                          SelectedValuePath="Tag"
+                                          ToolTip="Auto switches live between AC (native 120Hz+ on your primary GPU) and Battery (45 FPS / 0.60x scale on low-power iGPU)."
+                                          SelectionChanged="OnAnyControlChanged">
+                                    <ComboBoxItem Content="Auto (AC = 120Hz+ Perf, Battery = Low-Power Efficiency)" Tag="Auto" />
+                                    <ComboBoxItem Content="Performance (High-Perf GPU, Native Hz, 1.0x Res)" Tag="Performance" />
+                                    <ComboBoxItem Content="Efficiency (Low-Power GPU, 45 FPS Cap, 0.60x Res)" Tag="Efficiency" />
+                                </ComboBox>
+
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="DPMS Blank After (min)" FontWeight="Medium" />
+                                    <TextBlock Text="Auto monitor sleep timer (0 = Never)" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="1" Grid.Column="1" x:Name="BlankMinutesSlider" Minimum="0" Maximum="240"
+                                        ToolTip="After this many minutes, disposes WebView2 GPU contexts and sends Windows hardware DPMS monitor sleep."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="BlankMinutesValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="OLED 2D Orbit X (±px)" FontWeight="Medium" />
+                                    <TextBlock Text="Horizontal pixel-shift travel range" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="2" Grid.Column="1" x:Name="OrbitXSlider" Minimum="0" Maximum="120"
+                                        ToolTip="Amplitude of smooth horizontal pixel shifting on OLED monitors running the 2D Operator 1999 preset."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="2" Grid.Column="2" x:Name="OrbitXValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="3" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="OLED 2D Orbit Y (±px)" FontWeight="Medium" />
+                                    <TextBlock Text="Vertical pixel-shift travel range" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="3" Grid.Column="1" x:Name="OrbitYSlider" Minimum="0" Maximum="90"
+                                        ToolTip="Amplitude of smooth vertical pixel shifting paired with X in an irrational Lissajous curve so pixels never lock."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="3" Grid.Column="2" x:Name="OrbitYValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="4" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="OLED 2D Orbit Period (s)" FontWeight="Medium" />
+                                    <TextBlock Text="Seconds per full Lissajous orbit" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="4" Grid.Column="1" x:Name="OrbitPeriodSlider" Minimum="30" Maximum="900"
+                                        ToolTip="Time for one complete horizontal cycle of OLED pixel-orbit motion (longer = slower, imperceptible drift)."
+                                        ValueChanged="OnSliderChanged" />
+                                <TextBlock Grid.Row="4" Grid.Column="2" x:Name="OrbitPeriodValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Footer Bar -->
+        <DockPanel Grid.Row="1" Margin="0,12,0,0">
+            <TextBlock DockPanel.Dock="Left"
+                       Text="Zero-daemon standalone .scr · Settings saved to %APPDATA%\MatrixCanonical\config.json · Engine: Rezmason/matrix (MIT)"
+                       FontSize="11"
+                       Foreground="#8BA597" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Reset Defaults" Style="{StaticResource DarkButton}" ToolTip="Restore factory defaults and clear per-monitor overrides." Click="ResetDefaults_Click" Margin="0,0,8,0" />
+                <Button Content="Cancel" Style="{StaticResource DarkButton}" ToolTip="Close settings without saving changes." IsCancel="True" Click="Cancel_Click" Margin="0,0,8,0" />
+                <Button Content="Save &amp; Close" Style="{StaticResource PrimaryButton}" ToolTip="Save all settings to %APPDATA%\MatrixCanonical\config.json and exit." IsDefault="True" Click="Save_Click" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

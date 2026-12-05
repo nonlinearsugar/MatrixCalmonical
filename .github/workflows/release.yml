@@ -1,0 +1,122 @@
+name: Build & Release MatrixCanonical.scr
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - rid: win-x64
+            artifact: MatrixCanonical-win-x64.scr
+          - rid: win-arm64
+            artifact: MatrixCanonical-win-arm64.scr
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Ensure Rezmason/matrix vendor assets
+        shell: pwsh
+        run: |
+          $vendor = "vendor/rezmason-matrix"
+          if (-not (Test-Path "$vendor/index.html")) {
+            if (Test-Path $vendor) { Remove-Item $vendor -Recurse -Force }
+            git init $vendor
+            git -C $vendor remote add origin https://github.com/Rezmason/matrix.git
+            git -C $vendor fetch --depth 1 origin 5ba90490453ceceb6812d6b1bc658a99a92411d0
+            git -C $vendor checkout --detach FETCH_HEAD
+            if (Test-Path "$vendor/.git") { Remove-Item "$vendor/.git" -Recurse -Force }
+          }
+
+      - name: Pack EngineBundle.zip
+        shell: pwsh
+        run: |
+          ./scripts/Pack-EngineBundle.ps1 `
+            -VendorDir "vendor/rezmason-matrix" `
+            -NoticesPath "THIRD_PARTY_NOTICES.md" `
+            -OutputZip "src/MatrixCanonical/Assets/EngineBundle.zip"
+
+      - name: Publish single-file .scr (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          $pubDir = "publish-${{ matrix.rid }}"
+          dotnet publish src/MatrixCanonical/MatrixCanonical.csproj `
+            -c Release `
+            -r ${{ matrix.rid }} `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o $pubDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $outScr = "dist/${{ matrix.artifact }}"
+          Copy-Item "$pubDir/MatrixCanonical.exe" $outScr -Force
+
+          $hash = (Get-FileHash $outScr -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ${{ matrix.artifact }}" | Set-Content -Path "$outScr.sha256" -Encoding ascii -NoNewline
+          Write-Host "Built $outScr (SHA-256: $hash)"
+
+      - name: Self-test compiled .scr (x64 only)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $scr = (Resolve-Path "dist/${{ matrix.artifact }}").Path
+          foreach ($arg in @('--self-test', '--self-test --simulate-oled')) {
+            $psi = [System.Diagnostics.ProcessStartInfo]::new($scr, $arg)
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $out = $p.StandardOutput.ReadToEnd()
+            $err = $p.StandardError.ReadToEnd()
+            $p.WaitForExit()
+            Write-Host "=== $arg (ExitCode=$($p.ExitCode)) ==="
+            Write-Host $out
+            if ($err) { Write-Error $err }
+            if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          }
+
+      - name: Upload artifact (${{ matrix.rid }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.artifact }}.sha256
+
+  release:
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/*.scr
+            release-assets/*.sha256

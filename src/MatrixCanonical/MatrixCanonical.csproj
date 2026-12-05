@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MatrixCanonical</AssemblyName>
+    <RootNamespace>MatrixCanonical</RootNamespace>
+    <Version>1.0.0</Version>
+    <Authors>nonlinearsugar</Authors>
+    <Company>nonlinearsugar</Company>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>WFAC010</NoWarn>
+    <Copyright>Copyright (c) 2026 nonlinearsugar (MIT). Includes Rezmason/matrix by Jeremy Sachs (MIT).</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\EngineBundle.zip" LogicalName="MatrixCanonical.Assets.EngineBundle.zip" />
+    <EmbeddedResource Include="Assets\EngineBundle.sha256" LogicalName="MatrixCanonical.Assets.EngineBundle.sha256" />
+  </ItemGroup>
+
+  <Target Name="PackEngineBundle" BeforeTargets="BeforeBuild;PrepareResources">
+    <PropertyGroup>
+      <VendorDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\vendor\rezmason-matrix'))</VendorDir>
+      <NoticesPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\THIRD_PARTY_NOTICES.md'))</NoticesPath>
+      <PackScript>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\scripts\Pack-EngineBundle.ps1'))</PackScript>
+      <OutputZip>$(MSBuildProjectDirectory)\Assets\EngineBundle.zip</OutputZip>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(VendorDir)\index.html')" Text="Missing vendored Rezmason/matrix assets at '$(VendorDir)'. Fetch or clone Rezmason/matrix before building." />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(PackScript)&quot; -VendorDir &quot;$(VendorDir)&quot; -NoticesPath &quot;$(NoticesPath)&quot; -OutputZip &quot;$(OutputZip)&quot;" />
+  </Target>
+
+</Project>

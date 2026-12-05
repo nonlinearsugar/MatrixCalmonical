@@ -1,0 +1,14 @@
+# Build outputs
+bin/
+obj/
+publish-*/
+dist/
+*.user
+*.suo
+.vs/
+
+# Vendored & packed upstream assets (restored automatically in CI / build)
+vendor/
+src/MatrixCanonical/Assets/EngineBundle.zip
+src/MatrixCanonical/Assets/EngineBundle.zip.stamp
+src/MatrixCanonical/Assets/EngineBundle.sha256
