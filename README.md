@@ -67,6 +67,9 @@ Also included: `classic` (*Reloaded* 2D), `megacity` (*Revolutions*), and `night
    ```powershell
    Get-FileHash .\MatrixCanonical-win-x64.scr -Algorithm SHA256
    Get-Content .\MatrixCanonical-win-x64.scr.sha256
+
+   # Optional: verify GitHub Artifact Attestation (SLSA build provenance, v1.1.1+ / CI builds)
+   gh attestation verify .\MatrixCanonical-win-x64.scr --repo nonlinearsugar/MatrixCanonical
    ```
 3. Right-click the `.scr` file -> **Install** (or copy it to `C:\Windows\System32\MatrixCanonical.scr` and choose **MatrixCanonical** in Windows Screen Saver Settings).
 
