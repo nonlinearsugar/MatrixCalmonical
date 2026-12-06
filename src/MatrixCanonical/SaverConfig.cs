@@ -156,12 +156,20 @@ public sealed class SaverConfig
                 var cfg = JsonSerializer.Deserialize<SaverConfig>(json, JsonOptions);
                 if (cfg is not null)
                 {
-                    cfg.MonitorOverrides ??= new(StringComparer.OrdinalIgnoreCase);
+                    cfg.MonitorOverrides = NormalizeMonitorOverrides(cfg.MonitorOverrides);
                     if (diskVersion < CurrentConfigVersion)
                     {
                         cfg.ApplyPresetDefaults(cfg.Preset);
                         cfg.ConfigVersion = CurrentConfigVersion;
-                        cfg.Save();
+                        try
+                        {
+                            cfg.Save();
+                        }
+                        catch
+                        {
+                            // Persisting the migration is best-effort; never discard the user's settings over it.
+                            cfg.Sanitize();
+                        }
                     }
                     else
                     {
@@ -193,7 +201,19 @@ public sealed class SaverConfig
         try
         {
             File.WriteAllText(tempPath, json, Encoding.UTF8);
-            File.Move(tempPath, path, overwrite: true);
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Move(tempPath, path, overwrite: true);
+                    break;
+                }
+                catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
+                {
+                    // Transient sharing violation (concurrent reader, AV scanner, cloud sync); back off and retry.
+                    Thread.Sleep(40 * (attempt + 1));
+                }
+            }
         }
         finally
         {
@@ -209,6 +229,32 @@ public sealed class SaverConfig
         var copy = (SaverConfig)MemberwiseClone();
         copy.MonitorOverrides = new Dictionary<string, MonitorPanelOverride>(MonitorOverrides, StringComparer.OrdinalIgnoreCase);
         return copy;
+    }
+
+    /// <summary>
+    /// System.Text.Json replaces the property-initialized dictionary with a default (case-sensitive) one and accepts
+    /// undefined numeric enum values; rebuild with the canonical comparer and drop invalid / no-op entries.
+    /// </summary>
+    internal static Dictionary<string, MonitorPanelOverride> NormalizeMonitorOverrides(
+        IReadOnlyDictionary<string, MonitorPanelOverride>? source)
+    {
+        var result = new Dictionary<string, MonitorPanelOverride>(StringComparer.OrdinalIgnoreCase);
+        if (source is null)
+        {
+            return result;
+        }
+
+        foreach (var (key, value) in source)
+        {
+            if (string.IsNullOrWhiteSpace(key) ||
+                !Enum.IsDefined(value) ||
+                value == MonitorPanelOverride.Auto)
+            {
+                continue;
+            }
+            result[key] = value;
+        }
+        return result;
     }
 
     public void Sanitize()

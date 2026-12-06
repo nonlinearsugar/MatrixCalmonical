@@ -488,12 +488,18 @@ public static class ShaderProfileBuilder
     `;
   };
 
-  let orbitRunning = false;
+  let orbitRaf = 0;
   let orbitPaused = new URLSearchParams(window.location.search).get('paused') === 'true';
   const orbitStart = performance.now();
+  const stopOrbit = () => {
+    if (orbitRaf) {
+      cancelAnimationFrame(orbitRaf);
+      orbitRaf = 0;
+    }
+  };
   const tickOrbit = (now) => {
-    if (orbitPaused) {
-      orbitRunning = false;
+    orbitRaf = 0;
+    if (orbitPaused || state.mode === 'LcdCanonical') {
       return;
     }
     const canvas = document.querySelector('canvas');
@@ -522,32 +528,32 @@ public static class ShaderProfileBuilder
         }
       }
     }
-    if (orbitRunning && !orbitPaused) {
-      requestAnimationFrame(tickOrbit);
+    if (!orbitPaused && !orbitRaf) {
+      orbitRaf = requestAnimationFrame(tickOrbit);
     }
   };
 
+  // Exactly one rAF chain may exist: pause/unpause and repeated ensureOrbit() calls must never fork a second loop.
   const ensureOrbit = () => {
     if (state.mode === 'LcdCanonical') {
       const canvas = document.querySelector('canvas');
       if (canvas && canvas.style.transform) canvas.style.transform = '';
-      orbitRunning = false;
+      stopOrbit();
       return;
     }
     if (orbitPaused) {
-      orbitRunning = false;
+      stopOrbit();
       return;
     }
-    if (!orbitRunning) {
-      orbitRunning = true;
-      requestAnimationFrame(tickOrbit);
+    if (!orbitRaf) {
+      orbitRaf = requestAnimationFrame(tickOrbit);
     }
   };
 
   window.__mcNotifyPaused = (p) => {
     orbitPaused = !!p;
     if (orbitPaused) {
-      orbitRunning = false;
+      stopOrbit();
     } else {
       ensureOrbit();
     }

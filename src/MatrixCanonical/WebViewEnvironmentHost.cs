@@ -29,7 +29,15 @@ public static class WebViewEnvironmentHost
         }
     }
 
-    public static void InvalidateEnvironment(EffectivePowerProfile powerProfile, string? explicitScope = null)
+    /// <summary>
+    /// Drops the cached environment for a scope. When <paramref name="failedEnvironment"/> is supplied, the cache entry
+    /// is only removed if it still refers to that exact instance, so late ProcessFailed events from sibling WebViews
+    /// cannot evict an environment that was already recreated (which would spawn duplicate browser processes).
+    /// </summary>
+    public static void InvalidateEnvironment(
+        EffectivePowerProfile powerProfile,
+        CoreWebView2Environment? failedEnvironment = null,
+        string? explicitScope = null)
     {
         string key = string.IsNullOrWhiteSpace(explicitScope)
             ? powerProfile.ToString()
@@ -37,6 +45,18 @@ public static class WebViewEnvironmentHost
 
         lock (SyncLock)
         {
+            if (!Cache.TryGetValue(key, out var cached))
+            {
+                return;
+            }
+
+            if (failedEnvironment is not null &&
+                cached.IsCompletedSuccessfully &&
+                !ReferenceEquals(cached.Result, failedEnvironment))
+            {
+                return;
+            }
+
             Cache.Remove(key);
         }
     }

@@ -279,4 +279,49 @@ public sealed class CoreUnitTests
         var second = await Task.Run(() => ScreensaverRunner.TryAcquireActiveSaverMutex());
         Assert.Null(second);
     }
+
+    [Theory]
+    [InlineData(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.BrowserProcessExited, ProcessRecoveryAction.RecreateWebView)]
+    [InlineData(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.RenderProcessExited, ProcessRecoveryAction.Reload)]
+    [InlineData(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.FrameRenderProcessExited, ProcessRecoveryAction.Reload)]
+    [InlineData(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.RenderProcessUnresponsive, ProcessRecoveryAction.Reload)]
+    [InlineData(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.GpuProcessExited, ProcessRecoveryAction.Reload)]
+    [InlineData(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.UtilityProcessExited, ProcessRecoveryAction.Ignore)]
+    [InlineData(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.PpapiPluginProcessExited, ProcessRecoveryAction.Ignore)]
+    public void ClassifyProcessFailure_MapsKindsToRecoveryActions(
+        Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind kind,
+        ProcessRecoveryAction expected)
+    {
+        Assert.Equal(expected, SaverForm.ClassifyProcessFailure(kind));
+    }
+
+    [Fact]
+    public void NormalizeMonitorOverrides_IsCaseInsensitiveAndDropsInvalidEntries()
+    {
+        var raw = new Dictionary<string, MonitorPanelOverride>(StringComparer.Ordinal)
+        {
+            ["SAM7476\\7&36B48320&0&UID512"] = MonitorPanelOverride.ForceOLED,
+            ["DEL41A8\\1"] = MonitorPanelOverride.Auto,
+            ["BOGUS\\1"] = (MonitorPanelOverride)42,
+            [" "] = MonitorPanelOverride.ForceLCD
+        };
+
+        var normalized = SaverConfig.NormalizeMonitorOverrides(raw);
+
+        Assert.Single(normalized);
+        Assert.True(normalized.TryGetValue("sam7476\\7&36b48320&0&uid512", out var mode));
+        Assert.Equal(MonitorPanelOverride.ForceOLED, mode);
+        Assert.Empty(SaverConfig.NormalizeMonitorOverrides(null));
+    }
+
+    [Fact]
+    public void BuildProtectionScript_UsesSingleCancelableOrbitLoop()
+    {
+        var profile = ShaderProfileBuilder.Build(new SaverConfig(), MakeDisplay(PanelTech.OLED));
+        string script = ShaderProfileBuilder.BuildProtectionScript(profile, hideCursor: true);
+
+        Assert.Contains("cancelAnimationFrame(orbitRaf)", script);
+        Assert.Contains("if (!orbitRaf)", script);
+        Assert.DoesNotContain("orbitRunning", script);
+    }
 }

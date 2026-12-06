@@ -185,6 +185,7 @@ public static class ScreensaverRunner
 
         foreach (var f in forms)
         {
+            f.SessionConfig = config;
             f.UserInputDetected += inputHandler;
         }
 
@@ -257,7 +258,9 @@ public static class ScreensaverRunner
         IReadOnlyList<DisplayDescriptor> displays,
         Action onSessionEnded)
     {
-        var uiContext = SynchronizationContext.Current;
+        // WinForms installs WindowsFormsSynchronizationContext when the first Control is created; in the /s path this
+        // method runs before Application.Run, so the context is captured after the forms exist (see below).
+        SynchronizationContext? uiContext = SynchronizationContext.Current;
         var currentPower = ShaderProfileBuilder.ResolvePowerProfile(config);
         var forms = new List<SaverForm>(displays.Count);
         var exitHook = new InputExitHook();
@@ -398,11 +401,13 @@ public static class ScreensaverRunner
         foreach (var display in displays)
         {
             var initialProfile = ShaderProfileBuilder.Build(config, display, currentPower);
-            var form = new SaverForm(engineDir, initialProfile);
+            var form = new SaverForm(engineDir, initialProfile) { SessionConfig = config };
             form.UserInputDetected += requestExit;
             forms.Add(form);
             form.Show();
         }
+
+        uiContext ??= SynchronizationContext.Current;
 
         Cursor.Hide();
         cursorHidden = true;

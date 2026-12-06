@@ -150,7 +150,9 @@ public sealed class MiniPreviewHost : Form
                     continue;
                 }
 
-                string ch = GlyphStrings[(col * 31 + row * 17 + tickBucket) & 0x1F];
+                // Rows go negative while a drop re-enters from above; keep the index non-negative across all glyphs.
+                int glyphIndex = (int)((uint)(col * 31 + row * 17 + tickBucket) % (uint)GlyphStrings.Length);
+                string ch = GlyphStrings[glyphIndex];
                 e.Graphics.DrawString(ch, _glyphFont, _trailBrushes[t], x, y);
             }
         }

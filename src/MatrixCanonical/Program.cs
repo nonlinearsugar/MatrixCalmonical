@@ -25,6 +25,7 @@ internal static class Program
         System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
         var parsed = ParseArguments(args);
+        InstallGlobalExceptionHandlers(parsed.Mode);
 
         if (parsed.SelfTest)
         {
@@ -135,7 +136,7 @@ internal static class Program
         string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         string ver = !string.IsNullOrWhiteSpace(infoVer)
             ? infoVer.Split('+')[0]
-            : (asm.GetName().Version?.ToString(3) ?? "1.1.1");
+            : (asm.GetName().Version?.ToString(3) ?? "0.0.0");
         Console.WriteLine($"MatrixCanonical {ver}");
         return 0;
     }
@@ -178,8 +179,39 @@ internal static class Program
             {
                 ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose
             };
+        wpfApp.DispatcherUnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            try
+            {
+                System.Windows.MessageBox.Show(
+                    $"Unexpected error: {e.Exception.Message}",
+                    "MatrixCanonical",
+                    System.Windows.MessageBoxButton.OK,
+                    System.Windows.MessageBoxImage.Warning);
+            }
+            catch { }
+        };
         var window = new ConfigWindow(ownerHwnd);
         return wpfApp.Run(window);
+    }
+
+    private static void InstallGlobalExceptionHandlers(LaunchMode mode)
+    {
+        TaskScheduler.UnobservedTaskException += (_, e) => e.SetObserved();
+
+        if (mode != LaunchMode.Screensaver)
+        {
+            return;
+        }
+
+        // A screensaver must never surface a crash dialog over a blanked, cursor-hidden desktop: exit cleanly instead.
+        System.Windows.Forms.Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        System.Windows.Forms.Application.ThreadException += (_, _) =>
+        {
+            try { Cursor.Show(); } catch { }
+            Environment.Exit(1);
+        };
     }
 
     private static int RunSelfTest(bool simulateOled)

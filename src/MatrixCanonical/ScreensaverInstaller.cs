@@ -31,35 +31,45 @@ public static class ScreensaverInstaller
 
             string currentFull = Path.GetFullPath(currentExe);
             string targetFull = Path.GetFullPath(targetPath);
+            SweepStaleInstallArtifacts(targetFull);
             if (!string.Equals(currentFull, targetFull, StringComparison.OrdinalIgnoreCase))
             {
+                // Stage next to the target and move into place so an interrupted copy never leaves a truncated .scr.
+                string stagedPath = $"{targetFull}.{Environment.ProcessId}.tmp";
                 try
                 {
-                    File.Copy(currentFull, targetFull, overwrite: true);
+                    File.Copy(currentFull, stagedPath, overwrite: true);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    if (!File.Exists(targetFull))
-                    {
-                        return new InstallResult(false, $"Failed to copy MatrixCanonical.scr: {ex.Message}", null);
-                    }
+                    TryDelete(stagedPath);
+                    return new InstallResult(false, $"Failed to copy MatrixCanonical.scr: {ex.Message}", null);
+                }
 
+                try
+                {
+                    File.Move(stagedPath, targetFull, overwrite: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Target is mapped by a running instance: a mapped image can be renamed but not overwritten.
                     string oldPath = $"{targetFull}.old.{Environment.ProcessId}";
                     try
                     {
-                        if (File.Exists(oldPath))
-                        {
-                            File.Delete(oldPath);
-                        }
                         File.Move(targetFull, oldPath, overwrite: true);
-                        File.Copy(currentFull, targetFull, overwrite: true);
-                        try { File.Delete(oldPath); } catch { }
+                        File.Move(stagedPath, targetFull, overwrite: false);
+                        TryDelete(oldPath);
                     }
                     catch
                     {
+                        TryDelete(stagedPath);
+                        if (!File.Exists(targetFull) && File.Exists(oldPath))
+                        {
+                            try { File.Move(oldPath, targetFull); } catch { }
+                        }
                         return new InstallResult(
                             false,
-                            "Cannot overwrite MatrixCanonical.scr because it is currently in use (close Windows Screen Saver Settings and retry).",
+                            $"Cannot overwrite MatrixCanonical.scr because it is currently in use (close Windows Screen Saver Settings and retry). {ex.Message}",
                             null);
                     }
                 }
@@ -204,6 +214,42 @@ public static class ScreensaverInstaller
         {
             return false;
         }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch { }
+    }
+
+    private static void SweepStaleInstallArtifacts(string targetFull)
+    {
+        // Best-effort cleanup of rename-swap leftovers (".old.<pid>") and interrupted staging copies (".<pid>.tmp")
+        // from earlier installs; files still mapped by a running instance simply fail to delete.
+        try
+        {
+            string? dir = Path.GetDirectoryName(targetFull);
+            string name = Path.GetFileName(targetFull);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            {
+                return;
+            }
+
+            foreach (string pattern in new[] { $"{name}.old.*", $"{name}.*.tmp" })
+            {
+                foreach (string file in Directory.EnumerateFiles(dir, pattern))
+                {
+                    TryDelete(file);
+                }
+            }
+        }
+        catch { }
     }
 
     internal static string ExpandLongPath(string path)

@@ -298,25 +298,45 @@ public static unsafe class PanelDetector
 
     private static Dictionary<string, DisplayConfigPathDetail> QueryActiveDisplayConfigPaths()
     {
+        const int ERROR_INSUFFICIENT_BUFFER = 122;
         var map = new Dictionary<string, DisplayConfigPathDetail>(StringComparer.OrdinalIgnoreCase);
 
-        if (NativeWin32.GetDisplayConfigBufferSizes(
-            NativeWin32.QDC_ONLY_ACTIVE_PATHS,
-            out uint pathCount,
-            out uint modeCount) != 0 || pathCount == 0)
+        NativeWin32.DISPLAYCONFIG_PATH_INFO[] paths = [];
+        uint pathCount = 0;
+        bool queried = false;
+
+        // The topology can change between GetDisplayConfigBufferSizes and QueryDisplayConfig (hot-plug, DPMS wake);
+        // QueryDisplayConfig then returns ERROR_INSUFFICIENT_BUFFER and must be retried with fresh sizes.
+        for (int attempt = 0; attempt < 3 && !queried; attempt++)
         {
-            return map;
+            if (NativeWin32.GetDisplayConfigBufferSizes(
+                NativeWin32.QDC_ONLY_ACTIVE_PATHS,
+                out pathCount,
+                out uint modeCount) != 0 || pathCount == 0)
+            {
+                return map;
+            }
+
+            paths = new NativeWin32.DISPLAYCONFIG_PATH_INFO[pathCount];
+            var modes = new NativeWin32.DISPLAYCONFIG_MODE_INFO[modeCount];
+            int rc = NativeWin32.QueryDisplayConfig(
+                NativeWin32.QDC_ONLY_ACTIVE_PATHS,
+                ref pathCount,
+                paths,
+                ref modeCount,
+                modes,
+                IntPtr.Zero);
+            if (rc == 0)
+            {
+                queried = true;
+            }
+            else if (rc != ERROR_INSUFFICIENT_BUFFER)
+            {
+                return map;
+            }
         }
 
-        var paths = new NativeWin32.DISPLAYCONFIG_PATH_INFO[pathCount];
-        var modes = new NativeWin32.DISPLAYCONFIG_MODE_INFO[modeCount];
-        if (NativeWin32.QueryDisplayConfig(
-            NativeWin32.QDC_ONLY_ACTIVE_PATHS,
-            ref pathCount,
-            paths,
-            ref modeCount,
-            modes,
-            IntPtr.Zero) != 0)
+        if (!queried)
         {
             return map;
         }

@@ -104,6 +104,10 @@ public static class EngineExtractor
             }
 
             string stagingDir = Path.Combine(parentDir, $"engine.staging.{Environment.ProcessId}");
+            if (mutexAcquired)
+            {
+                SweepStaleWorkDirectories(parentDir);
+            }
             if (Directory.Exists(stagingDir))
             {
                 Directory.Delete(stagingDir, recursive: true);
@@ -220,12 +224,54 @@ public static class EngineExtractor
     private static void CopyDirectoryOverwrite(string sourceDir, string destDir)
     {
         Directory.CreateDirectory(destDir);
+
+        // Invalidate the stamp first and write it last, so an interrupted copy never leaves a mixed-version
+        // engine directory that claims to match the embedded bundle hash.
+        string destStamp = Path.Combine(destDir, StampFileName);
+        if (File.Exists(destStamp))
+        {
+            File.Delete(destStamp);
+        }
+
+        string sourceStamp = Path.Combine(sourceDir, StampFileName);
         foreach (string file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
         {
+            if (string.Equals(file, sourceStamp, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
             string rel = Path.GetRelativePath(sourceDir, file);
             string dest = Path.Combine(destDir, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             File.Copy(file, dest, overwrite: true);
         }
+
+        if (File.Exists(sourceStamp))
+        {
+            File.Copy(sourceStamp, destStamp, overwrite: true);
+        }
+    }
+
+    private static void SweepStaleWorkDirectories(string parentDir)
+    {
+        // Remove staging / backup directories orphaned by processes that were killed mid-extraction.
+        // Called while holding the extraction mutex; failures (locked files) are ignored.
+        try
+        {
+            string ownPid = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (string pattern in new[] { "engine.staging.*", "engine.old.*" })
+            {
+                foreach (string dir in Directory.EnumerateDirectories(parentDir, pattern))
+                {
+                    string suffix = Path.GetFileName(dir)[(pattern.Length - 1)..];
+                    if (suffix == ownPid)
+                    {
+                        continue;
+                    }
+                    try { Directory.Delete(dir, recursive: true); } catch { }
+                }
+            }
+        }
+        catch { }
     }
 }

@@ -11,7 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$PatchRevision = "PATCH_REV=7"
+$PatchRevision = "PATCH_REV=8"
 
 $vendorFull = (Resolve-Path $VendorDir).Path
 $noticesFull = (Resolve-Path $NoticesPath).Path
@@ -252,11 +252,11 @@ function Get-PatchedBytes {
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`tconst renderLoop = (now) => {`n`t`tif (isNaN(start)) {" `
-                "`tlet isPaused = !!config.paused;`n`twindow.__mcSetPaused = (p) => {`n`t`tconst next = !!p;`n`t`tif (next === isPaused) return;`n`t`tisPaused = next;`n`t`tif (window.__mcNotifyPaused) window.__mcNotifyPaused(isPaused);`n`t`tif (!isPaused) {`n`t`t`trequestAnimationFrame(renderLoop);`n`t`t}`n`t};`n`n`tconst renderLoop = (now) => {`n`t`tif (isPaused) {`n`t`t`treturn;`n`t`t}`n`t`tif (isNaN(start)) {"
+                "`tlet isPaused = !!config.paused;`n`tlet rafHandle = 0;`n`tconst scheduleLoop = () => {`n`t`tif (isPaused || rafHandle) return;`n`t`trafHandle = requestAnimationFrame((t) => {`n`t`t`trafHandle = 0;`n`t`t`trenderLoop(t);`n`t`t});`n`t};`n`twindow.__mcSetPaused = (p) => {`n`t`tconst next = !!p;`n`t`tif (next === isPaused) return;`n`t`tisPaused = next;`n`t`tif (window.__mcNotifyPaused) window.__mcNotifyPaused(isPaused);`n`t`tif (isPaused) {`n`t`t`tif (rafHandle) {`n`t`t`t`tcancelAnimationFrame(rafHandle);`n`t`t`t`trafHandle = 0;`n`t`t`t}`n`t`t} else {`n`t`t`tscheduleLoop();`n`t`t}`n`t};`n`n`tconst renderLoop = (now) => {`n`t`tif (isPaused) {`n`t`t`treturn;`n`t`t}`n`t`tif (isNaN(start)) {"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`trequestAnimationFrame(renderLoop);" `
-                "`tif (!isPaused) {`n`t`trequestAnimationFrame(renderLoop);`n`t}"
+                "`tscheduleLoop();"
         }
     }
 
@@ -271,6 +271,10 @@ $files = Get-ChildItem -Path $vendorFull -Recurse -File -Force | Where-Object {
 $sha = [System.Security.Cryptography.SHA256]::Create()
 $manifestBuilder = [System.Text.StringBuilder]::new()
 [void]$manifestBuilder.AppendLine($PatchRevision)
+# Fold this script's own content into the stamp so editing any patch invalidates a cached bundle even if
+# PATCH_REV is not bumped.
+$scriptSelfHash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($PSCommandPath))).Replace("-", "").ToLowerInvariant()
+[void]$manifestBuilder.AppendLine("PACKER_SHA256=$scriptSelfHash")
 foreach ($f in $files) {
     $rel = $f.FullName.Substring($vendorFull.Length).TrimStart('\', '/').Replace('\', '/')
     [void]$manifestBuilder.AppendLine("$rel|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)")

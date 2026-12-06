@@ -261,6 +261,15 @@ public partial class ConfigWindow : Window
         }
 
         var kind = e.ProcessFailedKind;
+        var action = SaverForm.ClassifyProcessFailure(kind);
+        if (action == ProcessRecoveryAction.Ignore)
+        {
+            return;
+        }
+
+        CoreWebView2Environment? failedEnv = null;
+        try { failedEnv = (sender as CoreWebView2)?.Environment; } catch { }
+
         _ = Dispatcher.InvokeAsync(async () =>
         {
             try
@@ -281,13 +290,15 @@ public partial class ConfigWindow : Window
                 }
 
                 _previewRecoveryAttempts++;
-                if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                if (action == ProcessRecoveryAction.RecreateWebView)
                 {
                     _previewReady = false;
-                    WebViewEnvironmentHost.InvalidateEnvironment(EffectivePowerProfile.HighPerf);
+                    WebViewEnvironmentHost.InvalidateEnvironment(EffectivePowerProfile.HighPerf, failedEnv);
                     await Task.Delay(400);
                     if (IsLoaded)
                     {
+                        // A WebView2 control cannot be re-initialized with a different environment; replace it.
+                        RecreatePreviewWebView();
                         await InitializePreviewWebViewAsync();
                     }
                     return;
@@ -301,6 +312,51 @@ public partial class ConfigWindow : Window
             }
             catch { }
         });
+    }
+
+    private void RecreatePreviewWebView()
+    {
+        DetachPreviewCoreHandlers();
+        _protectionScriptId = null;
+        _previewLoaded = false;
+        _lastRenderer = null;
+        _lastPipelineKey = null;
+
+        var old = PreviewWebView;
+        if (old.Parent is not System.Windows.Controls.Panel panel)
+        {
+            return;
+        }
+
+        int index = panel.Children.IndexOf(old);
+        panel.Children.Remove(old);
+        try { old.Dispose(); } catch { }
+
+        var fresh = new Microsoft.Web.WebView2.Wpf.WebView2
+        {
+            DefaultBackgroundColor = System.Drawing.Color.Black
+        };
+        panel.Children.Insert(Math.Clamp(index, 0, panel.Children.Count), fresh);
+        PreviewWebView = fresh;
+    }
+
+    private bool TrySaveConfig()
+    {
+        try
+        {
+            _workingConfig.Save();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"Settings could not be saved to {SaverConfig.ConfigFilePath}:\n\n{ex.Message}",
+                "MatrixCanonical",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return false;
+        }
     }
 
     private void SyncControlsFromConfig()
@@ -781,10 +837,11 @@ public partial class ConfigWindow : Window
 
         _testingFullscreen = true;
         SyncConfigFromControls();
-        _workingConfig.Save();
+        // Test with an in-memory snapshot; Cancel must still discard unsaved changes.
+        var testConfig = _workingConfig.Clone();
 
         bool simOled = SimulateOledPreviewCheck.IsChecked == true;
-        var displays = PanelDetector.DetectAll(_workingConfig, simOled);
+        var displays = PanelDetector.DetectAll(testConfig, simOled);
         if (displays.Count == 0)
         {
             _testingFullscreen = false;
@@ -800,14 +857,18 @@ public partial class ConfigWindow : Window
         Hide();
         try
         {
-            if (_testPool is not null && _testPool.CanServe(_workingConfig, displays))
+            if (_testPool is not null && _testPool.CanServe(testConfig, displays))
             {
-                await ScreensaverRunner.RunWarmPoolInProcessAsync(_workingConfig, displays, _testPool);
+                await ScreensaverRunner.RunWarmPoolInProcessAsync(testConfig, displays, _testPool);
             }
             else
             {
-                await ScreensaverRunner.RunInProcessAsync(_workingConfig, _engineDir, displays);
+                await ScreensaverRunner.RunInProcessAsync(testConfig, _engineDir, displays);
             }
+        }
+        catch
+        {
+            // Never let a failed test session crash the settings window.
         }
         finally
         {
@@ -854,7 +915,10 @@ public partial class ConfigWindow : Window
     private void InstallScreensaver_Click(object sender, RoutedEventArgs e)
     {
         SyncConfigFromControls();
-        _workingConfig.Save();
+        if (!TrySaveConfig())
+        {
+            return;
+        }
 
         var result = ScreensaverInstaller.InstallCurrentUser();
         _installNote = result.Success ? "Registered in Windows Screen Saver Settings" : result.Message;
@@ -891,8 +955,10 @@ public partial class ConfigWindow : Window
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         SyncConfigFromControls();
-        _workingConfig.Save();
-        Close();
+        if (TrySaveConfig())
+        {
+            Close();
+        }
     }
 
     private static System.Windows.Media.Color HslToMediaColor(double h, double s, double l)
