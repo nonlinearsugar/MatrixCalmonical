@@ -36,17 +36,22 @@ public static unsafe class PanelDetector
     private static readonly string[] MiniLedExclusionTokens =
     [
         "NEO G7", "NEO G8", "NEO G9", "G95NC", "G85NB", "G75NB",
-        "MINILED", "MINI-LED", "PA32UCG", "PG32UQX", "XV275K", "INZONE M9", "GP27U"
+        "MINILED", "MINI-LED", "PA32UCG", "PG32UQX", "XV275K", "INZONE M9", "GP27U",
+        "342CQR", "342CQPV", "342CQ", "AW2725QF", "AW2725DM"
     ];
 
-    private static readonly string[] OledSignatureTokens =
+    private static readonly string[] OledKeywordTokens =
     [
-        "OLED", "QD-OLED",
-        "AW3423", "AW3225", "AW2725",
+        "OLED", "QD-OLED", "WOLED"
+    ];
+
+    private static readonly string[] OledModelTokens =
+    [
+        "AW3423DW", "AW3423DWF", "AW3423", "AW3225QF", "AW2725DF", "AW2725Q", "AW2725D",
         "PG32UCDM", "PG32UCDP", "PG27AQDM", "PG27AQDP", "PG27UCDM",
         "PG34WCDM", "PG39WCDM", "PG42UQ", "PG48UQ", "XG27AQDMG", "XG27ACDNG",
-        "321URX", "321UPX", "321UP", "271QRX", "271QPX", "341CQP", "342C",
-        "FO32U2", "FO27Q", "MO34WQC", "CO49DQ",
+        "321URX", "321UPX", "321UP", "271QRX", "271QPX", "341CQP", "341CQPX", "MEG 342C", "MEG342C",
+        "FO32U2", "FO32U2P", "FO27Q2", "FO27Q3", "MO34WQC", "MO34WQC2", "CO49DQ",
         "27GS95QE", "27GR95QE", "32GS95UE", "34GS95QE", "39GS95QE", "45GS95QE", "45GR95QE", "48GQ900", "LG TV SSCR",
         "G80SD", "G60SD", "G85SD", "G93SC", "G95SC",
         "27QHD240", "45WQHD240", "TRANSCEND 32", "INZONE M10S"
@@ -141,7 +146,7 @@ public static unsafe class PanelDetector
             .ToList();
     }
 
-    private static (PanelTech Tech, string Source) ClassifyPanel(
+    internal static (PanelTech Tech, string Source) ClassifyPanel(
         SaverConfig config,
         bool simulateOled,
         string monitorKey,
@@ -171,7 +176,7 @@ public static unsafe class PanelDetector
             return (didTech, didSource);
         }
 
-        // Priority 3: EDID 0xFC / Model Signature (Mini-LED exclusion BEFORE OLED signature match)
+        // Priority 3: EDID 0xFC / Model Signature (Mini-LED & LCD exclusions BEFORE OLED keyword / bounded-model match)
         string combinedNames = $"{friendlyName} {edidMonitorName}".ToUpperInvariant();
         foreach (string excl in MiniLedExclusionTokens)
         {
@@ -181,26 +186,70 @@ public static unsafe class PanelDetector
             }
         }
 
-        foreach (string sig in OledSignatureTokens)
+        foreach (string kw in OledKeywordTokens)
         {
-            if (combinedNames.Contains(sig, StringComparison.Ordinal))
+            if (combinedNames.Contains(kw, StringComparison.Ordinal))
             {
-                return (PanelTech.OLED, $"EdidModel_OledSignature:{sig}");
+                return (PanelTech.OLED, $"EdidModel_OledSignature:{kw}");
             }
         }
 
-        // Priority 4: Guarded DXGI HDR ABL Heuristic
+        foreach (string model in OledModelTokens)
+        {
+            if (ContainsBoundedModelToken(combinedNames, model))
+            {
+                return (PanelTech.OLED, $"EdidModel_OledSignature:{model}");
+            }
+        }
+
+        // Priority 4: Guarded DXGI HDR ABL Heuristic (requires >= 450 nits peak and >= 1.75x peak/full-frame ABL ratio
+        // so DisplayHDR 400 VA LCDs with 0-minLuminance EDID metadata are never misclassified as OLED)
         if (hdrActive &&
             dxgi is not null &&
             dxgi.MaxFullFrameLuminance > 0f &&
             dxgi.MinLuminance <= 0.0005f &&
+            dxgi.MaxLuminance >= 450f &&
             dxgi.MaxFullFrameLuminance <= 310f &&
-            (dxgi.MaxLuminance / dxgi.MaxFullFrameLuminance) >= 1.5f)
+            (dxgi.MaxLuminance / dxgi.MaxFullFrameLuminance) >= 1.75f)
         {
             return (PanelTech.OLED, "DxgiHdrAblHeuristic");
         }
 
         return (PanelTech.LCD, "DefaultLcd");
+    }
+
+    internal static bool ContainsBoundedModelToken(string upperHaystack, string upperToken)
+    {
+        if (string.IsNullOrEmpty(upperHaystack) || string.IsNullOrEmpty(upperToken))
+        {
+            return false;
+        }
+
+        int searchFrom = 0;
+        while (searchFrom <= upperHaystack.Length - upperToken.Length)
+        {
+            int idx = upperHaystack.IndexOf(upperToken, searchFrom, StringComparison.Ordinal);
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            bool leftOk = char.IsDigit(upperToken[0])
+                ? (idx == 0 || !char.IsDigit(upperHaystack[idx - 1]))
+                : (idx == 0 || !char.IsLetterOrDigit(upperHaystack[idx - 1]));
+
+            int end = idx + upperToken.Length;
+            bool rightOk = end == upperHaystack.Length || !char.IsLetterOrDigit(upperHaystack[end]);
+
+            if (leftOk && rightOk)
+            {
+                return true;
+            }
+
+            searchFrom = idx + 1;
+        }
+
+        return false;
     }
 
     internal static bool TryClassifyDisplayId2(byte[]? edid, out PanelTech tech, out string source)

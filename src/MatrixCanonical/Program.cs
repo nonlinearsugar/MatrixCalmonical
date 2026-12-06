@@ -37,7 +37,7 @@ internal static class Program
             return RunCapturePreviews(parsed.CapturePreviewsDir);
         }
 
-        return parsed.Mode switch
+        int exitCode = parsed.Mode switch
         {
             LaunchMode.Screensaver => ScreensaverRunner.Run(parsed.SimulateOled),
             LaunchMode.Preview => MiniPreviewHost.Run(parsed.TargetHwnd),
@@ -46,6 +46,10 @@ internal static class Program
             LaunchMode.Version => RunCliVersion(),
             _ => RunConfigWindow(parsed.TargetHwnd)
         };
+
+        // Guarantee zero lingering background COM/WebView2/SystemEvents threads once the UI or CLI session completes.
+        Environment.Exit(exitCode);
+        return exitCode;
     }
 
     internal enum LaunchMode

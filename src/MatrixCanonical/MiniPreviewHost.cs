@@ -10,6 +10,7 @@ public sealed class MiniPreviewHost : Form
     private static readonly string[] GlyphStrings = [.. GlyphSet.Select(static c => c.ToString())];
 
     private readonly IntPtr _parentHwnd;
+    private readonly Action _exitSession;
     private readonly System.Windows.Forms.Timer _renderTimer;
     private readonly System.Windows.Forms.Timer _parentWatchTimer;
     private readonly Random _rng = new();
@@ -19,10 +20,12 @@ public sealed class MiniPreviewHost : Form
     private float[] _drops = [];
     private float[] _speeds = [];
     private int _colCount;
+    private int _exitingFlag;
 
-    private MiniPreviewHost(IntPtr parentHwnd, Color headColor, Color tailColor)
+    private MiniPreviewHost(IntPtr parentHwnd, Color headColor, Color tailColor, Action exitSession)
     {
         _parentHwnd = parentHwnd;
+        _exitSession = exitSession;
         _glyphFont = new Font("Consolas", 7f, FontStyle.Bold);
         _trailBrushes = new SolidBrush[TrailLen];
         _trailBrushes[0] = new SolidBrush(headColor);
@@ -46,13 +49,24 @@ public sealed class MiniPreviewHost : Form
         _parentWatchTimer = new System.Windows.Forms.Timer { Interval = 250 };
         _parentWatchTimer.Tick += (_, _) =>
         {
-            if (!NativeWin32.IsWindow(_parentHwnd))
+            if (!NativeWin32.IsWindow(_parentHwnd) || !IsHandleCreated || IsDisposed)
             {
-                Close();
+                RequestExit();
                 return;
             }
             SyncSizeToParent();
         };
+    }
+
+    private void RequestExit()
+    {
+        if (Interlocked.Exchange(ref _exitingFlag, 1) != 0)
+        {
+            return;
+        }
+        try { _renderTimer.Stop(); } catch { }
+        try { _parentWatchTimer.Stop(); } catch { }
+        try { _exitSession(); } catch { }
     }
 
     public static int Run(IntPtr parentHwnd)
@@ -64,14 +78,20 @@ public sealed class MiniPreviewHost : Form
 
         var cfg = SaverConfig.Load();
         var (head, tail) = ResolvePreviewColors(cfg);
-        using var host = new MiniPreviewHost(parentHwnd, head, tail);
-        Application.Run(host);
+        using var context = new ApplicationContext();
+        using var host = new MiniPreviewHost(parentHwnd, head, tail, () => context.ExitThread());
+        host.Show();
+        Application.Run(context);
         return 0;
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+
+        long exStyle = NativeWin32.GetWindowLongPtr(Handle, NativeWin32.GWL_EXSTYLE).ToInt64();
+        exStyle |= NativeWin32.WS_EX_NOPARENTNOTIFY;
+        NativeWin32.SetWindowLongPtr(Handle, NativeWin32.GWL_EXSTYLE, new IntPtr(exStyle));
 
         long style = NativeWin32.GetWindowLongPtr(Handle, NativeWin32.GWL_STYLE).ToInt64();
         style &= ~NativeWin32.WS_POPUP;
@@ -83,6 +103,24 @@ public sealed class MiniPreviewHost : Form
         InitColumns();
         _renderTimer.Start();
         _parentWatchTimer.Start();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        base.OnHandleDestroyed(e);
+        if (!RecreatingHandle)
+        {
+            RequestExit();
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg is NativeWin32.WM_CLOSE or NativeWin32.WM_DESTROY or NativeWin32.WM_NCDESTROY)
+        {
+            RequestExit();
+        }
+        base.WndProc(ref m);
     }
 
     private void SyncSizeToParent()

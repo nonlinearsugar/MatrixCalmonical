@@ -18,7 +18,7 @@ Most desktop Matrix screensavers are either abandoned 32-bit GDI ports that stut
 **MatrixCanonical** packages the faithful `Rezmason/matrix` GLSL/WebGPU shader pipeline directly inside **one portable `.scr` executable**:
 - **Zero background service:** Only runs while the screensaver or `/c` settings dialog is open.
 - **Built for 120Hz+ & mixed-DPI ultrawides:** One physical-pixel `PerMonitorV2` WinForms WebView2 surface per display (`AutoScaleMode.None`), keeping secondary displays unlocked (`--disable-renderer-backgrounding`, `--disable-background-timer-throttling`, `--disable-backgrounding-occluded-windows`).
-- **True per-monitor OLED protection:** Automatically distinguishes Mini-LED LCDs from OLED panels via DisplayID 2.x, EDID, and DXGI HDR ABL probing — preserving flat 2D phosphor ripples with smooth Lissajous pixel orbiting on *The Matrix (1999)* and switching non-Operator presets on OLEDs to 3D volumetric drift with calibrated SDR/HDR luminance caps.
+- **True per-monitor OLED protection:** Automatically distinguishes Mini-LED/IPS/VA LCDs from OLED panels via DisplayID 2.x, EDID, and DXGI HDR ABL probing — keeping preset geometry identical across mixed OLED + LCD setups while applying irrational 2D Lissajous pixel-orbiting on 2D presets, 3D volumetric drift on `3d`, and calibrated SDR/HDR luminance caps.
 - **Zero telemetry & 100% air-gapped:** All 194 shaders, MSDF font atlases, and JS libraries are embedded inside `.scr`, extracted once by SHA-256 stamp to `%LOCALAPPDATA%\MatrixCanonical\engine`, and served over a local virtual host with `--no-proxy-server --disable-background-networking --disable-component-update --disable-sync`.
 
 ---
@@ -50,13 +50,14 @@ Also included: `classic` (*Reloaded* 2D), `megacity` (*Revolutions*), and `night
 1. **CLI / User Override:** `--simulate-oled` or per-monitor `Auto` / `Force OLED` / `Force IPS-VA` saved in `%APPDATA%\MatrixCanonical\config.json`.
 2. **DisplayID 2.x Hardware Field:** Extension block `0x70` -> Data Block Tag `0x21` -> payload byte 27 bits `[6:4]`.
 3. **EDID `0xFC` & DisplayConfig Name:** Evaluates Mini-LED VA/IPS exclusions (`NEO G7/G8/G9`, `G95NC`, `MINILED`, `PA32UCG`, `PG32UQX`, etc.) before OLED signatures (`OLED`, `QD-OLED`, `AW3423`, `PG32UCDM`, `321URX`, `G80SD`, etc.).
-4. **DXGI `IDXGIOutput6::GetDesc1` HDR ABL Fallback:** Only when HDR is active (`MinLuminance <= 0.0005`, `MaxFullFrameLuminance <= 310`, `MaxLuminance / MaxFullFrameLuminance >= 1.5`).
+4. **DXGI `IDXGIOutput6::GetDesc1` HDR ABL Fallback:** Only when HDR is active (`MinLuminance <= 0.0005`, `MaxLuminance >= 450`, `MaxFullFrameLuminance <= 310`, `MaxLuminance / MaxFullFrameLuminance >= 1.75`).
 
 | Detected Panel | Preset | Geometry & Motion | Luminance & Glow |
 | :--- | :--- | :--- | :--- |
 | **LCD / IPS / VA / Mini-LED** | Canonical (`operator`, `classic`, `megacity`, `resurrections`, `nightmare`, `paradise`) / `3d` | Canonical 2D grid (or 3D if `3d` chosen) | Uncapped brightness, `ditherMagnitude >= 0.08` anti-banding |
 | **OLED** | `operator` (1999) | Canonical 2D grid + square ripples + Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `75`-nit HDR cap (or `0.52` sRGB gain), `bloomStrength <= 0.22` |
-| **OLED** | All other presets | Automatic 3D volumetric camera drift (`±2.4%` over `240s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
+| **OLED** | Other 2D presets (`classic`, `megacity`, `resurrections`, `nightmare`, `paradise`) | Preserves canonical 2D / polar / slanted geometry + Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
+| **OLED** | `3d` | 3D volumetric camera drift (`±2.4%` over `240s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
 
 ---
 

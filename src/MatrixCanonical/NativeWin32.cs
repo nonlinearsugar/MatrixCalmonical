@@ -19,7 +19,10 @@ internal static unsafe class NativeWin32
     public const int WH_KEYBOARD_LL = 13;
     public const int WH_MOUSE_LL = 14;
 
+    public const int WM_DESTROY = 0x0002;
+    public const int WM_CLOSE = 0x0010;
     public const int WM_QUIT = 0x0012;
+    public const int WM_NCDESTROY = 0x0082;
     public const int WM_KEYDOWN = 0x0100;
     public const int WM_SYSKEYDOWN = 0x0104;
     public const uint VK_ESCAPE = 0x1B;
@@ -39,9 +42,11 @@ internal static unsafe class NativeWin32
     public const uint SPIF_SENDCHANGE = 0x0002;
 
     public const int GWL_STYLE = -16;
+    public const int GWL_EXSTYLE = -20;
     public const long WS_CHILD = 0x40000000L;
     public const long WS_VISIBLE = 0x10000000L;
     public const long WS_POPUP = 0x80000000L;
+    public const long WS_EX_NOPARENTNOTIFY = 0x00000004L;
 
     public const int DWMWA_USE_IMMUTABLE_DARK_MODE = 20;
     public const int MDT_EFFECTIVE_DPI = 0;
@@ -147,6 +152,13 @@ internal static unsafe class NativeWin32
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

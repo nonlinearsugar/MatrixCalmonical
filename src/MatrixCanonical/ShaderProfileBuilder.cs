@@ -113,22 +113,23 @@ public static class ShaderProfileBuilder
             dither = Math.Max(dither, 0.08);
             brightnessGain = 1.0;
         }
-        else if (isOperator)
+        else if (!is3dPreset)
         {
-            // OLED + 1999 operator: keep canonical 2D grid intact + 2D Lissajous pixel-orbit + 75-nit HDR / 0.52 sRGB cap
+            // OLED + all 2D presets: preserve canonical 2D geometry across mixed OLED/LCD setups and eliminate static
+            // column wear via irrational 2D Lissajous pixel-orbit + bloom/luminance caps.
             protectionMode = ProtectionMode.Oled2dLissajousOrbit;
             volumetric = false;
-            bloomStrength = Math.Min(bloomStrength, 0.22);
-            brightnessGain = display.HdrActive
-                ? ComputeHdrBrightnessGain(75.0, display.SdrWhiteNits)
-                : 0.52;
+            bloomStrength = Math.Min(bloomStrength, isOperator ? 0.22 : 0.30);
+            brightnessGain = isOperator
+                ? (display.HdrActive ? ComputeHdrBrightnessGain(75.0, display.SdrWhiteNits) : 0.52)
+                : (display.HdrActive ? ComputeHdrBrightnessGain(100.0, display.SdrWhiteNits) : 0.68);
             orbitX = config.OledOrbitXPx;
             orbitY = config.OledOrbitYPx;
             orbitPeriod = config.OledOrbitPeriodSec;
         }
         else
         {
-            // OLED + all other presets: force 3D volumetric camera drift + 100-nit HDR / 0.68 sRGB cap
+            // OLED + 3d preset: 3D volumetric drift + 100-nit HDR / 0.68 sRGB cap
             protectionMode = ProtectionMode.Oled3dVolumetricDrift;
             volumetric = true;
             bloomStrength = Math.Min(bloomStrength, 0.30);

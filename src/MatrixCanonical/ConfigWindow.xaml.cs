@@ -102,7 +102,23 @@ public partial class ConfigWindow : Window
         var helper = new WindowInteropHelper(this);
         if (_ownerHwnd != IntPtr.Zero && NativeWin32.IsWindow(_ownerHwnd))
         {
-            helper.Owner = _ownerHwnd;
+            // Never set cross-process GWLP_HWNDPARENT ownership: desk.cpl blocks its UI thread in WaitForSingleObject
+            // while /c is open, which deadlocks synchronous owner SendMessage calls during window close/teardown.
+            NativeWin32.GetWindowThreadProcessId(_ownerHwnd, out uint ownerPid);
+            if (ownerPid == (uint)Environment.ProcessId)
+            {
+                helper.Owner = _ownerHwnd;
+            }
+            else if (NativeWin32.GetWindowRect(_ownerHwnd, out var rc) && rc.Width > 0 && rc.Height > 0)
+            {
+                double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                if (dpi <= 0)
+                {
+                    dpi = 1.0;
+                }
+                Left = ((rc.Left + rc.Width / 2.0) / dpi) - (Width / 2.0);
+                Top = ((rc.Top + rc.Height / 2.0) / dpi) - (Height / 2.0);
+            }
         }
         IntPtr hwnd = helper.Handle;
         int dark = 1;

@@ -111,10 +111,18 @@ public sealed class CoreUnitTests
         cfg.ApplyPresetDefaults("classic");
         cfg.BloomStrength = 0.80;
         var oledClassicProf = ShaderProfileBuilder.Build(cfg, oled);
-        Assert.Equal(ProtectionMode.Oled3dVolumetricDrift, oledClassicProf.ProtectionMode);
-        Assert.True(oledClassicProf.Volumetric);
+        Assert.Equal(ProtectionMode.Oled2dLissajousOrbit, oledClassicProf.ProtectionMode);
+        Assert.False(oledClassicProf.Volumetric);
         Assert.Equal(0.68, oledClassicProf.BrightnessGain, precision: 4);
         Assert.Equal(0.30, oledClassicProf.BloomStrength, precision: 4);
+
+        cfg.ApplyPresetDefaults("3d");
+        cfg.BloomStrength = 0.80;
+        var oled3dProf = ShaderProfileBuilder.Build(cfg, oled);
+        Assert.Equal(ProtectionMode.Oled3dVolumetricDrift, oled3dProf.ProtectionMode);
+        Assert.True(oled3dProf.Volumetric);
+        Assert.Equal(0.68, oled3dProf.BrightnessGain, precision: 4);
+        Assert.Equal(0.30, oled3dProf.BloomStrength, precision: 4);
     }
 
     [Fact]
@@ -323,5 +331,110 @@ public sealed class CoreUnitTests
         Assert.Contains("cancelAnimationFrame(orbitRaf)", script);
         Assert.Contains("if (!orbitRaf)", script);
         Assert.DoesNotContain("orbitRunning", script);
+    }
+
+    [Theory]
+    [InlineData("MAG 342CQR E2", "MAG 342CQR E2", PanelTech.LCD)]
+    [InlineData("MSI MAG342CQR", "MSI MAG342CQR", PanelTech.LCD)]
+    [InlineData("MSI MAG 342CQPV", "MAG 342CQPV", PanelTech.LCD)]
+    [InlineData("Odyssey G95NC", "Odyssey G95NC", PanelTech.LCD)]
+    [InlineData("DELL AW2725QF", "DELL AW2725QF", PanelTech.LCD)]
+    [InlineData("DELL AW2725DM", "DELL AW2725DM", PanelTech.LCD)]
+    [InlineData("MSI MAG321UPF", "MSI MAG321UPF", PanelTech.LCD)]
+    [InlineData("MSI MEG 342C QD-OLED", "MEG 342C", PanelTech.OLED)]
+    [InlineData("MEG 342C", "MEG 342C", PanelTech.OLED)]
+    [InlineData("DELL AW2725DF", "AW2725DF", PanelTech.OLED)]
+    [InlineData("DELL AW2725Q", "AW2725Q", PanelTech.OLED)]
+    [InlineData("MSI MAG321UP", "MAG321UP", PanelTech.OLED)]
+    [InlineData("MSI MPG 341CQP", "MPG 341CQP", PanelTech.OLED)]
+    public void ClassifyPanel_DistinguishesLcdAndOledModelNamesWithoutPrefixCollisions(
+        string friendlyName,
+        string edidName,
+        PanelTech expected)
+    {
+        var cfg = new SaverConfig();
+        var (tech, _) = PanelDetector.ClassifyPanel(
+            cfg,
+            simulateOled: false,
+            monitorKey: "TEST\\1",
+            friendlyName: friendlyName,
+            edid: null,
+            edidMonitorName: edidName,
+            hdrActive: false,
+            dxgi: null);
+
+        Assert.Equal(expected, tech);
+    }
+
+    [Fact]
+    public void ClassifyPanel_Hdr400VaLcdDoesNotFalsePositiveOnDxgiAblHeuristic()
+    {
+        var cfg = new SaverConfig();
+        var hdr400Va = new DxgiOutputInfo(
+            MonitorHandle: IntPtr.Zero,
+            DeviceName: @"\\.\DISPLAY2",
+            BitsPerColor: 10,
+            ColorSpace: 12,
+            MinLuminance: 0f,
+            MaxLuminance: 417.7f,
+            MaxFullFrameLuminance: 276.8f);
+
+        var (vaTech, _) = PanelDetector.ClassifyPanel(
+            cfg,
+            simulateOled: false,
+            monitorKey: "GENERIC\\VA",
+            friendlyName: "Generic 34 Curved",
+            edid: null,
+            edidMonitorName: null,
+            hdrActive: true,
+            dxgi: hdr400Va);
+        Assert.Equal(PanelTech.LCD, vaTech);
+
+        var realOledHdr = new DxgiOutputInfo(
+            MonitorHandle: IntPtr.Zero,
+            DeviceName: @"\\.\DISPLAY3",
+            BitsPerColor: 10,
+            ColorSpace: 12,
+            MinLuminance: 0.0001f,
+            MaxLuminance: 993f,
+            MaxFullFrameLuminance: 254f);
+
+        var (oledTech, oledSource) = PanelDetector.ClassifyPanel(
+            cfg,
+            simulateOled: false,
+            monitorKey: "GENERIC\\OLED",
+            friendlyName: "Generic HDR Display",
+            edid: null,
+            edidMonitorName: null,
+            hdrActive: true,
+            dxgi: realOledHdr);
+        Assert.Equal(PanelTech.OLED, oledTech);
+        Assert.Equal("DxgiHdrAblHeuristic", oledSource);
+    }
+
+    [Theory]
+    [InlineData("operator", 0.52, 0.22)]
+    [InlineData("classic", 0.68, 0.30)]
+    [InlineData("megacity", 0.68, 0.30)]
+    [InlineData("resurrections", 0.68, 0.30)]
+    [InlineData("nightmare", 0.68, 0.30)]
+    [InlineData("paradise", 0.68, 0.30)]
+    public void Build_Preserves2dGeometryWithLissajousOrbitOnOledAcrossAll2dPresets(
+        string preset,
+        double expectedGain,
+        double expectedBloomCap)
+    {
+        var cfg = new SaverConfig();
+        cfg.ApplyPresetDefaults(preset);
+        cfg.BloomStrength = 0.80;
+
+        var oled = MakeDisplay(PanelTech.OLED, hdrActive: false);
+        var profile = ShaderProfileBuilder.Build(cfg, oled);
+
+        Assert.Equal(ProtectionMode.Oled2dLissajousOrbit, profile.ProtectionMode);
+        Assert.False(profile.Volumetric);
+        Assert.Equal(expectedGain, profile.BrightnessGain, precision: 4);
+        Assert.Equal(expectedBloomCap, profile.BloomStrength, precision: 4);
+        Assert.Contains("volumetric=false", profile.EngineUrl);
     }
 }
