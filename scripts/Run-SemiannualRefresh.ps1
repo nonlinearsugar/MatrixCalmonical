@@ -10,8 +10,8 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $repoRoot
 
-$csprojPath = Join-Path $repoRoot "src\MatrixCanonical\MatrixCanonical.csproj"
-$manifestPath = Join-Path $repoRoot "src\MatrixCanonical\app.manifest"
+$csprojPath = Join-Path $repoRoot "src\MatrixCalmonical\MatrixCalmonical.csproj"
+$manifestPath = Join-Path $repoRoot "src\MatrixCalmonical\app.manifest"
 $pinPath = Join-Path $repoRoot "VENDOR_PIN.json"
 $readmePath = Join-Path $repoRoot "README.md"
 $noticesPath = Join-Path $repoRoot "THIRD_PARTY_NOTICES.md"
@@ -23,7 +23,7 @@ $manifestText = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encodi
 function Get-GitHubHeaders {
     $headers = @{
         "Accept" = "application/vnd.github+json"
-        "User-Agent" = "MatrixCanonical-Semiannual-Maintenance"
+        "User-Agent" = "MatrixCalmonical-Semiannual-Maintenance"
     }
     if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
         $headers["Authorization"] = "Bearer $($env:GITHUB_TOKEN)"
@@ -38,7 +38,7 @@ $latestWv2 = $stableVersions | Sort-Object { [version]$_ } | Select-Object -Last
 
 $wv2Match = [regex]::Match($csprojText, 'Include="Microsoft\.Web\.WebView2"\s+Version="([^"]+)"')
 if (-not $wv2Match.Success) {
-    throw "Could not find Microsoft.Web.WebView2 PackageReference in MatrixCanonical.csproj"
+    throw "Could not find Microsoft.Web.WebView2 PackageReference in MatrixCalmonical.csproj"
 }
 $oldWv2 = $wv2Match.Groups[1].Value
 $wv2Updated = ([version]$latestWv2 -gt [version]$oldWv2)
@@ -82,14 +82,14 @@ $todayUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
 
 $verMatch = [regex]::Match($csprojText, '<Version>(\d+\.\d+\.\d+)</Version>')
 if (-not $verMatch.Success) {
-    throw "Could not find <Version>X.Y.Z</Version> in MatrixCanonical.csproj"
+    throw "Could not find <Version>X.Y.Z</Version> in MatrixCalmonical.csproj"
 }
 $oldVersion = $verMatch.Groups[1].Value
 $parts = $oldVersion.Split('.')
 $nextVersion = "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)"
 
 $csprojText = $csprojText -replace "<Version>\d+\.\d+\.\d+</Version>", "<Version>$nextVersion</Version>"
-$manifestText = $manifestText -replace '<assemblyIdentity version="\d+\.\d+\.\d+\.\d+" name="MatrixCanonical\.app" />', "<assemblyIdentity version=`"$nextVersion.0`" name=`"MatrixCanonical.app`" />"
+$manifestText = $manifestText -replace '<assemblyIdentity version="\d+\.\d+\.\d+\.\d+" name="MatrixCalmonical\.app" />', "<assemblyIdentity version=`"$nextVersion.0`" name=`"MatrixCalmonical.app`" />"
 
 $pin.lastDotnetSdk = $currentSdk
 $pin.lastMaintenanceDate = $todayUtc
@@ -123,7 +123,7 @@ if (Test-Path $changelogPath) {
         if ($firstHeadingIdx -ge 0) {
             $clText = $clText.Substring(0, $firstHeadingIdx + 1) + $newSection + $clText.Substring($firstHeadingIdx + 1)
         }
-        $compareLink = "[$nextVersion]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v$oldVersion...v$nextVersion`n"
+        $compareLink = "[$nextVersion]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v$oldVersion...v$nextVersion`n"
         $firstLinkMatch = [regex]::Match($clText, "(?m)^\[\d+\.\d+\.\d+\]:\s*https://")
         if ($firstLinkMatch.Success) {
             $clText = $clText.Substring(0, $firstLinkMatch.Index) + $compareLink + $clText.Substring($firstLinkMatch.Index)
@@ -175,9 +175,9 @@ if (Test-Path (Join-Path $vendorDir ".git")) {
 & (Join-Path $repoRoot "scripts\Pack-EngineBundle.ps1") `
     -VendorDir $vendorDir `
     -NoticesPath $noticesPath `
-    -OutputZip (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.zip")
+    -OutputZip (Join-Path $repoRoot "src\MatrixCalmonical\Assets\EngineBundle.zip")
 
-$testProj = Join-Path $repoRoot "tests\MatrixCanonical.Tests\MatrixCanonical.Tests.csproj"
+$testProj = Join-Path $repoRoot "tests\MatrixCalmonical.Tests\MatrixCalmonical.Tests.csproj"
 if (Test-Path $testProj) {
     dotnet test $testProj -c Release -p:TreatWarningsAsErrors=true
     if ($LASTEXITCODE -ne 0) {
@@ -188,8 +188,8 @@ if (Test-Path $testProj) {
 New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot "dist") | Out-Null
 
 $rids = @(
-    @{ Rid = "win-x64"; Artifact = "MatrixCanonical-win-x64.scr" },
-    @{ Rid = "win-arm64"; Artifact = "MatrixCanonical-win-arm64.scr" }
+    @{ Rid = "win-x64"; Artifact = "MatrixCalmonical-win-x64.scr" },
+    @{ Rid = "win-arm64"; Artifact = "MatrixCalmonical-win-arm64.scr" }
 )
 
 foreach ($entry in $rids) {
@@ -208,10 +208,10 @@ foreach ($entry in $rids) {
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish failed for $($entry.Rid) with exit code $LASTEXITCODE"
     }
-    Copy-Item (Join-Path $pubDir "MatrixCanonical.exe") (Join-Path $repoRoot "dist\$($entry.Artifact)") -Force
+    Copy-Item (Join-Path $pubDir "MatrixCalmonical.exe") (Join-Path $repoRoot "dist\$($entry.Artifact)") -Force
 }
 
-$x64Scr = (Resolve-Path (Join-Path $repoRoot "dist\MatrixCanonical-win-x64.scr")).Path
+$x64Scr = (Resolve-Path (Join-Path $repoRoot "dist\MatrixCalmonical-win-x64.scr")).Path
 $selfTestSummaries = [System.Collections.Generic.List[string]]::new()
 foreach ($arg in @("--self-test", "--self-test --simulate-oled")) {
     $psi = [System.Diagnostics.ProcessStartInfo]::new($x64Scr, $arg)
@@ -244,13 +244,13 @@ foreach ($cleanupPath in @(
     (Join-Path $repoRoot "publish-win-x64"),
     (Join-Path $repoRoot "publish-win-arm64"),
     (Join-Path $repoRoot "dist"),
-    (Join-Path $repoRoot "src\MatrixCanonical\bin"),
-    (Join-Path $repoRoot "src\MatrixCanonical\obj"),
-    (Join-Path $repoRoot "tests\MatrixCanonical.Tests\bin"),
-    (Join-Path $repoRoot "tests\MatrixCanonical.Tests\obj"),
-    (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.zip"),
-    (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.zip.stamp"),
-    (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.sha256")
+    (Join-Path $repoRoot "src\MatrixCalmonical\bin"),
+    (Join-Path $repoRoot "src\MatrixCalmonical\obj"),
+    (Join-Path $repoRoot "tests\MatrixCalmonical.Tests\bin"),
+    (Join-Path $repoRoot "tests\MatrixCalmonical.Tests\obj"),
+    (Join-Path $repoRoot "src\MatrixCalmonical\Assets\EngineBundle.zip"),
+    (Join-Path $repoRoot "src\MatrixCalmonical\Assets\EngineBundle.zip.stamp"),
+    (Join-Path $repoRoot "src\MatrixCalmonical\Assets\EngineBundle.sha256")
 )) {
     if (Test-Path $cleanupPath) {
         Remove-Item $cleanupPath -Recurse -Force

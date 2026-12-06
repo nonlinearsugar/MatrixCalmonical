@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows.Forms;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public enum ProtectionMode
 {

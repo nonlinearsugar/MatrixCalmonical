@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public enum PanelTech
 {

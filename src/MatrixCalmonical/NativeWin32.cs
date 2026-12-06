@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 internal static unsafe class NativeWin32
 {

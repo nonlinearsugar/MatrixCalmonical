@@ -2,11 +2,11 @@ using System.Collections.Concurrent;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public static class ScreensaverRunner
 {
-    private const string MutexName = @"Local\MatrixCanonical_ActiveSaver";
+    private const string MutexName = @"Local\MatrixCalmonical_ActiveSaver";
     private static readonly ConcurrentDictionary<string, byte> InProcessLeases = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -69,7 +69,7 @@ public static class ScreensaverRunner
             })
             {
                 IsBackground = true,
-                Name = "MatrixCanonical_ActiveSaverMutexOwner"
+                Name = "MatrixCalmonical_ActiveSaverMutexOwner"
             };
 
             ownerThread.Start();

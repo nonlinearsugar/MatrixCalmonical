@@ -1,8 +1,16 @@
 # Changelog
 
-All notable changes to **MatrixCanonical** are documented in this file.
+All notable changes to **MatrixCalmonical** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.3.0] - 2026-12-06
+
+### Changed
+- **Rebrand to `MatrixCalmonical`:** Renamed the project, single-file binary (`MatrixCalmonical.scr` / `MatrixCalmonical-win-x64.scr` / `MatrixCalmonical-win-arm64.scr`), C# namespaces (`MatrixCalmonical`), user paths (`%APPDATA%\MatrixCalmonical` & `%LOCALAPPDATA%\MatrixCalmonical`), and WinGet package identifier (`nonlinearsugar.MatrixCalmonical`) to reflect the dual **Calm Ambient (Default)** + **1:1 Canonical** design philosophy.
+- **Seamless Upgrade Migration:** Added automatic first-launch migration from legacy `%APPDATA%\MatrixCanonical\config.json` (`SaverConfig.LoadWithLegacyFallback`) so existing users retain saved presets, custom palettes, and per-monitor panel overrides without reconfiguration, and taught `--uninstall` to clean up legacy `MatrixCanonical` `HKCU` registrations cleanly.
 
 ---
 
@@ -33,7 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - **O(1) Frame Catch-Up & Shader Clamping (`PATCH_REV=9`):** Replaced linear `while` frame catch-up loops in WebGL (`js/regl/main.js`) and WebGPU (`js/webgpu/main.js`) with O(1) modular arithmetic to prevent post-sleep stalls; clamped sub-pixel canvas, FBO mip pyramids, and WebGPU `dispatchWorkgroups` counts to `>= 1`, and clamped WGSL `gridCoord` indices within storage buffer bounds.
-- **Strict Compiler Warning Gate:** Enabled `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` directly in `MatrixCanonical.csproj`, `release.yml`, and `Run-SemiannualRefresh.ps1`, and switched CI process runners to concurrent async `StandardOutput`/`StandardError` pipe draining before `WaitForExit()`.
+- **Strict Compiler Warning Gate:** Enabled `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` directly in `MatrixCalmonical.csproj`, `release.yml`, and `Run-SemiannualRefresh.ps1`, and switched CI process runners to concurrent async `StandardOutput`/`StandardError` pipe draining before `WaitForExit()`.
 
 ### Fixed
 - **Windows 11 Display, DXGI & Auto Color Management (ACM) Edge Cases:**
@@ -80,19 +88,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [1.1.2] - 2026-12-06
 
 ### Added
-- **Zero-UAC Per-User Screensaver Installer (`ScreensaverInstaller.cs`):** Added `--install` and `--uninstall` CLI flags plus a **Set as Screensaver** button in `/c` Settings to copy and register `MatrixCanonical.scr` under `HKCU\Control Panel\Desktop` (with 8.3 short/long path resolution for `%USERPROFILE%` paths containing spaces) without requiring Administrator privileges.
-- **Version Flag & Unit Test Suite:** Added `--version` (`-v`) CLI output and introduced the `MatrixCanonical.Tests` xUnit test project (`CoreUnitTests.cs`), wired into GitHub Actions CI.
+- **Zero-UAC Per-User Screensaver Installer (`ScreensaverInstaller.cs`):** Added `--install` and `--uninstall` CLI flags plus a **Set as Screensaver** button in `/c` Settings to copy and register `MatrixCalmonical.scr` under `HKCU\Control Panel\Desktop` (with 8.3 short/long path resolution for `%USERPROFILE%` paths containing spaces) without requiring Administrator privileges.
+- **Version Flag & Unit Test Suite:** Added `--version` (`-v`) CLI output and introduced the `MatrixCalmonical.Tests` xUnit test project (`CoreUnitTests.cs`), wired into GitHub Actions CI.
 
 ### Fixed
 - **Crash, Sleep & Session Lifecycle Hardening:** Added `CoreWebView2.ProcessFailed` recovery, `SystemEvents.DisplaySettingsChanged` and `SessionSwitch` teardown hooks, WebView pause before `SC_MONITORPOWER` DPMS blanking, Evergreen WebView2 Runtime availability checks, and atomic single-fire `WH_KEYBOARD_LL`/`WH_MOUSE_LL` exit dispatch.
-- **GPU & GDI Resource Hygiene (`PATCH_REV=7`):** Halted `tickOrbit` `requestAnimationFrame` callbacks while standby/paused, evicted failed texture/shader promises from cache instead of poison-caching, reused `drawToScreen` across hot-swaps, cached GDI+ brushes/glyph strings in `/p` (`MiniPreviewHost`), added cross-process `Local\MatrixCanonical_EngineExtract` mutex + Zip-Slip path validation, and SHA-pinned third-party GitHub Actions.
+- **GPU & GDI Resource Hygiene (`PATCH_REV=7`):** Halted `tickOrbit` `requestAnimationFrame` callbacks while standby/paused, evicted failed texture/shader promises from cache instead of poison-caching, reused `drawToScreen` across hot-swaps, cached GDI+ brushes/glyph strings in `/p` (`MiniPreviewHost`), added cross-process `Local\MatrixCalmonical_EngineExtract` mutex + Zip-Slip path validation, and SHA-pinned third-party GitHub Actions.
 
 ---
 
 ## [1.1.1] - 2026-12-06
 
 ### Security & Provenance
-- **SLSA Build Provenance Attestations:** Integrated `actions/attest@v4` into `.github/workflows/release.yml` (`id-token: write`, `attestations: write`) to generate cryptographic Sigstore/GitHub Artifact Attestations for both `MatrixCanonical-win-x64.scr` and `MatrixCanonical-win-arm64.scr`, verifiable offline/CLI via `gh attestation verify`.
+- **SLSA Build Provenance Attestations:** Integrated `actions/attest@v4` into `.github/workflows/release.yml` (`id-token: write`, `attestations: write`) to generate cryptographic Sigstore/GitHub Artifact Attestations for both `MatrixCalmonical-win-x64.scr` and `MatrixCalmonical-win-arm64.scr`, verifiable offline/CLI via `gh attestation verify`.
 
 ---
 
@@ -109,18 +117,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [1.0.0] - 2026-12-05
 
 ### Added
-- **Initial Release of MatrixCanonical:** Standalone, zero-daemon, 100% offline single-file Windows `.scr` screensaver (`win-x64` & `win-arm64`) powered by Jeremy Sachs' MIT-licensed [`Rezmason/matrix`](https://github.com/Rezmason/matrix) shader engine.
+- **Initial Release of MatrixCalmonical:** Standalone, zero-daemon, 100% offline single-file Windows `.scr` screensaver (`win-x64` & `win-arm64`) powered by Jeremy Sachs' MIT-licensed [`Rezmason/matrix`](https://github.com/Rezmason/matrix) shader engine.
 - **120Hz+ Multi-Monitor VSync & PerMonitorV2 DPI Calibration:** Borderless physical-pixel WinForms WebView2 hosts sharing one GPU environment per power profile, unlocked against background frame throttling, with uniform physical glyph sizing across 16:9, 21:9, and 32:9 displays.
 - **Hardware-Probed Per-Monitor OLED Burn-In Protection:** 4-tier detection waterfall (User/CLI override -> DisplayID 2.x `Tag 0x21` -> EDID `0xFC` & DisplayConfig names with Mini-LED exclusions -> DXGI `IDXGIOutput6::GetDesc1` HDR ABL heuristic) applying irrational Lissajous pixel-orbiting, 3D volumetric drift, bloom caps, and calibrated SDR/HDR luminance limits.
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
-[1.2.0]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.6...v1.2.0
-[1.1.6]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.5...v1.1.6
-[1.1.5]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.4...v1.1.5
-[1.1.4]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.3...v1.1.4
-[1.1.3]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.2...v1.1.3
-[1.1.2]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/nonlinearsugar/MatrixCanonical/releases/tag/v1.0.0
+[1.3.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.6...v1.2.0
+[1.1.6]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.5...v1.1.6
+[1.1.5]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.3...v1.1.4
+[1.1.3]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.2...v1.1.3
+[1.1.2]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/nonlinearsugar/MatrixCalmonical/releases/tag/v1.0.0

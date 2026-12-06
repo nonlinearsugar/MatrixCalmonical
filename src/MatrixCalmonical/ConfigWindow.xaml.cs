@@ -9,7 +9,7 @@ using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public partial class ConfigWindow : Window
 {
@@ -64,7 +64,7 @@ public partial class ConfigWindow : Window
         InitializeComponent();
 
         var buildMeta = BuildInfo.Current;
-        Title = $"MatrixCanonical v{buildMeta.Version} — Screensaver Settings";
+        Title = $"MatrixCalmonical v{buildMeta.Version} — Screensaver Settings";
         VersionBadgeText.Text = buildMeta.VersionBadgeText;
         VersionBadgeBorder.ToolTip = buildMeta.FullTooltipText;
         BuildStampText.Text = buildMeta.BuildStampLine;
@@ -652,7 +652,7 @@ public partial class ConfigWindow : Window
             System.Windows.MessageBox.Show(
                 this,
                 $"Settings could not be saved to {SaverConfig.ConfigFilePath}:\n\n{ex.Message}",
-                "MatrixCanonical",
+                "MatrixCalmonical",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
             return false;

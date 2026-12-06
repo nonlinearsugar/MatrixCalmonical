@@ -1,21 +1,21 @@
-# MatrixCanonical
+# MatrixCalmonical
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00E676.svg)](LICENSE)
-[![Windows 11](https://img.shields.io/badge/Windows%2011-x64%20%7C%20ARM64-0078D6.svg)](https://github.com/nonlinearsugar/MatrixCanonical/releases/latest)
-[![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCanonical/MatrixCanonical.csproj)
+[![Windows 11](https://img.shields.io/badge/Windows%2011-x64%20%7C%20ARM64-0078D6.svg)](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest)
+[![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCalmonical/MatrixCalmonical.csproj)
 [![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
 [![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.2.0-00C853.svg)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.3.0-00C853.svg)](CHANGELOG.md)
 
-A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, a one-click **Calm Ambient vs. 1:1 Canonical** behavior toggle, and **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants.
+A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, and **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants.
 
-![MatrixCanonical Live Digital Rain](docs/images/hero-operator.webp)
+![MatrixCalmonical Live Digital Rain](docs/images/hero-operator.webp)
 
-> **60fps Full-Resolution Video:** Watch the [**15-second 60fps H.264 Showcase Clip (`docs/video/matrixcanonical-showcase-60fps.mp4`)**](docs/video/matrixcanonical-showcase-60fps.mp4).
+> **60fps Full-Resolution Video:** Watch the [**15-second 60fps H.264 Showcase Clip (`docs/video/matrixcalmonical-showcase-60fps.mp4`)**](docs/video/matrixcalmonical-showcase-60fps.mp4).
 
 ---
 
-## Why MatrixCanonical?
+## Why MatrixCalmonical?
 
 Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter above 60Hz, heavy wallpaper daemons burning RAM and GPU in the background while you work or game, or static WebGL loops that risk uneven subpixel wear on QD-OLED and WOLED monitors.
 
@@ -29,14 +29,14 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 ## 30-Second Quick Start (Windows 11)
 
-1. **Download:** Grab **`MatrixCanonical-win-x64.scr`** (or `MatrixCanonical-win-arm64.scr` on Snapdragon/ARM64 PCs) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCanonical/releases/latest).
-2. **Open Settings:** Double-click `MatrixCanonical-win-x64.scr`.
+1. **Download:** Grab **`MatrixCalmonical-win-x64.scr`** (or `MatrixCalmonical-win-arm64.scr` on Snapdragon/ARM64 PCs) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest).
+2. **Open Settings:** Double-click `MatrixCalmonical-win-x64.scr`.
    - *First-run note:* Because this is a free, indie MIT open-source binary without a commercial EV certificate, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** (or [verify the cryptographic GitHub SLSA attestation](SECURITY.md#verifying-release-binary-authenticity) first).
 3. **Activate:** Click **Set as Screensaver** right inside the Settings window (registers per-user in Windows Screen Saver Settings — **no Admin / UAC prompt required**), pick your favorite preset, and click **Save & Close**.
 
 Prefer the terminal? Register or unregister silently from PowerShell:
 ```powershell
-.\MatrixCanonical-win-x64.scr --install
+.\MatrixCalmonical-win-x64.scr --install
 ```
 
 ---
@@ -45,7 +45,7 @@ Prefer the terminal? Register or unregister silently from PowerShell:
 
 Double-clicking the `.scr` file (or clicking **Settings...** in Windows Screen Saver Settings) opens the dark live-preview configuration studio:
 
-![MatrixCanonical Settings UI](docs/images/settings-ui.png)
+![MatrixCalmonical Settings UI](docs/images/settings-ui.png)
 
 - **Calm Ambient (Default):** Tuned for relaxed ambient viewing — gentler fall and glyph-mutation speeds, ~50% stream sparsity, softer bloom, and smooth `sin²` wave ripples.
 - **Canonical (1:1 Film / Upstream):** One click restores exact `Rezmason/matrix` film pacing, full `1.0` rain density, crisp `0.75` step ripples, and authentic CRT phosphor bloom (while still keeping OLED luminance/orbit protection active on OLED monitors).
@@ -93,15 +93,15 @@ Double-clicking the `.scr` file (or clicking **Settings...** in Windows Screen S
 ## Frequently Asked Questions
 
 <details>
-<summary><strong>How do I uninstall MatrixCanonical completely?</strong></summary>
+<summary><strong>How do I uninstall MatrixCalmonical completely?</strong></summary>
 
-Run `.\MatrixCanonical-win-x64.scr --uninstall` in PowerShell (or pick **None** / another screensaver in Windows Screen Saver Settings). Because there is no background service or system driver, deleting the `.scr` file plus optional user folders `%APPDATA%\MatrixCanonical` (settings) and `%LOCALAPPDATA%\MatrixCanonical` (cached shader bundle & WebView2 profile) leaves zero trace on your PC.
+Run `.\MatrixCalmonical-win-x64.scr --uninstall` in PowerShell (or pick **None** / another screensaver in Windows Screen Saver Settings). Because there is no background service or system driver, deleting the `.scr` file plus optional user folders `%APPDATA%\MatrixCalmonical` (settings) and `%LOCALAPPDATA%\MatrixCalmonical` (cached shader bundle & WebView2 profile) leaves zero trace on your PC.
 </details>
 
 <details>
 <summary><strong>What happens on a mixed multi-monitor setup (e.g., one OLED + two IPS/VA/Mini-LED displays)?</strong></summary>
 
-`MatrixCanonical` probes every connected monitor independently. Your LCD and Mini-LED displays run at full uncapped brightness (`LcdCanonical`), while your OLED display simultaneously runs pixel-orbiting (on 2D presets) or volumetric camera drift (on 3D presets) with calibrated SDR/HDR luminance and bloom caps. Every monitor can also be manually set to `Auto (Hardware)`, `Force OLED`, or `Force IPS-VA` in Settings.
+`MatrixCalmonical` probes every connected monitor independently. Your LCD and Mini-LED displays run at full uncapped brightness (`LcdCanonical`), while your OLED display simultaneously runs pixel-orbiting (on 2D presets) or volumetric camera drift (on 3D presets) with calibrated SDR/HDR luminance and bloom caps. Every monitor can also be manually set to `Auto (Hardware)`, `Force OLED`, or `Force IPS-VA` in Settings.
 </details>
 
 <details>
@@ -111,7 +111,7 @@ Commercial Extended Validation (EV) code-signing certificates cost hundreds of d
 </details>
 
 <details>
-<summary><strong>Does MatrixCanonical need .NET or anything else installed?</strong></summary>
+<summary><strong>Does MatrixCalmonical need .NET or anything else installed?</strong></summary>
 
 No `.NET` installation is needed — the `.scr` binary is 100% self-contained. It uses Windows 11's built-in **Microsoft Edge WebView2 Runtime** for Chromium D3D11/ANGLE GPU shader execution (pre-installed on Windows 11).
 </details>
@@ -124,7 +124,7 @@ No `.NET` installation is needed — the `.scr` binary is 100% self-contained. I
 
 Each active `HMONITOR` is correlated across `EnumDisplayMonitors`, `QueryDisplayConfig` (`DISPLAYCONFIG_SDR_WHITE_LEVEL` + Windows 11 ACM `WideColorEnforced` disambiguation + Clone/Duplicate target aggregation), raw registry `EDID`, and `IDXGIOutput6::GetDesc1`:
 
-1. **CLI / User Override:** `--simulate-oled` or per-monitor `Auto` / `Force OLED` / `Force IPS-VA` stored in `%APPDATA%\MatrixCanonical\config.json`.
+1. **CLI / User Override:** `--simulate-oled` or per-monitor `Auto` / `Force OLED` / `Force IPS-VA` stored in `%APPDATA%\MatrixCalmonical\config.json`.
 2. **DisplayID 2.x Hardware Technology Byte:** Extension block `0x70` → Data Block Tag `0x21` → payload byte 27 bits `[6:4]`.
 3. **Bounded EDID `0xFC` & DisplayConfig Model Matching:** Evaluates Mini-LED/VA/IPS exclusions (`NEO G7/G8/G9`, `G95NC`, `342CQR`, `MINILED`, `PA32UCG`, `PG32UQX`, etc.) before bounded OLED model tokens (`OLED`, `QD-OLED`, `AW3423`, `PG32UCDM`, `321URX`, `G80SD`, `MEG 342C`, etc.).
 4. **DXGI `IDXGIOutput6::GetDesc1` HDR ABL Heuristic:** Evaluated when true HDR is active (`MinLuminance <= 0.0005`, `MaxLuminance >= 450`, `MaxFullFrameLuminance <= 310`, `MaxLuminance / MaxFullFrameLuminance >= 1.75`).
@@ -146,13 +146,13 @@ Each active `HMONITOR` is correlated across `EnumDisplayMonitors`, `QueryDisplay
 
 | Command | Description |
 | :--- | :--- |
-| `MatrixCanonical.scr /c` *(or double-click)* | Opens the live GPU Configuration & Preview studio |
-| `MatrixCanonical.scr /s [--simulate-oled]` | Launches fullscreen multi-monitor screensaver mode |
-| `MatrixCanonical.scr /p <HWND>` | Embeds lightweight DPI-aware GDI+ preview inside `desk.cpl` |
-| `MatrixCanonical.scr --install` | Registers `.scr` in `HKCU\Control Panel\Desktop` (zero UAC) |
-| `MatrixCanonical.scr --uninstall` | Unregisters current-user Windows screensaver integration |
-| `MatrixCanonical.scr --version` *(or `-v`)* | Prints version string and exits (`0`) |
-| `MatrixCanonical.scr --self-test [--simulate-oled]` | Runs headless JSON diagnostics (bundle integrity, display probing, offscreen WebGL pixel readback, hot-swap & WPF UI checks) |
+| `MatrixCalmonical.scr /c` *(or double-click)* | Opens the live GPU Configuration & Preview studio |
+| `MatrixCalmonical.scr /s [--simulate-oled]` | Launches fullscreen multi-monitor screensaver mode |
+| `MatrixCalmonical.scr /p <HWND>` | Embeds lightweight DPI-aware GDI+ preview inside `desk.cpl` |
+| `MatrixCalmonical.scr --install` | Registers `.scr` in `HKCU\Control Panel\Desktop` (zero UAC) |
+| `MatrixCalmonical.scr --uninstall` | Unregisters current-user Windows screensaver integration |
+| `MatrixCalmonical.scr --version` *(or `-v`)* | Prints version string and exits (`0`) |
+| `MatrixCalmonical.scr --self-test [--simulate-oled]` | Runs headless JSON diagnostics (bundle integrity, display probing, offscreen WebGL pixel readback, hot-swap & WPF UI checks) |
 
 ### 4. Cryptographic Verification & Security
 
@@ -160,11 +160,11 @@ See [**SECURITY.md**](SECURITY.md) for the full offline threat model and vulnera
 
 ```powershell
 # 1. Verify SHA-256 checksum
-Get-FileHash .\MatrixCanonical-win-x64.scr -Algorithm SHA256
-Get-Content .\MatrixCanonical-win-x64.scr.sha256
+Get-FileHash .\MatrixCalmonical-win-x64.scr -Algorithm SHA256
+Get-Content .\MatrixCalmonical-win-x64.scr.sha256
 
 # 2. Verify GitHub Actions SLSA build provenance (GitHub CLI)
-gh attestation verify .\MatrixCanonical-win-x64.scr --repo nonlinearsugar/MatrixCanonical
+gh attestation verify .\MatrixCalmonical-win-x64.scr --repo nonlinearsugar/MatrixCalmonical
 ```
 
 ---
@@ -179,10 +179,10 @@ git clone https://github.com/Rezmason/matrix.git vendor/rezmason-matrix
 git -C vendor/rezmason-matrix checkout 5ba90490453ceceb6812d6b1bc658a99a92411d0
 
 # 2. Run unit & Windows 11 compatibility test suite
-dotnet test tests/MatrixCanonical.Tests/MatrixCanonical.Tests.csproj -c Release
+dotnet test tests/MatrixCalmonical.Tests/MatrixCalmonical.Tests.csproj -c Release
 
 # 3. Publish standalone single-file .scr
-dotnet publish src/MatrixCanonical/MatrixCanonical.csproj `
+dotnet publish src/MatrixCalmonical/MatrixCalmonical.csproj `
   -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
@@ -191,10 +191,10 @@ dotnet publish src/MatrixCanonical/MatrixCanonical.csproj `
   -o publish-win-x64
 
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-Copy-Item publish-win-x64\MatrixCanonical.exe dist\MatrixCanonical.scr -Force
+Copy-Item publish-win-x64\MatrixCalmonical.exe dist\MatrixCalmonical.scr -Force
 
 # 4. Run headless WebGL pixel-readback & UI self-tests
-$p = Start-Process .\dist\MatrixCanonical.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json
+$p = Start-Process .\dist\MatrixCalmonical.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json
 Get-Content self-test.json
 ```
 
@@ -202,7 +202,7 @@ Get-Content self-test.json
 
 ## License & Upstream Attribution
 
-`MatrixCanonical` is released under the [MIT License](LICENSE). See [CHANGELOG.md](CHANGELOG.md) for version history.
+`MatrixCalmonical` is released under the [MIT License](LICENSE). See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 This project gratefully bundles and attributes the following MIT-licensed upstream software (full license texts in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and inside Settings → **MIT Credits**):
 - [**Rezmason/matrix**](https://github.com/Rezmason/matrix) — Jeremy Sachs (`Copyright (c) 2018 Rezmason`, MIT)

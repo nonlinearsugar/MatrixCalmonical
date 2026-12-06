@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public sealed record DxgiOutputInfo(
     IntPtr MonitorHandle,

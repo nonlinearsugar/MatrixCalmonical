@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using WinFormsWebView2 = Microsoft.Web.WebView2.WinForms.WebView2;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 internal static class Program
 {
@@ -142,7 +142,7 @@ internal static class Program
         string ver = !string.IsNullOrWhiteSpace(infoVer)
             ? infoVer.Split('+')[0]
             : (asm.GetName().Version?.ToString(3) ?? "0.0.0");
-        Console.WriteLine($"MatrixCanonical {ver}");
+        Console.WriteLine($"MatrixCalmonical {ver}");
         return 0;
     }
 
@@ -223,7 +223,7 @@ internal static class Program
             {
                 System.Windows.MessageBox.Show(
                     $"Unexpected error: {e.Exception.Message}",
-                    "MatrixCanonical",
+                    "MatrixCalmonical",
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Warning);
             }
@@ -478,7 +478,7 @@ internal static class Program
 
         using var hostForm = new Form
         {
-            Text = "MatrixCanonical_SelfTest",
+            Text = "MatrixCalmonical_SelfTest",
             FormBorderStyle = FormBorderStyle.None,
             StartPosition = FormStartPosition.Manual,
             Location = new System.Drawing.Point(-32000, -32000),
@@ -949,7 +949,7 @@ internal static class Program
             Exception? captureError = null;
             using var hostForm = new Form
             {
-                Text = "MatrixCanonical_Capture",
+                Text = "MatrixCalmonical_Capture",
                 FormBorderStyle = FormBorderStyle.None,
                 StartPosition = FormStartPosition.Manual,
                 Location = new System.Drawing.Point(-32000, -32000),

@@ -9,6 +9,6 @@ dist/
 
 # Vendored & packed upstream assets (restored automatically in CI / build)
 vendor/
-src/MatrixCanonical/Assets/EngineBundle.zip
-src/MatrixCanonical/Assets/EngineBundle.zip.stamp
-src/MatrixCanonical/Assets/EngineBundle.sha256
+src/MatrixCalmonical/Assets/EngineBundle.zip
+src/MatrixCalmonical/Assets/EngineBundle.zip.stamp
+src/MatrixCalmonical/Assets/EngineBundle.sha256

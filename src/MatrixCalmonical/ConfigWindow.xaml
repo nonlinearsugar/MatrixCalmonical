@@ -1,8 +1,8 @@
-<Window x:Class="MatrixCanonical.ConfigWindow"
+<Window x:Class="MatrixCalmonical.ConfigWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="MatrixCanonical — Screensaver Settings"
+        Title="MatrixCalmonical — Screensaver Settings"
         Width="1180"
         Height="820"
         MinWidth="960"
@@ -295,7 +295,7 @@
                 <StackPanel Grid.Row="0" Margin="0,0,0,2">
                     <DockPanel LastChildFill="False">
                         <TextBlock DockPanel.Dock="Left"
-                                   Text="MATRIX CANONICAL"
+                                   Text="MATRIX CALMONICAL"
                                    FontSize="18"
                                    FontWeight="Bold"
                                    Foreground="#00E676"
@@ -309,7 +309,7 @@
                                 Padding="7,2"
                                 VerticalAlignment="Center">
                             <TextBlock x:Name="VersionBadgeText"
-                                       Text="v1.2.0"
+                                       Text="v1.3.0"
                                        FontFamily="Consolas"
                                        FontSize="11"
                                        Foreground="#A8DBC0" />
@@ -374,7 +374,7 @@
                             <Button x:Name="InstallScreensaverButton"
                                     Content="Set as Screensaver"
                                     Style="{StaticResource DarkButton}"
-                                    ToolTip="Register MatrixCanonical in your Windows Screen Saver settings (HKCU, zero UAC required)."
+                                    ToolTip="Register MatrixCalmonical in your Windows Screen Saver settings (HKCU, zero UAC required)."
                                     Click="InstallScreensaver_Click"
                                     Margin="0,0,8,6" />
                             <Button Content="MIT Credits"
@@ -860,13 +860,13 @@
         <!-- Footer Bar -->
         <DockPanel Grid.Row="1" Margin="0,12,0,0">
             <TextBlock DockPanel.Dock="Left"
-                       Text="Zero-daemon standalone .scr · Settings saved to %APPDATA%\MatrixCanonical\config.json · Engine: Rezmason/matrix (MIT)"
+                       Text="Zero-daemon standalone .scr · Settings saved to %APPDATA%\MatrixCalmonical\config.json · Engine: Rezmason/matrix (MIT)"
                        FontSize="11"
                        Foreground="#8BA597" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="Reset Defaults" Style="{StaticResource DarkButton}" ToolTip="Restore factory defaults and clear per-monitor overrides." Click="ResetDefaults_Click" Margin="0,0,8,0" />
                 <Button Content="Cancel" Style="{StaticResource DarkButton}" ToolTip="Close settings without saving changes." IsCancel="True" Click="Cancel_Click" Margin="0,0,8,0" />
-                <Button Content="Save &amp; Close" Style="{StaticResource PrimaryButton}" ToolTip="Save all settings to %APPDATA%\MatrixCanonical\config.json and exit." IsDefault="True" Click="Save_Click" />
+                <Button Content="Save &amp; Close" Style="{StaticResource PrimaryButton}" ToolTip="Save all settings to %APPDATA%\MatrixCalmonical\config.json and exit." IsDefault="True" Click="Save_Click" />
             </StackPanel>
         </DockPanel>
     </Grid>

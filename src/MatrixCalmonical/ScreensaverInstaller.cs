@@ -1,7 +1,7 @@
 using System.IO;
 using Microsoft.Win32;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public sealed record InstallResult(bool Success, string Message, string? RegisteredPath);
 
@@ -58,8 +58,8 @@ public static class ScreensaverInstaller
     public static string CanonicalInstallPath =>
         Path.Combine(
             GetLocalAppDataRoot(),
-            "MatrixCanonical",
-            "MatrixCanonical.scr");
+            "MatrixCalmonical",
+            "MatrixCalmonical.scr");
 
     public static InstallResult InstallCurrentUser() =>
         InstallCurrentUser(Environment.ProcessPath, CanonicalInstallPath, new LiveDesktopRegistryStore());
@@ -73,7 +73,7 @@ public static class ScreensaverInstaller
         {
             if (string.IsNullOrWhiteSpace(exePathOverride) || !File.Exists(exePathOverride))
             {
-                return new InstallResult(false, "Unable to locate running MatrixCanonical executable path.", null);
+                return new InstallResult(false, "Unable to locate running MatrixCalmonical executable path.", null);
             }
 
             if (string.IsNullOrWhiteSpace(targetPathOverride))
@@ -101,7 +101,7 @@ public static class ScreensaverInstaller
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     TryDelete(stagedPath);
-                    return new InstallResult(false, $"Failed to copy MatrixCanonical.scr: {ex.Message}", null);
+                    return new InstallResult(false, $"Failed to copy MatrixCalmonical.scr: {ex.Message}", null);
                 }
 
                 try
@@ -127,7 +127,7 @@ public static class ScreensaverInstaller
                         }
                         return new InstallResult(
                             false,
-                            $"Cannot overwrite MatrixCanonical.scr because it is currently in use (close Windows Screen Saver Settings and retry). {ex.Message}",
+                            $"Cannot overwrite MatrixCalmonical.scr because it is currently in use (close Windows Screen Saver Settings and retry). {ex.Message}",
                             null);
                     }
                 }
@@ -154,7 +154,7 @@ public static class ScreensaverInstaller
 
             return new InstallResult(
                 true,
-                $"Registered MatrixCanonical as current-user screensaver: {regPath}",
+                $"Registered MatrixCalmonical as current-user screensaver: {regPath}",
                 regPath);
         }
         catch (Exception ex)
@@ -175,7 +175,7 @@ public static class ScreensaverInstaller
         {
             bool unregistered = false;
             string? current = store.GetString("SCRNSAVE.EXE");
-            if (IsMatrixCanonicalPath(current))
+            if (IsMatrixCalmonicalPath(current) || IsLegacyMatrixCanonicalPath(current))
             {
                 store.DeleteValue("SCRNSAVE.EXE");
                 store.SetString("ScreenSaveActive", "0");
@@ -214,9 +214,9 @@ public static class ScreensaverInstaller
 
             string msg = unregistered
                 ? (deletedCopy
-                    ? $"Unregistered MatrixCanonical and removed {targetPathOverride}."
-                    : "Unregistered MatrixCanonical from Windows Screen Saver settings.")
-                : "MatrixCanonical was not the active current-user screensaver.";
+                    ? $"Unregistered MatrixCalmonical and removed {targetPathOverride}."
+                    : "Unregistered MatrixCalmonical from Windows Screen Saver settings.")
+                : "MatrixCalmonical was not the active current-user screensaver.";
             return new InstallResult(true, msg, null);
         }
         catch (Exception ex)
@@ -241,7 +241,7 @@ public static class ScreensaverInstaller
 
             string trimmedPath = rawScrPath.Trim().Trim('"');
             return !string.IsNullOrWhiteSpace(trimmedPath) &&
-                   IsMatrixCanonicalPath(trimmedPath) &&
+                   IsMatrixCalmonicalPath(trimmedPath) &&
                    File.Exists(trimmedPath);
         }
         catch
@@ -250,7 +250,7 @@ public static class ScreensaverInstaller
         }
     }
 
-    internal static bool IsMatrixCanonicalPath(string? path)
+    internal static bool IsMatrixCalmonicalPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -272,6 +272,31 @@ public static class ScreensaverInstaller
                 return true;
             }
 
+            string expanded = ExpandLongPath(trimmed);
+            string name = Path.GetFileNameWithoutExtension(expanded);
+            return name.Equals("MatrixCalmonical", StringComparison.OrdinalIgnoreCase) ||
+                   name.StartsWith("MatrixCalmonical-", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsLegacyMatrixCanonicalPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            string trimmed = path.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(trimmed))
+            {
+                return false;
+            }
             string expanded = ExpandLongPath(trimmed);
             string name = Path.GetFileNameWithoutExtension(expanded);
             return name.Equals("MatrixCanonical", StringComparison.OrdinalIgnoreCase) ||

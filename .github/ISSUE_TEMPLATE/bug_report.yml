@@ -6,8 +6,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: MatrixCanonical Version & Architecture
-      description: Run `.\MatrixCanonical-win-x64.scr --version` or check the top-right badge in Settings (`/c`).
+      label: MatrixCalmonical Version & Architecture
+      description: Run `.\MatrixCalmonical-win-x64.scr --version` or check the top-right badge in Settings (`/c`).
       placeholder: "e.g., v1.2.0 (x64)"
     validations:
       required: true
@@ -41,7 +41,7 @@ body:
     attributes:
       label: Optional `--self-test` Summary
       description: |
-        If relevant, run `$p = Start-Process .\MatrixCanonical-win-x64.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json; Get-Content self-test.json` and paste the `webViewCheck` / `configUiCheck` sections (redact any local username in `engineDirectory`).
+        If relevant, run `$p = Start-Process .\MatrixCalmonical-win-x64.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json; Get-Content self-test.json` and paste the `webViewCheck` / `configUiCheck` sections (redact any local username in `engineDirectory`).
       render: json
     validations:
       required: false

@@ -1,6 +1,6 @@
 # Third-Party Notices & Attributions
 
-`MatrixCanonical.scr` bundles and integrates the following open-source software components. All original copyright notices and license terms are preserved below.
+`MatrixCalmonical.scr` bundles and integrates the following open-source software components. All original copyright notices and license terms are preserved below.
 
 ---
 
@@ -9,7 +9,7 @@
 - **Repository:** https://github.com/Rezmason/matrix
 - **Pinned Upstream Commit:** `5ba90490453ceceb6812d6b1bc658a99a92411d0` (2024-10-31)
 - **License:** MIT License
-- **MatrixCanonical Enhancements (MIT-permitted):** Pack-time shader & config additions adding `rainDensity` 2D duty-cycle sparsity, smooth `sin^2` organic `rippleIntensity` wave envelopes with radial distance attenuation, polar/MSDF `fwidth` zero-division guards, deferred script preloading / DOMContentLoaded startup, SwiftShader probe short-circuiting when warnings are suppressed, dynamic `regl` uniform hooks (`__mcUpdateLive`), GPU texture & shader text caching, deterministic FBO clearing & vec2 typed attribute buffers, background asset preloading (`preloadAssets`), live palette updates (`__mcUpdatePaletteFromQuery`), pause/resume controls (`__mcSetPaused`), per-pipeline tick reset, and in-place pipeline hot-swapping (`__mcHotSwap` / `__mcBeginHotSwap`).
+- **MatrixCalmonical Enhancements (MIT-permitted):** Pack-time shader & config additions adding `rainDensity` 2D duty-cycle sparsity, smooth `sin^2` organic `rippleIntensity` wave envelopes with radial distance attenuation, polar/MSDF `fwidth` zero-division guards, deferred script preloading / DOMContentLoaded startup, SwiftShader probe short-circuiting when warnings are suppressed, dynamic `regl` uniform hooks (`__mcUpdateLive`), GPU texture & shader text caching, deterministic FBO clearing & vec2 typed attribute buffers, background asset preloading (`preloadAssets`), live palette updates (`__mcUpdatePaletteFromQuery`), pause/resume controls (`__mcSetPaused`), per-pipeline tick reset, and in-place pipeline hot-swapping (`__mcHotSwap` / `__mcBeginHotSwap`).
 
 ```text
 MIT License

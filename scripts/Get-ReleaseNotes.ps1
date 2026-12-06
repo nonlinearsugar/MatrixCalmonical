@@ -6,7 +6,7 @@
     [string]$AssetsDir = "",
     [string]$X64Sha256 = "",
     [string]$Arm64Sha256 = "",
-    [string]$RepoSlug = "nonlinearsugar/MatrixCanonical",
+    [string]$RepoSlug = "nonlinearsugar/MatrixCalmonical",
     [string]$OutputPath = ""
 )
 
@@ -59,14 +59,14 @@ if ([string]::IsNullOrWhiteSpace($sectionBody)) {
         $sectionBody = "### Changes`n" + ($commits -join "`n")
     }
     else {
-        $sectionBody = "Maintenance and stability updates for MatrixCanonical $tagName."
+        $sectionBody = "Maintenance and stability updates for MatrixCalmonical $tagName."
     }
 }
 
 # 2. Resolve SHA-256 checksums from AssetsDir/*.sha256 or explicit parameters
 if (-not [string]::IsNullOrWhiteSpace($AssetsDir) -and (Test-Path $AssetsDir)) {
-    $x64File = Join-Path $AssetsDir "MatrixCanonical-win-x64.scr.sha256"
-    $arm64File = Join-Path $AssetsDir "MatrixCanonical-win-arm64.scr.sha256"
+    $x64File = Join-Path $AssetsDir "MatrixCalmonical-win-x64.scr.sha256"
+    $arm64File = Join-Path $AssetsDir "MatrixCalmonical-win-arm64.scr.sha256"
     if ([string]::IsNullOrWhiteSpace($X64Sha256) -and (Test-Path $x64File)) {
         $X64Sha256 = ((Get-Content $x64File -Raw).Trim() -split '\s+')[0].ToUpperInvariant()
     }
@@ -80,7 +80,7 @@ $Arm64Sha256 = $Arm64Sha256.Trim().ToUpperInvariant()
 
 # 3. Assemble complete release notes markdown
 $lines = [System.Collections.Generic.List[string]]::new()
-$lines.Add("## MatrixCanonical $tagName")
+$lines.Add("## MatrixCalmonical $tagName")
 $lines.Add("")
 $lines.Add("Standalone, zero-daemon, 100% offline Windows 11 GPU Matrix screensaver (``.scr``) powered by Jeremy Sachs' [``Rezmason/matrix``](https://github.com/Rezmason/matrix) shader engine.")
 $lines.Add("")
@@ -95,10 +95,10 @@ if ($X64Sha256 -or $Arm64Sha256) {
     $lines.Add("| Binary | Architecture | SHA-256 |")
     $lines.Add("| :--- | :--- | :--- |")
     if ($X64Sha256) {
-        $lines.Add("| ``MatrixCanonical-win-x64.scr`` | Windows x64 (self-contained ``.NET 10``) | ``$X64Sha256`` |")
+        $lines.Add("| ``MatrixCalmonical-win-x64.scr`` | Windows x64 (self-contained ``.NET 10``) | ``$X64Sha256`` |")
     }
     if ($Arm64Sha256) {
-        $lines.Add("| ``MatrixCanonical-win-arm64.scr`` | Windows ARM64 (self-contained ``.NET 10``) | ``$Arm64Sha256`` |")
+        $lines.Add("| ``MatrixCalmonical-win-arm64.scr`` | Windows ARM64 (self-contained ``.NET 10``) | ``$Arm64Sha256`` |")
     }
     $lines.Add("")
 }
@@ -106,16 +106,16 @@ if ($X64Sha256 -or $Arm64Sha256) {
 $fence = '```'
 $lines.Add("${fence}powershell")
 $lines.Add('# Verify SHA-256 checksum')
-$lines.Add('Get-FileHash .\MatrixCanonical-win-x64.scr -Algorithm SHA256')
+$lines.Add('Get-FileHash .\MatrixCalmonical-win-x64.scr -Algorithm SHA256')
 if ($verObj -ge [version]"1.1.1") {
     $lines.Add("")
     $lines.Add('# Verify cryptographic GitHub Actions SLSA build provenance')
-    $lines.Add("gh attestation verify .\MatrixCanonical-win-x64.scr --repo $RepoSlug")
+    $lines.Add("gh attestation verify .\MatrixCalmonical-win-x64.scr --repo $RepoSlug")
 }
 if ($verObj -ge [version]"1.1.2") {
     $lines.Add("")
     $lines.Add('# Optional: register as current-user Windows screensaver (zero UAC required)')
-    $lines.Add('.\MatrixCanonical-win-x64.scr --install')
+    $lines.Add('.\MatrixCalmonical-win-x64.scr --install')
 }
 $lines.Add($fence)
 $lines.Add("")

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 internal sealed record AppBuildMetadata(
     string Version,

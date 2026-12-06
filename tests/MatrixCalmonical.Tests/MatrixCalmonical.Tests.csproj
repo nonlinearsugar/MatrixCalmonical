@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\MatrixCanonical\MatrixCanonical.csproj" />
+    <ProjectReference Include="..\..\src\MatrixCalmonical\MatrixCalmonical.csproj" />
   </ItemGroup>
 
 </Project>

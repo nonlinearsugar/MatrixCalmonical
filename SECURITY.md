@@ -4,26 +4,26 @@
 
 | Version | Supported | Target Platform |
 | :--- | :---: | :--- |
-| `1.2.x` | Yes | Windows 11 (`x64` & `ARM64`) |
-| `< 1.2.0` | Upgrade recommended | Windows 11 |
+| `1.3.x` | Yes | Windows 11 (`x64` & `ARM64`) |
+| `< 1.3.0` | Upgrade recommended | Windows 11 |
 
 ---
 
 ## Security & Privacy Architecture
 
-`MatrixCanonical` is engineered to run as a zero-daemon, 100% offline Windows `.scr` executable with minimal attack surface:
+`MatrixCalmonical` is engineered to run as a zero-daemon, 100% offline Windows `.scr` executable with minimal attack surface:
 
 1. **100% Air-Gapped Runtime (Zero Network / Zero Telemetry):**
    - No HTTP requests, analytics beacons, update pings, or remote scripts are ever loaded at runtime.
-   - All 194 shader files, MSDF font atlases, surface textures, and JavaScript libraries (`Rezmason/matrix`, `regl`, `gl-matrix`) are compiled into the single-file `.scr` binary (`MatrixCanonical.Assets.EngineBundle.zip`).
+   - All 194 shader files, MSDF font atlases, surface textures, and JavaScript libraries (`Rezmason/matrix`, `regl`, `gl-matrix`) are compiled into the single-file `.scr` binary (`MatrixCalmonical.Assets.EngineBundle.zip`).
    - WebView2 maps the reserved RFC 2606 virtual host `https://matrix.app.example` strictly to the local extracted bundle directory and launches Chromium with `--no-proxy-server --disable-background-networking --disable-component-update --disable-sync --disable-domain-reliability`.
 
 2. **Deterministic Asset Integrity & Zip-Slip Protection:**
-   - On launch, `EngineExtractor` verifies the SHA-256 stamp (`.bundle.sha256`) and 24 core sentinel files under `%LOCALAPPDATA%\MatrixCanonical\engine` before mounting the virtual host, repairing tampered or missing files automatically.
+   - On launch, `EngineExtractor` verifies the SHA-256 stamp (`.bundle.sha256`) and 24 core sentinel files under `%LOCALAPPDATA%\MatrixCalmonical\engine` before mounting the virtual host, repairing tampered or missing files automatically.
    - Archive extraction enforces canonical path-prefix validation (`IsSafeExtractionPath`) to block directory traversal (`..`) and sibling-prefix attacks.
 
 3. **Zero-Elevation User-Scope Execution:**
-   - Screen saver registration (`--install` / `--uninstall` / **Set as Screensaver**) writes strictly to `HKCU\Control Panel\Desktop` and `%LOCALAPPDATA%\MatrixCanonical` — administrator / UAC privileges are never requested or required.
+   - Screen saver registration (`--install` / `--uninstall` / **Set as Screensaver**) writes strictly to `HKCU\Control Panel\Desktop` and `%LOCALAPPDATA%\MatrixCalmonical` — administrator / UAC privileges are never requested or required.
 
 ---
 
@@ -35,23 +35,23 @@ Before running a downloaded `.scr` binary, you can verify both its checksum and 
 
 ```powershell
 # 1. Verify SHA-256 hash matches the published .sha256 file
-Get-FileHash .\MatrixCanonical-win-x64.scr -Algorithm SHA256
-Get-Content .\MatrixCanonical-win-x64.scr.sha256
+Get-FileHash .\MatrixCalmonical-win-x64.scr -Algorithm SHA256
+Get-Content .\MatrixCalmonical-win-x64.scr.sha256
 
-# 2. Cryptographically verify the binary was compiled by GitHub Actions from nonlinearsugar/MatrixCanonical
-gh attestation verify .\MatrixCanonical-win-x64.scr --repo nonlinearsugar/MatrixCanonical
+# 2. Cryptographically verify the binary was compiled by GitHub Actions from nonlinearsugar/MatrixCalmonical
+gh attestation verify .\MatrixCalmonical-win-x64.scr --repo nonlinearsugar/MatrixCalmonical
 ```
 
 > **Why does Windows SmartScreen prompt on first launch?**
-> `MatrixCanonical` is a free, MIT-licensed indie open-source project and does not embed a paid commercial EV code-signing certificate. Verifying the `.sha256` digest and `gh attestation verify` SLSA signature above confirms byte-for-byte provenance from this repository's CI workflow, or you can compile your own binary directly from source with `dotnet publish`.
+> `MatrixCalmonical` is a free, MIT-licensed indie open-source project and does not embed a paid commercial EV code-signing certificate. Verifying the `.sha256` digest and `gh attestation verify` SLSA signature above confirms byte-for-byte provenance from this repository's CI workflow, or you can compile your own binary directly from source with `dotnet publish`.
 
 ---
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in `MatrixCanonical`:
+If you discover a security vulnerability in `MatrixCalmonical`:
 
-- **Private Reporting (Preferred):** Use [**GitHub Private Vulnerability Reporting**](https://github.com/nonlinearsugar/MatrixCanonical/security/advisories/new) on this repository so details can be triaged before public disclosure.
-- **Public Non-Sensitive Hardening Suggestions:** Open a standard issue on [GitHub Issues](https://github.com/nonlinearsugar/MatrixCanonical/issues).
+- **Private Reporting (Preferred):** Use [**GitHub Private Vulnerability Reporting**](https://github.com/nonlinearsugar/MatrixCalmonical/security/advisories/new) on this repository so details can be triaged before public disclosure.
+- **Public Non-Sensitive Hardening Suggestions:** Open a standard issue on [GitHub Issues](https://github.com/nonlinearsugar/MatrixCalmonical/issues).
 
-Please include the `MatrixCanonical` version (`MatrixCanonical.scr --version`), Windows 11 build number, and minimal reproduction steps.
+Please include the `MatrixCalmonical` version (`MatrixCalmonical.scr --version`), Windows 11 build number, and minimal reproduction steps.

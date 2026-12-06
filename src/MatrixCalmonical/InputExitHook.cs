@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public sealed class InputExitHook : IDisposable
 {
@@ -93,7 +93,7 @@ public sealed class InputExitHook : IDisposable
             })
             {
                 IsBackground = true,
-                Name = "MatrixCanonical_InputHook",
+                Name = "MatrixCalmonical_InputHook",
                 Priority = ThreadPriority.Highest
             };
 

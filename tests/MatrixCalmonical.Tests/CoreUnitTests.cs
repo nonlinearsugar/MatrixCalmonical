@@ -1,7 +1,7 @@
 using System.Drawing;
 using Xunit;
 
-namespace MatrixCanonical.Tests;
+namespace MatrixCalmonical.Tests;
 
 public sealed class CoreUnitTests
 {
@@ -222,35 +222,35 @@ public sealed class CoreUnitTests
     }
 
     [Theory]
-    [InlineData("MatrixCanonical.scr", true)]
-    [InlineData("MatrixCanonical-win-x64.scr", true)]
-    [InlineData("MatrixCanonical-win-arm64.scr", true)]
-    [InlineData(@"C:\Windows\System32\MatrixCanonical.scr", true)]
+    [InlineData("MatrixCalmonical.scr", true)]
+    [InlineData("MatrixCalmonical-win-x64.scr", true)]
+    [InlineData("MatrixCalmonical-win-arm64.scr", true)]
+    [InlineData(@"C:\Windows\System32\MatrixCalmonical.scr", true)]
     [InlineData("OtherSaver.scr", false)]
-    [InlineData("MatrixCanonicalOld.scr", false)]
+    [InlineData("MatrixCalmonicalOld.scr", false)]
     [InlineData(null, false)]
     [InlineData("", false)]
-    public void IsMatrixCanonicalPath_MatchesExpectedFilenamesOnly(string? candidate, bool expected)
+    public void IsMatrixCalmonicalPath_MatchesExpectedFilenamesOnly(string? candidate, bool expected)
     {
-        Assert.Equal(expected, ScreensaverInstaller.IsMatrixCanonicalPath(candidate));
+        Assert.Equal(expected, ScreensaverInstaller.IsMatrixCalmonicalPath(candidate));
     }
 
     [Fact]
     public void ResolveRegistrationPath_HandlesSpacesAndNonSpacePaths()
     {
-        string noSpace = @"C:\MatrixCanonical\MatrixCanonical.scr";
+        string noSpace = @"C:\MatrixCalmonical\MatrixCalmonical.scr";
         Assert.Equal(noSpace, ScreensaverInstaller.ResolveRegistrationPath(noSpace));
 
         string dirWithSpace = Path.Combine(Path.GetTempPath(), "mc test dir");
         Directory.CreateDirectory(dirWithSpace);
         try
         {
-            string fileWithSpace = Path.Combine(dirWithSpace, "MatrixCanonical.scr");
+            string fileWithSpace = Path.Combine(dirWithSpace, "MatrixCalmonical.scr");
             File.WriteAllText(fileWithSpace, "");
             string resolved = ScreensaverInstaller.ResolveRegistrationPath(fileWithSpace);
             Assert.False(string.IsNullOrWhiteSpace(resolved));
             Assert.True(File.Exists(resolved));
-            Assert.True(ScreensaverInstaller.IsMatrixCanonicalPath(resolved));
+            Assert.True(ScreensaverInstaller.IsMatrixCalmonicalPath(resolved));
         }
         finally
         {

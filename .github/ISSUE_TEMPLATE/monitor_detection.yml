@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for helping improve `MatrixCanonical`'s hardware panel detection waterfall!
+        Thank you for helping improve `MatrixCalmonical`'s hardware panel detection waterfall!
         Please run the read-only `--self-test` command below and paste the `monitors` block — it contains hardware display telemetry only (no personal paths or usernames are needed; redact `engineDirectory` if pasting the full JSON).
 
   - type: input
@@ -32,7 +32,7 @@ body:
   - type: dropdown
     id: detected_as
     attributes:
-      label: What Did MatrixCanonical Detect It As (in Auto mode)?
+      label: What Did MatrixCalmonical Detect It As (in Auto mode)?
       options:
         - Detected as LCD (expected OLED)
         - Detected as OLED (expected LCD / Mini-LED)
@@ -47,7 +47,7 @@ body:
       label: "`--self-test` Monitors Telemetry JSON"
       description: |
         Run this in PowerShell in the folder containing your `.scr` file and paste the output:
-        `$p = Start-Process .\MatrixCanonical-win-x64.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json; (Get-Content self-test.json | ConvertFrom-Json).monitors | ConvertTo-Json -Depth 5`
+        `$p = Start-Process .\MatrixCalmonical-win-x64.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json; (Get-Content self-test.json | ConvertFrom-Json).monitors | ConvertTo-Json -Depth 5`
       render: json
     validations:
       required: true
@@ -56,5 +56,5 @@ body:
     id: notes
     attributes:
       label: Connection & Windows 11 Display Settings Notes
-      description: Connection type (DisplayPort 1.4/2.1, HDMI 2.1, USB-C), whether Windows HDR or Auto Color Management (ACM) is enabled, and MatrixCanonical version (`--version`).
+      description: Connection type (DisplayPort 1.4/2.1, HDMI 2.1, USB-C), whether Windows HDR or Auto Color Management (ACM) is enabled, and MatrixCalmonical version (`--version`).
       placeholder: "e.g., v1.2.0, Windows 11 24H2, HDMI 2.1 @ 240Hz, Windows HDR ON"

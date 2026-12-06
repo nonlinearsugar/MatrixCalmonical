@@ -4,14 +4,14 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public static class EngineExtractor
 {
-    private const string ResourceName = "MatrixCanonical.Assets.EngineBundle.zip";
-    private const string HashResourceName = "MatrixCanonical.Assets.EngineBundle.sha256";
+    private const string ResourceName = "MatrixCalmonical.Assets.EngineBundle.zip";
+    private const string HashResourceName = "MatrixCalmonical.Assets.EngineBundle.sha256";
     private const string StampFileName = ".bundle.sha256";
-    private const string ExtractMutexName = @"Local\MatrixCanonical_EngineExtract";
+    private const string ExtractMutexName = @"Local\MatrixCalmonical_EngineExtract";
 
     private static readonly string[] CoreSentinelFiles =
     [
@@ -61,7 +61,7 @@ public static class EngineExtractor
     public static string EngineDirectory =>
         Path.Combine(
             GetLocalAppDataRoot(),
-            "MatrixCanonical",
+            "MatrixCalmonical",
             "engine");
 
     public static string EnsureExtracted() => EnsureExtractedTo(EngineDirectory);

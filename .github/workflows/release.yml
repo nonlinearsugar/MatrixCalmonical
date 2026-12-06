@@ -1,4 +1,4 @@
-name: Build & Release MatrixCanonical.scr
+name: Build & Release MatrixCalmonical.scr
 
 on:
   push:
@@ -21,9 +21,9 @@ jobs:
       matrix:
         include:
           - rid: win-x64
-            artifact: MatrixCanonical-win-x64.scr
+            artifact: MatrixCalmonical-win-x64.scr
           - rid: win-arm64
-            artifact: MatrixCanonical-win-arm64.scr
+            artifact: MatrixCalmonical-win-arm64.scr
 
     steps:
       - name: Checkout repository
@@ -54,20 +54,20 @@ jobs:
           ./scripts/Pack-EngineBundle.ps1 `
             -VendorDir "vendor/rezmason-matrix" `
             -NoticesPath "THIRD_PARTY_NOTICES.md" `
-            -OutputZip "src/MatrixCanonical/Assets/EngineBundle.zip"
+            -OutputZip "src/MatrixCalmonical/Assets/EngineBundle.zip"
 
       - name: Run unit tests (x64 only)
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
-          dotnet test tests/MatrixCanonical.Tests/MatrixCanonical.Tests.csproj -c Release -p:TreatWarningsAsErrors=true --verbosity normal
+          dotnet test tests/MatrixCalmonical.Tests/MatrixCalmonical.Tests.csproj -c Release -p:TreatWarningsAsErrors=true --verbosity normal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish single-file .scr (${{ matrix.rid }})
         shell: pwsh
         run: |
           $pubDir = "publish-${{ matrix.rid }}"
-          dotnet publish src/MatrixCanonical/MatrixCanonical.csproj `
+          dotnet publish src/MatrixCalmonical/MatrixCalmonical.csproj `
             -c Release `
             -r ${{ matrix.rid }} `
             --self-contained true `
@@ -82,7 +82,7 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $outScr = "dist/${{ matrix.artifact }}"
-          Copy-Item "$pubDir/MatrixCanonical.exe" $outScr -Force
+          Copy-Item "$pubDir/MatrixCalmonical.exe" $outScr -Force
 
           $hash = (Get-FileHash $outScr -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  ${{ matrix.artifact }}" | Set-Content -Path "$outScr.sha256" -Encoding ascii -NoNewline
@@ -161,7 +161,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
-          name: MatrixCanonical ${{ github.ref_name }}
+          name: MatrixCalmonical ${{ github.ref_name }}
           body_path: release-notes.md
           generate_release_notes: false
           files: |

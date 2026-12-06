@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public enum PowerProfileMode
 {
@@ -110,6 +110,12 @@ public sealed class SaverConfig
     public static string ConfigFilePath =>
         Path.Combine(
             GetAppDataRoot(),
+            "MatrixCalmonical",
+            "config.json");
+
+    internal static string LegacyConfigFilePath =>
+        Path.Combine(
+            GetAppDataRoot(),
             "MatrixCanonical",
             "config.json");
 
@@ -206,7 +212,21 @@ public sealed class SaverConfig
         RippleIntensity = d.RippleIntensity;
     }
 
-    public static SaverConfig Load() => LoadFromPath(ConfigFilePath);
+    public static SaverConfig Load() => LoadWithLegacyFallback(ConfigFilePath, LegacyConfigFilePath);
+
+    internal static SaverConfig LoadWithLegacyFallback(string primaryPath, string legacyPath)
+    {
+        if (!string.IsNullOrWhiteSpace(primaryPath) &&
+            !File.Exists(primaryPath) &&
+            !string.IsNullOrWhiteSpace(legacyPath) &&
+            File.Exists(legacyPath))
+        {
+            var migrated = LoadFromPath(legacyPath);
+            try { migrated.SaveToPath(primaryPath); } catch { }
+            return migrated;
+        }
+        return LoadFromPath(primaryPath);
+    }
 
     internal static SaverConfig LoadFromPath(string path)
     {

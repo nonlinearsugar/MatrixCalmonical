@@ -7,7 +7,7 @@ using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Xunit;
 
-namespace MatrixCanonical.Tests;
+namespace MatrixCalmonical.Tests;
 
 public sealed class Win11CompatibilityMatrixTests
 {
@@ -265,7 +265,7 @@ public sealed class Win11CompatibilityMatrixTests
             tempPathOverride: @"C:\TempRoot");
 
         Assert.Equal(2, folders.Count);
-        Assert.All(folders, f => Assert.StartsWith(@"C:\TempRoot\MatrixCanonical\wv2-self_test_gpu_0", f, StringComparison.OrdinalIgnoreCase));
+        Assert.All(folders, f => Assert.StartsWith(@"C:\TempRoot\MatrixCalmonical\wv2-self_test_gpu_0", f, StringComparison.OrdinalIgnoreCase));
 
         var withLocal = WebViewEnvironmentHost.GetCandidateUserDataFolders(
             "HighPerf",
@@ -273,7 +273,7 @@ public sealed class Win11CompatibilityMatrixTests
             tempPathOverride: @"C:\TempRoot");
 
         Assert.Equal(3, withLocal.Count);
-        Assert.Equal(@"C:\Users\nonlinearsugar\AppData\Local\MatrixCanonical\wv2-highperf", withLocal[0]);
+        Assert.Equal(@"C:\Users\nonlinearsugar\AppData\Local\MatrixCalmonical\wv2-highperf", withLocal[0]);
     }
 
     // -------------------------------------------------------------------------
@@ -633,7 +633,7 @@ public sealed class Win11CompatibilityMatrixTests
     public void EmbeddedEngineBundle_ContainsPatchedWebGlWebGpuWgslAndNotices()
     {
         var asm = typeof(EngineExtractor).Assembly;
-        using var stream = asm.GetManifestResourceStream("MatrixCanonical.Assets.EngineBundle.zip");
+        using var stream = asm.GetManifestResourceStream("MatrixCalmonical.Assets.EngineBundle.zip");
         Assert.NotNull(stream);
 
         using var archive = new ZipArchive(stream!, ZipArchiveMode.Read);
@@ -688,10 +688,10 @@ public sealed class Win11CompatibilityMatrixTests
         Directory.CreateDirectory(spacedDir);
         try
         {
-            string sourceExe = Path.Combine(tempRoot, "MatrixCanonical.exe");
+            string sourceExe = Path.Combine(tempRoot, "MatrixCalmonical.exe");
             File.WriteAllText(sourceExe, "stub-binary");
 
-            string targetScr = Path.Combine(spacedDir, "MatrixCanonical.scr");
+            string targetScr = Path.Combine(spacedDir, "MatrixCalmonical.scr");
             string staleOld = $"{targetScr}.old.99999";
             string staleTmp = $"{targetScr}.99999.tmp";
             File.WriteAllText(staleOld, "old");
@@ -720,7 +720,7 @@ public sealed class Win11CompatibilityMatrixTests
             Assert.Equal("0", store.GetString("ScreenSaveActive"));
             Assert.False(File.Exists(targetScr));
 
-            // Non-MatrixCanonical screensaver registration must be preserved
+            // Non-MatrixCalmonical screensaver registration must be preserved
             store.SetString("SCRNSAVE.EXE", @"C:\Windows\System32\Ribbons.scr");
             store.SetString("ScreenSaveActive", "1");
             var preserveRes = ScreensaverInstaller.UninstallCurrentUser(targetScr, store, sourceExe);
@@ -852,7 +852,7 @@ public sealed class Win11CompatibilityMatrixTests
     [Fact]
     public async Task TryAcquireActiveSaverMutex_IsNonReentrantOnSameThreadAndAcrossAsyncContinuations()
     {
-        string scopedMutex = $@"Local\MatrixCanonical_Test_{Guid.NewGuid():N}";
+        string scopedMutex = $@"Local\MatrixCalmonical_Test_{Guid.NewGuid():N}";
 
         using (var first = ScreensaverRunner.TryAcquireActiveSaverMutex(scopedMutex))
         {
@@ -890,7 +890,7 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Equal("v1.1.6 (0a93599)", formatted.VersionBadgeText);
         Assert.Equal("Build: 2026-12-06 · 15:30:45 (-05:00)", formatted.BuildStampLine);
 
-        // Verify the compiled MatrixCanonical assembly actually carries the MSBuild BuildTimestampUtc metadata
+        // Verify the compiled MatrixCalmonical assembly actually carries the MSBuild BuildTimestampUtc metadata
         var live = BuildInfo.Current;
         Assert.False(string.IsNullOrWhiteSpace(live.Version));
         Assert.NotEqual("unknown", live.BuildDateLocal);
@@ -970,7 +970,7 @@ public sealed class Win11CompatibilityMatrixTests
     public void EmbeddedEngineBundle_IncludesAnimatrixPresetsAndCanonicalRippleBranch()
     {
         var asm = typeof(EngineExtractor).Assembly;
-        using var stream = asm.GetManifestResourceStream("MatrixCanonical.Assets.EngineBundle.zip");
+        using var stream = asm.GetManifestResourceStream("MatrixCalmonical.Assets.EngineBundle.zip");
         Assert.NotNull(stream);
 
         using var archive = new ZipArchive(stream!, ZipArchiveMode.Read);
@@ -993,5 +993,49 @@ public sealed class Win11CompatibilityMatrixTests
 
         string wgslRain = ReadEntry(archive, "shaders/wgsl/rainPass.wgsl");
         Assert.Contains("config.canonicalRipple > 0.5", wgslRain);
+    }
+
+    [Fact]
+    public void LegacyMatrixCanonicalMigration_MigratesConfigAndUnregistersLegacyScr()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_leg_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string primaryPath = Path.Combine(tempDir, "MatrixCalmonical", "config.json");
+            string legacyPath = Path.Combine(tempDir, "MatrixCanonical", "config.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(legacyPath)!);
+
+            var legacyCfg = new SaverConfig
+            {
+                Preset = "second_renaissance",
+                BehaviorMode = SaverBehaviorMode.Canonical,
+                CustomHueDegrees = 42.0,
+                UseCustomColor = true
+            };
+            legacyCfg.SaveToPath(legacyPath);
+
+            var loaded = SaverConfig.LoadWithLegacyFallback(primaryPath, legacyPath);
+            Assert.Equal("second_renaissance", loaded.Preset);
+            Assert.Equal(SaverBehaviorMode.Canonical, loaded.BehaviorMode);
+            Assert.True(loaded.UseCustomColor);
+            Assert.True(File.Exists(primaryPath));
+
+            var store = new InMemoryRegistryStore();
+            store.SetString("SCRNSAVE.EXE", @"C:\Users\nonlinearsugar\AppData\Local\MatrixCanonical\MatrixCanonical.scr");
+            store.SetString("ScreenSaveActive", "1");
+
+            Assert.True(ScreensaverInstaller.IsLegacyMatrixCanonicalPath(store.GetString("SCRNSAVE.EXE")));
+            Assert.False(ScreensaverInstaller.IsInstalledForCurrentUser(store));
+
+            var uninst = ScreensaverInstaller.UninstallCurrentUser(Path.Combine(tempDir, "MatrixCalmonical.scr"), store);
+            Assert.True(uninst.Success);
+            Assert.Null(store.GetString("SCRNSAVE.EXE"));
+            Assert.Equal("0", store.GetString("ScreenSaveActive"));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 }

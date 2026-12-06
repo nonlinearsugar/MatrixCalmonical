@@ -1,6 +1,6 @@
 using Microsoft.Web.WebView2.Core;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public sealed class FullscreenTestPool : IDisposable
 {

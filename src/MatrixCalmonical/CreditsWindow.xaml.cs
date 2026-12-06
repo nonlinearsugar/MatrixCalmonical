@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Interop;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public partial class CreditsWindow : Window
 {

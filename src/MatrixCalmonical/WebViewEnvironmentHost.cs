@@ -2,7 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public static class WebViewEnvironmentHost
 {
@@ -97,14 +97,14 @@ public static class WebViewEnvironmentHost
         var candidates = new List<string>(3);
         if (!string.IsNullOrWhiteSpace(localAppData))
         {
-            candidates.Add(Path.Combine(localAppData, "MatrixCanonical", $"wv2-{scopeSlug}"));
+            candidates.Add(Path.Combine(localAppData, "MatrixCalmonical", $"wv2-{scopeSlug}"));
         }
 
-        candidates.Add(Path.Combine(tempRoot, "MatrixCanonical", $"wv2-{scopeSlug}"));
+        candidates.Add(Path.Combine(tempRoot, "MatrixCalmonical", $"wv2-{scopeSlug}"));
         string shortGuid = Guid.NewGuid().ToString("N")[..8];
         candidates.Add(Path.Combine(
             tempRoot,
-            "MatrixCanonical",
+            "MatrixCalmonical",
             $"wv2-{scopeSlug}-{Environment.ProcessId}-{shortGuid}"));
         return candidates;
     }

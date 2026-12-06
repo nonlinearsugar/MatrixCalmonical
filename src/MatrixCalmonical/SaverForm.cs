@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using WinFormsWebView2 = Microsoft.Web.WebView2.WinForms.WebView2;
 
-namespace MatrixCanonical;
+namespace MatrixCalmonical;
 
 public enum ProcessRecoveryAction
 {
