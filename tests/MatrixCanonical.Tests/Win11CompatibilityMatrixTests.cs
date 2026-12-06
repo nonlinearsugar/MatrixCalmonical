@@ -848,4 +848,27 @@ public sealed class Win11CompatibilityMatrixTests
 
         Assert.Equal(expectedReveal, actual);
     }
+
+    [Fact]
+    public async Task TryAcquireActiveSaverMutex_IsNonReentrantOnSameThreadAndAcrossAsyncContinuations()
+    {
+        string scopedMutex = $@"Local\MatrixCanonical_Test_{Guid.NewGuid():N}";
+
+        using (var first = ScreensaverRunner.TryAcquireActiveSaverMutex(scopedMutex))
+        {
+            Assert.NotNull(first);
+
+            // Must reject same-thread re-acquisition (Win32 Mutex alone is re-entrant on its owning thread)
+            var sameThreadSecond = ScreensaverRunner.TryAcquireActiveSaverMutex(scopedMutex);
+            Assert.Null(sameThreadSecond);
+
+            await Task.Yield();
+            var asyncSecond = await Task.Run(() => ScreensaverRunner.TryAcquireActiveSaverMutex(scopedMutex));
+            Assert.Null(asyncSecond);
+        }
+
+        // After cross-thread async Dispose(), a subsequent caller must cleanly re-acquire
+        using var reacquired = ScreensaverRunner.TryAcquireActiveSaverMutex(scopedMutex);
+        Assert.NotNull(reacquired);
+    }
 }

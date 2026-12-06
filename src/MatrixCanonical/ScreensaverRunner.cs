@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -6,10 +7,85 @@ namespace MatrixCanonical;
 public static class ScreensaverRunner
 {
     private const string MutexName = @"Local\MatrixCanonical_ActiveSaver";
+    private static readonly ConcurrentDictionary<string, byte> InProcessLeases = new(StringComparer.OrdinalIgnoreCase);
 
-    private sealed class ActiveSaverLease(Mutex mutex) : IDisposable
+    /// <summary>
+    /// Non-reentrant, async-safe lease over a named Win32 Mutex. Acquires and releases the OS Mutex on a dedicated
+    /// background owner thread so async continuations (e.g. TestFullscreen_Click or ThreadPool work-stealing) never
+    /// hit same-thread Mutex re-entrancy or cross-thread ReleaseMutex failures.
+    /// </summary>
+    private sealed class ActiveSaverLease : IDisposable
     {
+        private readonly string _mutexName;
+        private readonly ManualResetEventSlim _releaseSignal = new(false);
+        private readonly ManualResetEventSlim _releasedAck = new(false);
         private int _disposed;
+
+        private ActiveSaverLease(string mutexName) => _mutexName = mutexName;
+
+        public static ActiveSaverLease? TryAcquire(string mutexName)
+        {
+            if (!InProcessLeases.TryAdd(mutexName, 0))
+            {
+                return null;
+            }
+
+            var lease = new ActiveSaverLease(mutexName);
+            using var acquiredSignal = new ManualResetEventSlim(false);
+            bool acquired = false;
+
+            var ownerThread = new Thread(() =>
+            {
+                var mutex = new Mutex(initiallyOwned: false, name: mutexName);
+                try
+                {
+                    try
+                    {
+                        acquired = mutex.WaitOne(0);
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        acquired = true;
+                    }
+                    catch
+                    {
+                        acquired = false;
+                    }
+
+                    acquiredSignal.Set();
+                    if (!acquired)
+                    {
+                        return;
+                    }
+
+                    lease._releaseSignal.Wait();
+                    try { mutex.ReleaseMutex(); } catch { }
+                }
+                finally
+                {
+                    mutex.Dispose();
+                    lease._releasedAck.Set();
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "MatrixCanonical_ActiveSaverMutexOwner"
+            };
+
+            ownerThread.Start();
+            acquiredSignal.Wait();
+
+            if (!acquired)
+            {
+                lease._releasedAck.Wait(500);
+                lease._releaseSignal.Dispose();
+                lease._releasedAck.Dispose();
+                InProcessLeases.TryRemove(mutexName, out _);
+                return null;
+            }
+
+            return lease;
+        }
 
         public void Dispose()
         {
@@ -17,37 +93,23 @@ public static class ScreensaverRunner
             {
                 return;
             }
-            try { mutex.ReleaseMutex(); } catch { }
-            mutex.Dispose();
+
+            try
+            {
+                _releaseSignal.Set();
+                _releasedAck.Wait(1000);
+            }
+            finally
+            {
+                _releaseSignal.Dispose();
+                _releasedAck.Dispose();
+                InProcessLeases.TryRemove(_mutexName, out _);
+            }
         }
     }
 
-    internal static IDisposable? TryAcquireActiveSaverMutex()
-    {
-        var mutex = new Mutex(initiallyOwned: false, name: MutexName);
-        bool acquired;
-        try
-        {
-            acquired = mutex.WaitOne(0);
-        }
-        catch (AbandonedMutexException)
-        {
-            acquired = true;
-        }
-        catch
-        {
-            mutex.Dispose();
-            return null;
-        }
-
-        if (!acquired)
-        {
-            mutex.Dispose();
-            return null;
-        }
-
-        return new ActiveSaverLease(mutex);
-    }
+    internal static IDisposable? TryAcquireActiveSaverMutex(string mutexName = MutexName) =>
+        ActiveSaverLease.TryAcquire(mutexName);
 
     public static int Run(bool simulateOled)
     {
