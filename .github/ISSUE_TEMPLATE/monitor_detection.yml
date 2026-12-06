@@ -1,0 +1,60 @@
+name: Monitor / OLED Detection Report
+description: Report a monitor misclassified as LCD instead of OLED (or vice versa), or share HDR/EDID telemetry for a new panel.
+title: "[Monitor Detection]: "
+labels: ["hardware-detection"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve `MatrixCanonical`'s hardware panel detection waterfall!
+        Please run the read-only `--self-test` command below and paste the `monitors` block — it contains hardware display telemetry only (no personal paths or usernames are needed; redact `engineDirectory` if pasting the full JSON).
+
+  - type: input
+    id: monitor_model
+    attributes:
+      label: Monitor Brand & Exact Model
+      description: Example — ASUS ROG Swift PG32UCDM, Samsung Odyssey OLED G80SD, MSI MPG 321URX, LG C4 42"
+      placeholder: "e.g., LG UltraGear 32GS95UE"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: actual_panel
+    attributes:
+      label: Actual Physical Panel Type
+      options:
+        - OLED (QD-OLED / WOLED)
+        - Mini-LED LCD (VA / IPS)
+        - Standard LCD (IPS / VA / TN)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: detected_as
+    attributes:
+      label: What Did MatrixCanonical Detect It As (in Auto mode)?
+      options:
+        - Detected as LCD (expected OLED)
+        - Detected as OLED (expected LCD / Mini-LED)
+        - HDR / SDR White Nits value looks wrong
+        - Clone / Duplicate display topology issue
+    validations:
+      required: true
+
+  - type: textarea
+    id: selftest_monitors
+    attributes:
+      label: "`--self-test` Monitors Telemetry JSON"
+      description: |
+        Run this in PowerShell in the folder containing your `.scr` file and paste the output:
+        `$p = Start-Process .\MatrixCanonical-win-x64.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json; (Get-Content self-test.json | ConvertFrom-Json).monitors | ConvertTo-Json -Depth 5`
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Connection & Windows 11 Display Settings Notes
+      description: Connection type (DisplayPort 1.4/2.1, HDMI 2.1, USB-C), whether Windows HDR or Auto Color Management (ACM) is enabled, and MatrixCanonical version (`--version`).
+      placeholder: "e.g., v1.2.0, Windows 11 24H2, HDMI 2.1 @ 240Hz, Windows HDR ON"

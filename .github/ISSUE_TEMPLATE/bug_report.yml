@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a crash, rendering glitch, multi-monitor issue, or Screen Saver Settings (desk.cpl) bug.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: MatrixCanonical Version & Architecture
+      description: Run `.\MatrixCanonical-win-x64.scr --version` or check the top-right badge in Settings (`/c`).
+      placeholder: "e.g., v1.2.0 (x64)"
+    validations:
+      required: true
+
+  - type: input
+    id: win_gpu
+    attributes:
+      label: Windows 11 Build & GPU Model
+      placeholder: "e.g., Windows 11 24H2 (26100), NVIDIA RTX 4080 / AMD RX 9070 XT"
+    validations:
+      required: true
+
+  - type: input
+    id: preset_mode
+    attributes:
+      label: Active Preset, Behavior Mode & Renderer
+      placeholder: "e.g., Operator, Calm Ambient (or Canonical), regl (or webgpu)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What Happened & Steps to Reproduce
+      description: Describe what occurred vs. what you expected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: selftest
+    attributes:
+      label: Optional `--self-test` Summary
+      description: |
+        If relevant, run `$p = Start-Process .\MatrixCanonical-win-x64.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json; Get-Content self-test.json` and paste the `webViewCheck` / `configUiCheck` sections (redact any local username in `engineDirectory`).
+      render: json
+    validations:
+      required: false

@@ -19,6 +19,12 @@ public enum MonitorPanelOverride
     ForceLCD
 }
 
+public enum SaverBehaviorMode
+{
+    Calm,
+    Canonical
+}
+
 public sealed record PresetVisualDefaults(
     string Preset,
     string DisplayName,
@@ -36,7 +42,8 @@ public sealed record PresetVisualDefaults(
     double SlantDegrees,
     double ForwardSpeed,
     double RippleSpeed,
-    double RippleIntensity);
+    double RippleIntensity,
+    bool GlyphFlip = false);
 
 public sealed class SaverConfig
 {
@@ -49,6 +56,7 @@ public sealed class SaverConfig
     };
 
     public int ConfigVersion { get; set; } = CurrentConfigVersion;
+    public SaverBehaviorMode BehaviorMode { get; set; } = SaverBehaviorMode.Calm;
     public string Preset { get; set; } = "operator";
     public string FontOverride { get; set; } = "";
     public string Renderer { get; set; } = "regl";
@@ -107,13 +115,50 @@ public sealed class SaverConfig
 
     public static readonly IReadOnlyList<PresetVisualDefaults> CanonicalPresets =
     [
-        new("operator",      "The Matrix (1999) — Operator",          "matrixcode",    false,  9.0, 1.00, 0.50, 0.200, 0.0030, 1.50, 0.38, 0.28, 0.08,  0.0, 0.08, 0.080, 0.24),
-        new("classic",       "The Matrix Reloaded (2003) — Classic",  "matrixcode",    false, 12.0, 1.00, 0.50, 0.100, 0.0100, 0.75, 0.32, 0.26, 0.08,  0.0, 0.08, 0.080, 0.24),
-        new("3d",            "The Matrix Reloaded (2003) — 3D",       "matrixcode",    true,   6.5, 1.00, 0.55, 0.125, 0.0075, 0.30, 0.35, 0.35, 0.08,  0.0, 0.06, 0.080, 0.24),
-        new("megacity",      "The Matrix Revolutions (2003) — Megacity","megacity",    false, 24.0, 0.50, 0.50, 0.150, 0.0150, 0.75, 0.36, 0.38, 0.08,  0.0, 0.08, 0.080, 0.24),
-        new("resurrections", "The Matrix Resurrections (2021)",       "resurrections", false, 13.5, 1.00, 0.50, 0.100, 0.0100, 0.75, 0.36, 0.38, 0.08,  0.0, 0.08, 0.080, 0.24),
-        new("nightmare",     "Lore Extra — Nightmare",                "gothic",        false, 16.0, 1.00, 0.65, 0.450, 0.1200, 0.50, 0.36, 0.40, 0.08, 22.5, 0.08, 0.080, 0.24),
-        new("paradise",      "Lore Extra — Paradise",                 "coptic",        false, 24.0, 1.00, 0.55, 0.020, 0.0025, 0.40, 0.32, 0.30, 0.08,  0.0, 0.08, 0.032, 0.22),
+        // Core Film Trilogy & Resurrections
+        new("operator",           "The Matrix (1999) — Operator",                       "matrixcode",     false,  9.0, 1.00, 0.50, 0.200, 0.0030, 1.50, 0.38, 0.28, 0.08,   0.0, 0.08, 0.080, 0.24),
+        new("classic",            "The Matrix Reloaded (2003) — Classic",               "matrixcode",     false, 12.0, 1.00, 0.50, 0.100, 0.0100, 0.75, 0.32, 0.26, 0.08,   0.0, 0.08, 0.080, 0.24),
+        new("3d",                 "The Matrix Reloaded (2003) — 3D Volumetric",         "matrixcode",     true,   6.5, 1.00, 0.55, 0.125, 0.0075, 0.30, 0.35, 0.35, 0.08,   0.0, 0.06, 0.080, 0.24),
+        new("megacity",           "The Matrix Revolutions (2003) — Megacity",           "megacity",       false, 24.0, 0.50, 0.50, 0.150, 0.0150, 0.75, 0.36, 0.38, 0.08,   0.0, 0.08, 0.080, 0.24),
+        new("resurrections",      "The Matrix Resurrections (2021)",                    "resurrections",  false, 13.5, 1.00, 0.50, 0.100, 0.0100, 0.75, 0.36, 0.38, 0.08,   0.0, 0.08, 0.080, 0.24),
+
+        // The Animatrix (2003) Collection
+        new("second_renaissance", "The Animatrix — Second Renaissance (01 Archive)",    "coptic",         false, 22.0, 1.00, 0.55, 0.035, 0.0035, 0.65, 0.35, 0.32, 0.08,   0.0, 0.08, 0.045, 0.24),
+        new("beyond",             "The Animatrix — Beyond (Haunted Glitch)",            "huberfishD",     false, 18.0, 1.00, 0.50, 0.040, 0.0045, 0.85, 0.38, 0.30, 0.08,   0.0, 0.08, 0.055, 0.24),
+        new("detective_noir",     "The Animatrix — Detective Story (Monochrome Noir)",  "matrixcode",     false, 11.5, 1.00, 0.52, 0.140, 0.0080, 0.95, 0.30, 0.25, 0.08,  12.0, 0.08, 0.080, 0.22, GlyphFlip: true),
+
+        // Older Matrix Lore & Upstream Rezmason/matrix Variants
+        new("nightmare",          "Older Matrix — Nightmare (Gothic Lightning)",        "gothic",         false, 16.0, 1.00, 0.65, 0.450, 0.1200, 0.50, 0.36, 0.40, 0.08,  22.5, 0.08, 0.080, 0.24),
+        new("paradise",           "Older Matrix — Paradise (Radial Coptic Gold)",       "coptic",         false, 24.0, 1.00, 0.55, 0.020, 0.0025, 0.40, 0.32, 0.30, 0.08,   0.0, 0.08, 0.032, 0.22),
+        new("trinity",            "Resurrections 3D — Trinity (Gold Metal Glints)",     "resurrections",  true,  10.5, 1.00, 0.55, 0.110, 0.0045, 0.30, 0.35, 0.34, 0.08,   0.0, 0.06, 0.080, 0.24),
+        new("morpheus",           "Resurrections 3D — Morpheus (Crimson Mesh Glints)",  "resurrections",  true,  10.5, 1.00, 0.55, 0.110, 0.0055, 0.40, 0.35, 0.34, 0.08,   0.0, 0.04, 0.080, 0.24),
+        new("bugs",               "Resurrections 3D — Bugs (Amber & Cyan Glints)",      "resurrections",  true,  10.5, 1.00, 0.55, 0.110, 0.0045, 0.30, 0.35, 0.34, 0.08,   0.0, 0.10, 0.080, 0.24),
+        new("palimpsest",         "Upstream Variant — Palimpsest (Furious Angels)",     "huberfishA",     false, 20.0, 1.00, 0.55, 0.180, 0.0100, 1.20, 0.34, 0.20, 0.08, -11.2, 0.08, 0.080, 0.24),
+        new("twilight",           "Upstream Variant — Twilight (Violet Dusk Cipher)",   "huberfishD",     false, 18.0, 1.00, 0.52, 0.050, 0.0100, 0.90, 0.32, 0.12, 0.08,   0.0, 0.08, 0.080, 0.24),
+        new("neomatrixology",     "Upstream Variant — NeoMatrixology (Minimalist Gold)","neomatrixology", false, 22.0, 0.80, 0.52, 0.120, 0.0100, 0.75, 0.34, 0.32, 0.08,   0.0, 0.08, 0.080, 0.24),
+    ];
+
+    public static readonly IReadOnlyList<PresetVisualDefaults> UpstreamCanonicalPresets =
+    [
+        // 1:1 Authentic Film / Upstream Rezmason/matrix Pacing, Density & CRT Bloom
+        new("operator",           "The Matrix (1999) — Operator",                       "matrixcode",     false, 16.0, 1.00, 1.00, 0.600, 0.0100, 1.50, 0.60, 0.75, 0.05,   0.0, 0.25, 0.200, 0.75),
+        new("classic",            "The Matrix Reloaded (2003) — Classic",               "matrixcode",     false, 20.0, 1.00, 1.00, 0.300, 0.0300, 0.75, 0.40, 0.70, 0.05,   0.0, 0.25, 0.200, 0.75),
+        new("3d",                 "The Matrix Reloaded (2003) — 3D Volumetric",         "matrixcode",     true,  13.5, 1.00, 1.00, 0.500, 0.0300, 0.30, 0.40, 0.70, 0.05,   0.0, 0.25, 0.200, 0.75),
+        new("megacity",           "The Matrix Revolutions (2003) — Megacity",           "megacity",       false, 36.0, 0.50, 1.00, 0.300, 0.0300, 0.75, 0.40, 0.70, 0.05,   0.0, 0.25, 0.200, 0.75),
+        new("resurrections",      "The Matrix Resurrections (2021)",                    "resurrections",  false, 24.0, 1.00, 1.00, 0.300, 0.0300, 0.75, 0.40, 0.70, 0.05,   0.0, 0.25, 0.200, 0.75),
+
+        new("second_renaissance", "The Animatrix — Second Renaissance (01 Archive)",    "coptic",         false, 28.0, 1.00, 1.00, 0.080, 0.0080, 0.65, 0.45, 0.75, 0.05,   0.0, 0.25, 0.120, 0.75),
+        new("beyond",             "The Animatrix — Beyond (Haunted Glitch)",            "huberfishD",     false, 26.0, 1.00, 1.00, 0.090, 0.0120, 0.85, 0.50, 0.65, 0.05,   0.0, 0.25, 0.140, 0.75),
+        new("detective_noir",     "The Animatrix — Detective Story (Monochrome Noir)",  "matrixcode",     false, 18.0, 1.00, 1.00, 0.380, 0.0250, 0.95, 0.35, 0.45, 0.06,  12.0, 0.25, 0.200, 0.75, GlyphFlip: true),
+
+        new("nightmare",          "Older Matrix — Nightmare (Gothic Lightning)",        "gothic",         false, 28.0, 1.00, 1.00, 1.200, 0.3500, 0.50, 0.40, 0.70, 0.05,  22.5, 0.25, 0.200, 0.75),
+        new("paradise",           "Older Matrix — Paradise (Radial Coptic Gold)",       "coptic",         false, 36.0, 1.00, 1.00, 0.020, 0.0050, 0.40, 0.40, 1.00, 0.05,   0.0, 0.25, 0.100, 0.75),
+        new("trinity",            "Resurrections 3D — Trinity (Gold Metal Glints)",     "resurrections",  true,  18.0, 1.00, 0.75, 0.300, 0.0100, 0.30, 0.40, 0.70, 0.05,   0.0, 0.20, 0.200, 0.75),
+        new("morpheus",           "Resurrections 3D — Morpheus (Crimson Mesh Glints)",  "resurrections",  true,  18.0, 1.00, 0.75, 0.300, 0.0150, 0.40, 0.40, 0.70, 0.05,   0.0, 0.10, 0.200, 0.75),
+        new("bugs",               "Resurrections 3D — Bugs (Amber & Cyan Glints)",      "resurrections",  true,  18.0, 1.00, 0.75, 0.300, 0.0100, 0.30, 0.40, 0.70, 0.05,   0.0, 0.40, 0.200, 0.75),
+        new("palimpsest",         "Upstream Variant — Palimpsest (Furious Angels)",     "huberfishA",     false, 34.0, 1.00, 1.00, 0.500, 0.0300, 1.20, 0.40, 0.20, 0.05, -11.2, 0.25, 0.200, 0.75),
+        new("twilight",           "Upstream Variant — Twilight (Violet Dusk Cipher)",   "huberfishD",     false, 28.0, 1.00, 1.00, 0.100, 0.0300, 0.90, 0.40, 0.10, 0.05,   0.0, 0.25, 0.200, 0.75),
+        new("neomatrixology",     "Upstream Variant — NeoMatrixology (Minimalist Gold)","neomatrixology", false, 34.0, 0.80, 1.00, 0.300, 0.0300, 0.75, 0.40, 0.70, 0.05,   0.0, 0.25, 0.200, 0.75),
     ];
 
     public static readonly IReadOnlyList<string> AvailableFonts =
@@ -129,13 +174,20 @@ public sealed class SaverConfig
         "huberfishD"
     ];
 
-    public static PresetVisualDefaults GetPresetDefaults(string preset) =>
-        CanonicalPresets.FirstOrDefault(p => string.Equals(p.Preset, preset, StringComparison.OrdinalIgnoreCase))
-        ?? CanonicalPresets[0];
+    public static PresetVisualDefaults GetPresetDefaults(string preset, SaverBehaviorMode behaviorMode = SaverBehaviorMode.Calm)
+    {
+        var table = behaviorMode == SaverBehaviorMode.Canonical
+            ? UpstreamCanonicalPresets
+            : CanonicalPresets;
+        return table.FirstOrDefault(p => string.Equals(p.Preset, preset, StringComparison.OrdinalIgnoreCase))
+            ?? table[0];
+    }
 
     public void ApplyPresetDefaults(string preset)
     {
-        var d = GetPresetDefaults(preset);
+        var mode = Enum.IsDefined(BehaviorMode) ? BehaviorMode : SaverBehaviorMode.Calm;
+        BehaviorMode = mode;
+        var d = GetPresetDefaults(preset, mode);
         Preset = d.Preset;
         FontOverride = "";
         SymbolSizeDip = d.SymbolSizeDip;
@@ -148,6 +200,7 @@ public sealed class SaverConfig
         BloomStrength = d.BloomStrength;
         DitherMagnitude = d.DitherMagnitude;
         SlantDegrees = d.SlantDegrees;
+        GlyphFlip = d.GlyphFlip;
         ForwardSpeed = d.ForwardSpeed;
         RippleSpeed = d.RippleSpeed;
         RippleIntensity = d.RippleIntensity;
@@ -313,13 +366,18 @@ public sealed class SaverConfig
 
     public void Sanitize()
     {
+        if (!Enum.IsDefined(BehaviorMode))
+        {
+            BehaviorMode = SaverBehaviorMode.Calm;
+        }
+
         if (!CanonicalPresets.Any(p => string.Equals(p.Preset, Preset, StringComparison.OrdinalIgnoreCase)))
         {
             Preset = "operator";
         }
         else
         {
-            Preset = GetPresetDefaults(Preset).Preset;
+            Preset = GetPresetDefaults(Preset, BehaviorMode).Preset;
         }
 
         if (!string.IsNullOrEmpty(FontOverride) && !AvailableFonts.Contains(FontOverride, StringComparer.Ordinal))
@@ -327,7 +385,7 @@ public sealed class SaverConfig
             FontOverride = "";
         }
 
-        var presetDefaults = GetPresetDefaults(Preset);
+        var presetDefaults = GetPresetDefaults(Preset, BehaviorMode);
         ConfigVersion = CurrentConfigVersion;
         Renderer = string.Equals(Renderer, "webgpu", StringComparison.OrdinalIgnoreCase) ? "webgpu" : "regl";
         SymbolSizeDip = ClampFinite(SymbolSizeDip, 5.0, 64.0, presetDefaults.SymbolSizeDip);
@@ -342,7 +400,7 @@ public sealed class SaverConfig
         SlantDegrees = ClampFinite(SlantDegrees, -90.0, 90.0, presetDefaults.SlantDegrees);
         ForwardSpeed = ClampFinite(ForwardSpeed, 0.0, 2.00, presetDefaults.ForwardSpeed);
         RippleSpeed = ClampFinite(RippleSpeed, 0.0, 1.00, presetDefaults.RippleSpeed);
-        RippleIntensity = ClampFinite(RippleIntensity, 0.0, 0.80, presetDefaults.RippleIntensity);
+        RippleIntensity = ClampFinite(RippleIntensity, 0.0, 1.00, presetDefaults.RippleIntensity);
         MasterOpacity = ClampFinite(MasterOpacity, 0.05, 1.0, 1.0);
 
         CustomHueDegrees = ClampFinite(CustomHueDegrees, 0.0, 360.0, 120.0);

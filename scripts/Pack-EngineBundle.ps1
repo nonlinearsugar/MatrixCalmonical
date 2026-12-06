@@ -11,7 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$PatchRevision = "PATCH_REV=9"
+$PatchRevision = "PATCH_REV=10"
 
 $vendorFull = (Resolve-Path $VendorDir).Path
 $noticesFull = (Resolve-Path $NoticesPath).Path
@@ -80,11 +80,15 @@ function Get-PatchedBytes {
                 "`tskipIntro: { key: `"skipIntro`", parser: isTrue },`n`tpreload: { key: `"preload`", parser: (s) => [`"true`", `"1`"].includes(s.toLowerCase()) },`n`tpaused: { key: `"paused`", parser: (s) => [`"true`", `"1`"].includes(s.toLowerCase()) },"
             $text = Apply-ExactPatch $text $RelPath `
                 "`trippleSpeed: 0.2, // The rate at which the ripple effect progresses`n`tnumColumns: 80, // The maximum dimension of the glyph grid`n`tdensity: 1, // In volumetric mode, the number of actual columns compared to the grid" `
-                "`trippleSpeed: 0.2, // The rate at which the ripple effect progresses`n`trippleIntensity: 0.28, // Peak additive intensity of organic ripple waves`n`tnumColumns: 80, // The maximum dimension of the glyph grid`n`tdensity: 1, // In volumetric mode, the number of actual columns compared to the grid`n`trainDensity: 1.0, // 2D raindrop sparsity / duty cycle"
+                "`trippleSpeed: 0.2, // The rate at which the ripple effect progresses`n`trippleIntensity: 0.28, // Peak additive intensity of organic ripple waves`n`tcanonicalRipple: 0.0, // 1.0 restores upstream hard-edged step ripple envelope`n`tnumColumns: 80, // The maximum dimension of the glyph grid`n`tdensity: 1, // In volumetric mode, the number of actual columns compared to the grid`n`trainDensity: 1.0, // 2D raindrop sparsity / duty cycle"
+
+            $text = Apply-ExactPatch $text $RelPath `
+                "`t[`"3d`"]: {`n`t`tvolumetric: true,`n`t`tfallSpeed: 0.5,`n`t`tcycleSpeed: 0.03,`n`t`tbaseBrightness: -0.9,`n`t`tbaseContrast: 1.5,`n`t`traindropLength: 0.3,`n`t}," `
+                "`t[`"3d`"]: {`n`t`tvolumetric: true,`n`t`tfallSpeed: 0.5,`n`t`tcycleSpeed: 0.03,`n`t`tbaseBrightness: -0.9,`n`t`tbaseContrast: 1.5,`n`t`traindropLength: 0.3,`n`t},`n`tsecond_renaissance: {`n`t`tfont: `"coptic`",`n`t`tbaseTexture: `"metal`",`n`t`tisolateCursor: true,`n`t`tcursorColor: hsl(0.11, 1.0, 0.82),`n`t`tcursorIntensity: 2.2,`n`t`tbloomStrength: 0.75,`n`t`tbloomSize: 0.45,`n`t`thighPassThreshold: 0.05,`n`t`tcycleSpeed: 0.008,`n`t`tbaseBrightness: -0.65,`n`t`tbaseContrast: 1.55,`n`t`tbrightnessDecay: 0.25,`n`t`tfallSpeed: 0.08,`n`t`tisPolar: true,`n`t`trippleTypeName: `"circle`",`n`t`trippleScale: 24,`n`t`trippleSpeed: 0.12,`n`t`tnumColumns: 56,`n`t`tpalette: [`n`t`t`t{ color: hsl(0.05, 0.85, 0.0), at: 0.0 },`n`t`t`t{ color: hsl(0.06, 0.90, 0.24), at: 0.28 },`n`t`t`t{ color: hsl(0.09, 0.95, 0.54), at: 0.62 },`n`t`t`t{ color: hsl(0.12, 1.0, 0.86), at: 0.94 },`n`t`t],`n`t`traindropLength: 0.65,`n`t},`n`tbeyond: {`n`t`tfont: `"huberfishD`",`n`t`tisolateCursor: true,`n`t`tcursorColor: hsl(0.53, 1.0, 0.88),`n`t`tcursorIntensity: 2.0,`n`t`tbloomStrength: 0.65,`n`t`tbloomSize: 0.50,`n`t`thighPassThreshold: 0.05,`n`t`tcycleSpeed: 0.012,`n`t`tbaseBrightness: -0.45,`n`t`tbaseContrast: 1.25,`n`t`tbrightnessDecay: 0.35,`n`t`tfallSpeed: 0.09,`n`t`trippleTypeName: `"circle`",`n`t`trippleScale: 22,`n`t`trippleSpeed: 0.14,`n`t`tnumColumns: 58,`n`t`tpalette: [`n`t`t`t{ color: hsl(0.72, 0.75, 0.0), at: 0.0 },`n`t`t`t{ color: hsl(0.76, 0.82, 0.28), at: 0.30 },`n`t`t`t{ color: hsl(0.55, 0.90, 0.64), at: 0.72 },`n`t`t`t{ color: hsl(0.14, 0.95, 0.90), at: 0.96 },`n`t`t],`n`t`traindropLength: 0.85,`n`t},`n`tdetective_noir: {`n`t`tfont: `"matrixcode`",`n`t`tbaseTexture: `"pixels`",`n`t`tisolateCursor: true,`n`t`tcursorColor: hsl(0.0, 0.0, 0.96),`n`t`tcursorIntensity: 2.6,`n`t`tbloomStrength: 0.45,`n`t`tbloomSize: 0.35,`n`t`thighPassThreshold: 0.15,`n`t`tcycleSpeed: 0.025,`n`t`tbaseBrightness: -0.40,`n`t`tbaseContrast: 1.45,`n`t`tbrightnessDecay: 0.90,`n`t`tfallSpeed: 0.38,`n`t`tglyphFlip: true,`n`t`tnumColumns: 84,`n`t`tslant: (12.0 * Math.PI) / 180,`n`t`tpalette: [`n`t`t`t{ color: hsl(0.58, 0.10, 0.0), at: 0.0 },`n`t`t`t{ color: hsl(0.58, 0.12, 0.22), at: 0.28 },`n`t`t`t{ color: hsl(0.56, 0.14, 0.64), at: 0.74 },`n`t`t`t{ color: hsl(0.0, 0.0, 0.95), at: 0.96 },`n`t`t],`n`t`traindropLength: 0.95,`n`t},"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`tditherMagnitude: {`n`t`tkey: `"ditherMagnitude`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0, 1)),`n`t}," `
-                "`tditherMagnitude: {`n`t`tkey: `"ditherMagnitude`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0, 1)),`n`t},`n`trainDensity: {`n`t`tkey: `"rainDensity`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.1, 2.5)),`n`t},`n`trippleSpeed: {`n`t`tkey: `"rippleSpeed`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.0, 2.0)),`n`t},`n`trippleIntensity: {`n`t`tkey: `"rippleIntensity`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.0, 1.0)),`n`t},`n`trippleThickness: {`n`t`tkey: `"rippleThickness`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.05, 1.5)),`n`t},"
+                "`tditherMagnitude: {`n`t`tkey: `"ditherMagnitude`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0, 1)),`n`t},`n`trainDensity: {`n`t`tkey: `"rainDensity`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.1, 2.5)),`n`t},`n`trippleSpeed: {`n`t`tkey: `"rippleSpeed`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.0, 2.0)),`n`t},`n`trippleIntensity: {`n`t`tkey: `"rippleIntensity`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.0, 1.0)),`n`t},`n`trippleThickness: {`n`t`tkey: `"rippleThickness`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.05, 1.5)),`n`t},`n`tcanonicalRipple: {`n`t`tkey: `"canonicalRipple`",`n`t`tparser: (s) => nullNaN(range(parseFloat(s), 0.0, 1.0)),`n`t},"
         }
         "js/regl/rainPass.js" {
             $text = Apply-ExactPatch $text $RelPath `
@@ -93,7 +97,7 @@ function Get-PatchedBytes {
 
             $text = Apply-ExactPatch $text $RelPath `
                 "...extractEntries(config, [`"hasThunder`", `"rippleScale`", `"rippleSpeed`", `"rippleThickness`", `"loops`"])," `
-                "...extractEntries(config, [`"hasThunder`", `"rippleScale`", `"rippleSpeed`", `"rippleThickness`", `"rippleIntensity`", `"loops`"]),"
+                "...extractEntries(config, [`"hasThunder`", `"rippleScale`", `"rippleSpeed`", `"rippleThickness`", `"rippleIntensity`", `"canonicalRipple`", `"loops`"]),"
         }
         "shaders/glsl/rainPass.raindrop.frag.glsl" {
             $text = Apply-ExactPatch $text $RelPath `
@@ -107,11 +111,11 @@ function Get-PatchedBytes {
         "shaders/glsl/rainPass.effect.frag.glsl" {
             $text = Apply-ExactPatch $text $RelPath `
                 "uniform float rippleScale, rippleSpeed, rippleThickness;" `
-                "uniform float rippleScale, rippleSpeed, rippleThickness, rippleIntensity;"
+                "uniform float rippleScale, rippleSpeed, rippleThickness, rippleIntensity, canonicalRipple;"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`tif (rippleValue > 0. && rippleValue < rippleThickness) {`n`t`treturn 0.75;`n`t}" `
-                "`tif (rippleValue > 0. && rippleValue < rippleThickness) {`n`t`tfloat phase = rippleValue / max(rippleThickness, 0.001);`n`t`tfloat envelope = sin(phase * 3.14159265359);`n`t`tenvelope = envelope * envelope;`n`t`tfloat distFade = 1.0 / (1.0 + rippleDistance * 0.45);`n`t`treturn rippleIntensity * envelope * distFade;`n`t}"
+                "`tif (rippleValue > 0. && rippleValue < rippleThickness) {`n`t`tif (canonicalRipple > 0.5) {`n`t`t`treturn rippleIntensity;`n`t`t}`n`t`tfloat phase = rippleValue / max(rippleThickness, 0.001);`n`t`tfloat envelope = sin(phase * 3.14159265359);`n`t`tenvelope = envelope * envelope;`n`t`tfloat distFade = 1.0 / (1.0 + rippleDistance * 0.45);`n`t`treturn rippleIntensity * envelope * distFade;`n`t}"
         }
         "shaders/glsl/rainPass.frag.glsl" {
             $text = Apply-ExactPatch $text $RelPath `
@@ -125,7 +129,7 @@ function Get-PatchedBytes {
         "shaders/wgsl/rainPass.wgsl" {
             $text = Apply-ExactPatch $text $RelPath `
                 "`traindropLength : f32,`n`trippleScale : f32,`n`trippleSpeed : f32,`n`trippleThickness : f32,`n`trippleType : i32," `
-                "`traindropLength : f32,`n`trainDensity : f32,`n`trippleScale : f32,`n`trippleSpeed : f32,`n`trippleThickness : f32,`n`trippleIntensity : f32,`n`trippleType : i32,"
+                "`traindropLength : f32,`n`trainDensity : f32,`n`trippleScale : f32,`n`trippleSpeed : f32,`n`trippleThickness : f32,`n`trippleIntensity : f32,`n`tcanonicalRipple : f32,`n`trippleType : i32,"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`treturn 1.0 - fract(rainTime);" `
@@ -133,7 +137,7 @@ function Get-PatchedBytes {
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`tif (rippleValue > 0.0 && rippleValue < config.rippleThickness) {`n`t`treturn 0.75;`n`t}" `
-                "`tif (rippleValue > 0.0 && rippleValue < config.rippleThickness) {`n`t`tvar phase = rippleValue / max(config.rippleThickness, 0.001);`n`t`tvar envelope = sin(phase * PI);`n`t`tenvelope = envelope * envelope;`n`t`tvar distFade = 1.0 / (1.0 + rippleDistance * 0.45);`n`t`treturn config.rippleIntensity * envelope * distFade;`n`t}"
+                "`tif (rippleValue > 0.0 && rippleValue < config.rippleThickness) {`n`t`tif (config.canonicalRipple > 0.5) {`n`t`t`treturn config.rippleIntensity;`n`t`t}`n`t`tvar phase = rippleValue / max(config.rippleThickness, 0.001);`n`t`tvar envelope = sin(phase * PI);`n`t`tenvelope = envelope * envelope;`n`t`tvar distFade = 1.0 / (1.0 + rippleDistance * 0.45);`n`t`treturn config.rippleIntensity * envelope * distFade;`n`t}"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`t`tvar radius = length(uv);`n`t`tvar angle = atan2(uv.y, uv.x) / (2.0 * PI) + 0.5;" `
@@ -168,7 +172,7 @@ function Get-PatchedBytes {
 
             $text = Apply-ExactPatch $text $RelPath `
                 "const makePass = (outputs, ready, setSize, execute) => ({`n`toutputs: outputs ?? {},`n`tready: ready ?? Promise.resolve(),`n`tsetSize: setSize ?? (() => {}),`n`texecute: execute ?? (() => {}),`n});`n`nconst makePipeline = (context, steps) =>`n`tsteps.filter((f) => f != null).reduce((pipeline, f, i) => [...pipeline, f(context, i == 0 ? null : pipeline[i - 1].outputs)], []);`n`nexport { makePassTexture, makePassFBO, makeDoubleBuffer, loadImage, loadText, makeFullScreenQuad, make1DTexture, makePass, makePipeline };" `
-                "const makePass = (outputs, ready, setSize, execute, destroy) => ({`n`toutputs: outputs ?? {},`n`tready: ready ?? Promise.resolve(),`n`tsetSize: setSize ?? (() => {}),`n`texecute: execute ?? (() => {}),`n`tdestroy: destroy ?? (() => {}),`n});`n`nconst makePipeline = (context, steps) =>`n`tsteps.filter((f) => f != null).reduce((pipeline, f, i) => [...pipeline, f(context, i == 0 ? null : pipeline[i - 1].outputs)], []);`n`nconst preloadAssets = async (regl) => {`n`tconst glslUrls = [`n`t`t`"shaders/glsl/rainPass.intro.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.raindrop.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.symbol.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.effect.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.vert.glsl`",`n`t`t`"shaders/glsl/rainPass.frag.glsl`",`n`t`t`"shaders/glsl/bloomPass.highPass.frag.glsl`",`n`t`t`"shaders/glsl/bloomPass.blur.frag.glsl`",`n`t`t`"shaders/glsl/bloomPass.combine.frag.glsl`",`n`t`t`"shaders/glsl/palettePass.frag.glsl`",`n`t];`n`tconst fontUrls = [`n`t`t`"assets/matrixcode_msdf.png`",`n`t`t`"assets/megacity_msdf.png`",`n`t`t`"assets/resurrections_msdf.png`",`n`t`t`"assets/resurrections_glint_msdf.png`",`n`t`t`"assets/gothic_msdf.png`",`n`t`t`"assets/coptic_msdf.png`",`n`t`t`"assets/neomatrixology_msdf.png`",`n`t`t`"assets/huberfish_a_msdf.png`",`n`t`t`"assets/huberfish_d_msdf.png`",`n`t];`n`tconst webgpuUrls = [`n`t`t`"js/webgpu/main.js`",`n`t`t`"shaders/wgsl/rainPass.wgsl`",`n`t`t`"shaders/wgsl/bloomBlur.wgsl`",`n`t`t`"shaders/wgsl/bloomCombine.wgsl`",`n`t`t`"shaders/wgsl/palettePass.wgsl`",`n`t`t`"shaders/wgsl/endPass.wgsl`",`n`t`t`"shaders/wgsl/mirrorPass.wgsl`",`n`t];`n`tawait Promise.allSettled([`n`t`t...glslUrls.map((u) => loadText(u).loaded),`n`t`t...fontUrls.map((u) => loadImage(regl, u, false).loaded),`n`t`t...webgpuUrls.map((u) => fetch(u, { cache: `"force-cache`" }).catch(() => {})),`n`t]);`n};`nwindow.__mcPreloadAssets = preloadAssets;`n`nexport { makePassTexture, makePassFBO, makeDoubleBuffer, loadImage, loadText, makeFullScreenQuad, make1DTexture, makePass, makePipeline, preloadAssets };"
+                "const makePass = (outputs, ready, setSize, execute, destroy) => ({`n`toutputs: outputs ?? {},`n`tready: ready ?? Promise.resolve(),`n`tsetSize: setSize ?? (() => {}),`n`texecute: execute ?? (() => {}),`n`tdestroy: destroy ?? (() => {}),`n});`n`nconst makePipeline = (context, steps) =>`n`tsteps.filter((f) => f != null).reduce((pipeline, f, i) => [...pipeline, f(context, i == 0 ? null : pipeline[i - 1].outputs)], []);`n`nconst preloadAssets = async (regl) => {`n`tconst glslUrls = [`n`t`t`"shaders/glsl/rainPass.intro.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.raindrop.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.symbol.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.effect.frag.glsl`",`n`t`t`"shaders/glsl/rainPass.vert.glsl`",`n`t`t`"shaders/glsl/rainPass.frag.glsl`",`n`t`t`"shaders/glsl/bloomPass.highPass.frag.glsl`",`n`t`t`"shaders/glsl/bloomPass.blur.frag.glsl`",`n`t`t`"shaders/glsl/bloomPass.combine.frag.glsl`",`n`t`t`"shaders/glsl/palettePass.frag.glsl`",`n`t];`n`tconst fontUrls = [`n`t`t`"assets/matrixcode_msdf.png`",`n`t`t`"assets/megacity_msdf.png`",`n`t`t`"assets/resurrections_msdf.png`",`n`t`t`"assets/resurrections_glint_msdf.png`",`n`t`t`"assets/gothic_msdf.png`",`n`t`t`"assets/coptic_msdf.png`",`n`t`t`"assets/neomatrixology_msdf.png`",`n`t`t`"assets/huberfish_a_msdf.png`",`n`t`t`"assets/huberfish_d_msdf.png`",`n`t];`n`tconst surfaceTexUrls = [`n`t`t`"assets/sand.png`",`n`t`t`"assets/pixel_grid.png`",`n`t`t`"assets/mesh.png`",`n`t`t`"assets/metal.png`",`n`t];`n`tconst webgpuUrls = [`n`t`t`"js/webgpu/main.js`",`n`t`t`"shaders/wgsl/rainPass.wgsl`",`n`t`t`"shaders/wgsl/bloomBlur.wgsl`",`n`t`t`"shaders/wgsl/bloomCombine.wgsl`",`n`t`t`"shaders/wgsl/palettePass.wgsl`",`n`t`t`"shaders/wgsl/endPass.wgsl`",`n`t`t`"shaders/wgsl/mirrorPass.wgsl`",`n`t];`n`tawait Promise.allSettled([`n`t`t...glslUrls.map((u) => loadText(u).loaded),`n`t`t...fontUrls.map((u) => loadImage(regl, u, false).loaded),`n`t`t...surfaceTexUrls.map((u) => loadImage(regl, u, true).loaded),`n`t`t...webgpuUrls.map((u) => fetch(u, { cache: `"force-cache`" }).catch(() => {})),`n`t]);`n};`nwindow.__mcPreloadAssets = preloadAssets;`n`nexport { makePassTexture, makePassFBO, makeDoubleBuffer, loadImage, loadText, makeFullScreenQuad, make1DTexture, makePass, makePipeline, preloadAssets };"
         }
         "js/regl/main.js" {
             $text = Apply-ExactPatch $text $RelPath `
@@ -205,8 +209,8 @@ function Get-PatchedBytes {
                 "`tconst symbolUniforms = {`n`t`t...commonUniforms,`n`t`tcycleSpeed: () => config.cycleSpeed,`n`t`tcycleFrameSkip: () => config.cycleFrameSkip,`n`t`tloops: config.loops,`n`t};"
 
             $text = Apply-ExactPatch $text $RelPath `
-                "`tconst effectUniforms = {`n`t`t...commonUniforms,`n`t`t...extractEntries(config, [`"hasThunder`", `"rippleScale`", `"rippleSpeed`", `"rippleThickness`", `"rippleIntensity`", `"loops`"]),`n`t`trippleType,`n`t};" `
-                "`tconst effectUniforms = {`n`t`t...commonUniforms,`n`t`thasThunder: () => config.hasThunder,`n`t`trippleScale: () => config.rippleScale,`n`t`trippleSpeed: () => config.rippleSpeed,`n`t`trippleThickness: () => config.rippleThickness,`n`t`trippleIntensity: () => config.rippleIntensity,`n`t`tloops: config.loops,`n`t`trippleType,`n`t};"
+                "`tconst effectUniforms = {`n`t`t...commonUniforms,`n`t`t...extractEntries(config, [`"hasThunder`", `"rippleScale`", `"rippleSpeed`", `"rippleThickness`", `"rippleIntensity`", `"canonicalRipple`", `"loops`"]),`n`t`trippleType,`n`t};" `
+                "`tconst effectUniforms = {`n`t`t...commonUniforms,`n`t`thasThunder: () => config.hasThunder,`n`t`trippleScale: () => config.rippleScale,`n`t`trippleSpeed: () => config.rippleSpeed,`n`t`trippleThickness: () => config.rippleThickness,`n`t`trippleIntensity: () => config.rippleIntensity,`n`t`tcanonicalRipple: () => config.canonicalRipple,`n`t`tloops: config.loops,`n`t`trippleType,`n`t};"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`t`t...extractEntries(config, [`n`t`t`t// vertex`n`t`t`t`"forwardSpeed`"," `

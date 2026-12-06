@@ -212,6 +212,62 @@
             <Setter Property="BorderBrush" Value="#00E676" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+
+        <Style x:Key="ModeToggleRadio" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#E8F3EC" />
+            <Setter Property="Background" Value="#16201B" />
+            <Setter Property="BorderBrush" Value="#2A4235" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="ModeBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="10,7">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse x:Name="OuterRing"
+                                         Grid.Column="0"
+                                         Width="12"
+                                         Height="12"
+                                         Stroke="#6D8B7B"
+                                         StrokeThickness="1.5"
+                                         VerticalAlignment="Center"
+                                         HorizontalAlignment="Left" />
+                                <Ellipse x:Name="InnerDot"
+                                         Grid.Column="0"
+                                         Width="6"
+                                         Height="6"
+                                         Margin="3,0,0,0"
+                                         Fill="#00E676"
+                                         Visibility="Collapsed"
+                                         VerticalAlignment="Center"
+                                         HorizontalAlignment="Left" />
+                                <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ModeBd" Property="BorderBrush" Value="#00C853" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="ModeBd" Property="Background" Value="#163524" />
+                                <Setter TargetName="ModeBd" Property="BorderBrush" Value="#00E676" />
+                                <Setter TargetName="OuterRing" Property="Stroke" Value="#00E676" />
+                                <Setter TargetName="InnerDot" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="14">
@@ -253,7 +309,7 @@
                                 Padding="7,2"
                                 VerticalAlignment="Center">
                             <TextBlock x:Name="VersionBadgeText"
-                                       Text="v1.1.6"
+                                       Text="v1.2.0"
                                        FontFamily="Consolas"
                                        FontSize="11"
                                        Foreground="#A8DBC0" />
@@ -382,12 +438,49 @@
             <!-- Right Column: Scrollable Settings -->
             <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
                 <StackPanel>
-                    <!-- Film Preset & Engine -->
+                    <!-- Film Preset & Behavior Mode -->
                     <Border Style="{StaticResource CardBorder}">
                         <StackPanel>
-                            <TextBlock Text="CANONICAL FILM PRESET &amp; RENDERER" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="Choose which Matrix movie style to run, optionally mix in another glyph alphabet, or switch the WebGL / WebGPU graphics backend."
+                            <TextBlock Text="BEHAVIOR MODE, FILM PRESET &amp; RENDERER" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Calm Ambient is selected by default for relaxed screensaver viewing. Switch to Canonical anytime for 1:1 authentic film speeds, density, and CRT glow."
                                        Style="{StaticResource SectionHint}" />
+
+                            <!-- Prominent Calm vs Canonical Mode Selector -->
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <RadioButton x:Name="CalmModeRadio"
+                                             Grid.Column="0"
+                                             GroupName="BehaviorModeGroup"
+                                             Style="{StaticResource ModeToggleRadio}"
+                                             IsChecked="True"
+                                             Tag="Calm"
+                                             ToolTip="Calm Ambient (Default): Relaxed screensaver fall/cycle speeds, 50% stream sparsity, gentler bloom, and smooth wave envelopes."
+                                             Checked="BehaviorMode_Checked">
+                                    <StackPanel>
+                                        <TextBlock Text="Calm Ambient (Default)" FontWeight="SemiBold" FontSize="12" Foreground="#E8F3EC" />
+                                        <TextBlock Text="Relaxed pace · sparser streams · soft glow" FontSize="10.5" Foreground="#8BA597" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="CanonicalModeRadio"
+                                             Grid.Column="2"
+                                             GroupName="BehaviorModeGroup"
+                                             Style="{StaticResource ModeToggleRadio}"
+                                             Tag="Canonical"
+                                             ToolTip="Canonical (1:1 Film / Upstream): Restores exact Rezmason/matrix film speeds, full 1.0 rain density, crisp step ripples, and full CRT bloom."
+                                             Checked="BehaviorMode_Checked">
+                                    <StackPanel>
+                                        <TextBlock Text="Canonical (1:1 Film / Upstream)" FontWeight="SemiBold" FontSize="12" Foreground="#E8F3EC" />
+                                        <TextBlock Text="Authentic film speeds · full density &amp; bloom" FontSize="10.5" Foreground="#8BA597" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </RadioButton>
+                            </Grid>
+
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="210" />
@@ -400,20 +493,30 @@
                                 </Grid.RowDefinitions>
 
                                 <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,5,10,5">
-                                    <TextBlock Text="Film Style Preset" FontWeight="Medium" />
-                                    <TextBlock Text="Loads authentic film defaults" Style="{StaticResource ControlHint}" />
+                                    <TextBlock Text="Film / Lore Style Preset" FontWeight="Medium" />
+                                    <TextBlock Text="Films, Animatrix &amp; upstream variants" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
                                 <ComboBox Grid.Row="0" Grid.Column="1" x:Name="PresetCombo"
                                           SelectedValuePath="Tag"
-                                          ToolTip="Pick a faithful preset from the films or lore extras. Switching resets speed, raindrop trails, glow, and palette to that film's baseline."
+                                          MaxDropDownHeight="380"
+                                          ToolTip="Pick a faithful preset from the Matrix films, The Animatrix, or upstream Rezmason variants. Applies Calm or Canonical defaults based on the mode selected above."
                                           SelectionChanged="PresetCombo_SelectionChanged">
                                     <ComboBoxItem Content="The Matrix (1999) — Classic Operator phosphor" Tag="operator" />
                                     <ComboBoxItem Content="The Matrix Reloaded (2003) — Sharp green grid" Tag="classic" />
                                     <ComboBoxItem Content="The Matrix Reloaded (2003) — Volumetric 3D depth" Tag="3d" />
                                     <ComboBoxItem Content="The Matrix Revolutions (2003) — Mega City skyline glyphs" Tag="megacity" />
                                     <ComboBoxItem Content="The Matrix Resurrections (2021) — Dual-layer glint glyphs" Tag="resurrections" />
-                                    <ComboBoxItem Content="Lore Extra — Crimson Gothic lightning (Nightmare)" Tag="nightmare" />
-                                    <ComboBoxItem Content="Lore Extra — Radial Coptic gold waves (Paradise)" Tag="paradise" />
+                                    <ComboBoxItem Content="The Animatrix — Second Renaissance (01 Coptic archive)" Tag="second_renaissance" />
+                                    <ComboBoxItem Content="The Animatrix — Beyond (Haunted glitch pastel waves)" Tag="beyond" />
+                                    <ComboBoxItem Content="The Animatrix — Detective Story (Monochrome ink noir)" Tag="detective_noir" />
+                                    <ComboBoxItem Content="Older Matrix — Nightmare (Crimson Gothic lightning)" Tag="nightmare" />
+                                    <ComboBoxItem Content="Older Matrix — Paradise (Radial Coptic gold waves)" Tag="paradise" />
+                                    <ComboBoxItem Content="Resurrections 3D — Trinity (Gold metallic glints)" Tag="trinity" />
+                                    <ComboBoxItem Content="Resurrections 3D — Morpheus (Crimson mesh &amp; emerald glints)" Tag="morpheus" />
+                                    <ComboBoxItem Content="Resurrections 3D — Bugs (Amber &amp; electric cyan glints)" Tag="bugs" />
+                                    <ComboBoxItem Content="Upstream Variant — Palimpsest (Furious Angels tribute)" Tag="palimpsest" />
+                                    <ComboBoxItem Content="Upstream Variant — Twilight (Violet dusk cipher)" Tag="twilight" />
+                                    <ComboBoxItem Content="Upstream Variant — NeoMatrixology (Minimalist gold blocks)" Tag="neomatrixology" />
                                 </ComboBox>
 
                                 <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,5,10,5">
@@ -565,7 +668,7 @@
                                     <TextBlock Text="Ripple / Wave Intensity" FontWeight="Medium" />
                                     <TextBlock Text="Brightness of expanding pulses" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
-                                <Slider Grid.Row="9" Grid.Column="1" x:Name="RippleIntensitySlider" Minimum="0.0" Maximum="0.80"
+                                <Slider Grid.Row="9" Grid.Column="1" x:Name="RippleIntensitySlider" Minimum="0.0" Maximum="1.00"
                                         ToolTip="Controls how subtle or pronounced the smooth pulse waves appear across the Matrix grid."
                                         ValueChanged="OnSliderChanged" />
                                 <TextBlock Grid.Row="9" Grid.Column="2" x:Name="RippleIntensityValue" HorizontalAlignment="Right" Foreground="#8BA597" />

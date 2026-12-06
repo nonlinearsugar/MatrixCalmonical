@@ -277,9 +277,16 @@ public sealed class MiniPreviewHost : Form
         return cfg.Preset.ToLowerInvariant() switch
         {
             "nightmare" => (Color.FromArgb(255, 210, 120), Color.FromArgb(220, 40, 20)),
-            "paradise" => (Color.FromArgb(255, 225, 130), Color.FromArgb(230, 140, 35)),
+            "paradise" or "second_renaissance" => (Color.FromArgb(255, 232, 150), Color.FromArgb(230, 145, 38)),
+            "beyond" => (Color.FromArgb(220, 250, 255), Color.FromArgb(95, 195, 235)),
+            "detective_noir" => (Color.FromArgb(248, 250, 252), Color.FromArgb(145, 160, 172)),
+            "morpheus" => (Color.FromArgb(215, 255, 225), Color.FromArgb(215, 55, 95)),
+            "bugs" => (Color.FromArgb(140, 235, 255), Color.FromArgb(230, 175, 45)),
+            "palimpsest" => (Color.FromArgb(245, 238, 210), Color.FromArgb(65, 125, 225)),
+            "twilight" => (Color.FromArgb(255, 230, 150), Color.FromArgb(190, 75, 215)),
+            "neomatrixology" => (Color.FromArgb(245, 255, 170), Color.FromArgb(175, 225, 40)),
             "operator" => (Color.FromArgb(190, 255, 215), Color.FromArgb(0, 220, 95)),
-            "resurrections" => (Color.FromArgb(200, 255, 225), Color.FromArgb(20, 215, 120)),
+            "resurrections" or "trinity" => (Color.FromArgb(200, 255, 225), Color.FromArgb(20, 215, 120)),
             _ => (Color.FromArgb(200, 255, 205), Color.FromArgb(30, 215, 65))
         };
     }

@@ -897,4 +897,101 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.NotEqual("unknown", live.BuildTimeLocal);
         Assert.DoesNotContain("unavailable", live.BuildStampLine, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void BehaviorMode_CalmDefaultAndCanonicalUpstreamSwitch_AppliesAll16PresetsAccurately()
+    {
+        Assert.Equal(16, SaverConfig.CanonicalPresets.Count);
+        Assert.Equal(16, SaverConfig.UpstreamCanonicalPresets.Count);
+
+        for (int i = 0; i < SaverConfig.CanonicalPresets.Count; i++)
+        {
+            Assert.Equal(SaverConfig.CanonicalPresets[i].Preset, SaverConfig.UpstreamCanonicalPresets[i].Preset);
+            Assert.Equal(SaverConfig.CanonicalPresets[i].Volumetric, SaverConfig.UpstreamCanonicalPresets[i].Volumetric);
+        }
+
+        var cfg = new SaverConfig();
+        Assert.Equal(SaverBehaviorMode.Calm, cfg.BehaviorMode);
+        Assert.Equal("operator", cfg.Preset);
+        Assert.Equal(0.200, cfg.FallSpeed, precision: 3);
+        Assert.Equal(0.50, cfg.Density, precision: 2);
+
+        var lcd = MakeDisplay(tech: PanelTech.LCD);
+        var oled = MakeDisplay(tech: PanelTech.OLED);
+
+        var calmProf = ShaderProfileBuilder.Build(cfg, lcd);
+        Assert.Contains("canonicalRipple=0", calmProf.QueryString);
+        Assert.Contains("rippleThickness=0.38", calmProf.QueryString);
+
+        // Switch to 1:1 Canonical mode
+        cfg.BehaviorMode = SaverBehaviorMode.Canonical;
+        cfg.ApplyPresetDefaults("operator");
+        Assert.Equal(0.600, cfg.FallSpeed, precision: 3);
+        Assert.Equal(1.00, cfg.Density, precision: 2);
+        Assert.Equal(0.60, cfg.BloomSize, precision: 2);
+        Assert.Equal(0.75, cfg.BloomStrength, precision: 2);
+        Assert.Equal(0.75, cfg.RippleIntensity, precision: 2);
+
+        var canonProf = ShaderProfileBuilder.Build(cfg, lcd);
+        Assert.Contains("canonicalRipple=1", canonProf.QueryString);
+        Assert.Contains("rippleThickness=0.2", canonProf.QueryString);
+        Assert.Equal(0.75, canonProf.BloomStrength, precision: 3);
+
+        // OLED protection still caps bloom & luminance even in Canonical mode
+        var canonOledProf = ShaderProfileBuilder.Build(cfg, oled);
+        Assert.Equal(ProtectionMode.Oled2dLissajousOrbit, canonOledProf.ProtectionMode);
+        Assert.Equal(0.22, canonOledProf.BloomStrength, precision: 3);
+        Assert.Equal(0.52, canonOledProf.BrightnessGain, precision: 3);
+
+        // Volumetric Resurrections character presets (trinity, morpheus, bugs) use 3D drift on OLED
+        foreach (string volPreset in new[] { "3d", "trinity", "morpheus", "bugs" })
+        {
+            cfg.ApplyPresetDefaults(volPreset);
+            var volOled = ShaderProfileBuilder.Build(cfg, oled);
+            Assert.True(volOled.Volumetric);
+            Assert.Equal(ProtectionMode.Oled3dVolumetricDrift, volOled.ProtectionMode);
+        }
+
+        // Animatrix presets (second_renaissance, beyond, detective_noir) use 2D Lissajous orbit on OLED
+        foreach (string animatrixPreset in new[] { "second_renaissance", "beyond", "detective_noir" })
+        {
+            cfg.BehaviorMode = SaverBehaviorMode.Calm;
+            cfg.ApplyPresetDefaults(animatrixPreset);
+            var animOled = ShaderProfileBuilder.Build(cfg, oled);
+            Assert.False(animOled.Volumetric);
+            Assert.Equal(ProtectionMode.Oled2dLissajousOrbit, animOled.ProtectionMode);
+        }
+
+        cfg.ApplyPresetDefaults("detective_noir");
+        Assert.True(cfg.GlyphFlip);
+    }
+
+    [Fact]
+    public void EmbeddedEngineBundle_IncludesAnimatrixPresetsAndCanonicalRippleBranch()
+    {
+        var asm = typeof(EngineExtractor).Assembly;
+        using var stream = asm.GetManifestResourceStream("MatrixCanonical.Assets.EngineBundle.zip");
+        Assert.NotNull(stream);
+
+        using var archive = new ZipArchive(stream!, ZipArchiveMode.Read);
+        static string ReadEntry(ZipArchive zip, string name)
+        {
+            var entry = zip.GetEntry(name);
+            Assert.NotNull(entry);
+            using var sr = new StreamReader(entry!.Open(), Encoding.UTF8);
+            return sr.ReadToEnd();
+        }
+
+        string configJs = ReadEntry(archive, "js/config.js");
+        Assert.Contains("second_renaissance:", configJs);
+        Assert.Contains("beyond:", configJs);
+        Assert.Contains("detective_noir:", configJs);
+        Assert.Contains("canonicalRipple:", configJs);
+
+        string glslRipple = ReadEntry(archive, "shaders/glsl/rainPass.effect.frag.glsl");
+        Assert.Contains("canonicalRipple > 0.5", glslRipple);
+
+        string wgslRain = ReadEntry(archive, "shaders/wgsl/rainPass.wgsl");
+        Assert.Contains("config.canonicalRipple > 0.5", wgslRain);
+    }
 }

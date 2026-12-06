@@ -1,5 +1,7 @@
 * text=auto eol=lf
 *.sln text eol=crlf
 *.png binary
+*.webp binary
+*.mp4 binary
 *.zip binary
 *.scr binary

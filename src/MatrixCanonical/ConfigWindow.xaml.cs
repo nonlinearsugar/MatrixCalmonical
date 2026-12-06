@@ -664,6 +664,10 @@ public partial class ConfigWindow : Window
         _suppressEvents = true;
         try
         {
+            bool isCanonical = _workingConfig.BehaviorMode == SaverBehaviorMode.Canonical;
+            CalmModeRadio.IsChecked = !isCanonical;
+            CanonicalModeRadio.IsChecked = isCanonical;
+
             PresetCombo.SelectedValue = _workingConfig.Preset;
             FontCombo.SelectedValue = _workingConfig.FontOverride;
             RendererCombo.SelectedValue = _workingConfig.Renderer;
@@ -704,6 +708,10 @@ public partial class ConfigWindow : Window
 
     private void SyncConfigFromControls()
     {
+        _workingConfig.BehaviorMode = CanonicalModeRadio.IsChecked == true
+            ? SaverBehaviorMode.Canonical
+            : SaverBehaviorMode.Calm;
+
         if (PresetCombo.SelectedValue is string preset)
         {
             _workingConfig.Preset = preset;
@@ -841,8 +849,9 @@ public partial class ConfigWindow : Window
                               (_poolWarmed ? " · Fast Test Ready" : "") +
                               (!string.IsNullOrWhiteSpace(_previewRendererOverride) ? $" · Preview Fallback: {_previewRendererOverride}" : "") +
                               (!string.IsNullOrWhiteSpace(_installNote) ? $" · {_installNote}" : "");
+        string modeTag = _workingConfig.BehaviorMode == SaverBehaviorMode.Canonical ? "Canonical" : "Calm";
         PreviewStatusText.Text =
-            $"Preview ({_displays[0].FriendlyName}): {p.ProtectionMode} · {p.EffectiveColumns} cols @ {p.SymbolSizeDip:0.0}px · " +
+            $"Preview ({_displays[0].FriendlyName}): [{modeTag}] {p.ProtectionMode} · {p.EffectiveColumns} cols @ {p.SymbolSizeDip:0.0}px · " +
             $"{p.TargetFps:0.#} Hz · Res {p.ResolutionScale:0.00}x · Gain {p.BrightnessGain:0.00}{warmupSuffix}";
     }
 
@@ -1067,6 +1076,29 @@ public partial class ConfigWindow : Window
             core.Navigate(profile.EngineUrl);
         }
         catch { }
+    }
+
+    private void BehaviorMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        var nextMode = ReferenceEquals(sender, CanonicalModeRadio)
+            ? SaverBehaviorMode.Canonical
+            : SaverBehaviorMode.Calm;
+        if (_workingConfig.BehaviorMode == nextMode)
+        {
+            return;
+        }
+
+        _previewRecoveryTimestampsMs.Clear();
+        _workingConfig.BehaviorMode = nextMode;
+        _workingConfig.ApplyPresetDefaults(_workingConfig.Preset);
+        SyncControlsFromConfig();
+        SchedulePreviewRefresh(immediate: true);
+        InvalidateAndRewarmTestPool();
     }
 
     private void PresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1294,6 +1326,7 @@ public partial class ConfigWindow : Window
     private void ResetDefaults_Click(object sender, RoutedEventArgs e)
     {
         var fresh = new SaverConfig();
+        _workingConfig.BehaviorMode = fresh.BehaviorMode;
         _workingConfig.ApplyPresetDefaults(fresh.Preset);
         _workingConfig.Renderer = fresh.Renderer;
         _workingConfig.GlyphFlip = fresh.GlyphFlip;

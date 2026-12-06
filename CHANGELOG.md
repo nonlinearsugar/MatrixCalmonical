@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.2.0] - 2026-12-06
+
+### Added
+- **Prominent Calm vs. Canonical Behavior Mode Toggle:** Added a top-level segmented mode selector in `/c` Settings (`SaverBehaviorMode` in `SaverConfig.cs`, `ConfigWindow.xaml`, `ShaderProfileBuilder.cs`):
+  - **Calm Ambient (Default):** Selected out of the box for relaxed screensaver viewing with slower fall/cycle rates, ~50% stream sparsity, softer CRT bloom, and smooth `sin²` distance-faded ripple waves.
+  - **Canonical (1:1 Film / Upstream):** Restores authentic `Rezmason/matrix` film speeds, full `1.0` rain density, crisp `0.75` step-ripple envelopes (`canonicalRipple=1` in GLSL & WGSL, `PATCH_REV=10`), and full CRT bloom while preserving automatic OLED luminance/orbit safeguards on OLED displays.
+- **The Animatrix (2003) Preset Collection:** Added 3 curated *Animatrix*-inspired presets built directly on the embedded MSDF/surface-texture shader pipeline:
+  - `second_renaissance` (*The Second Renaissance* — radial Coptic `isPolar` Zion Archive mandala with `metal` glyph texture and burnt amber-gold grading).
+  - `beyond` (*Beyond* — Koji Morimoto's haunted-house gravity anomaly with slow floating `huberfishD` glyphs, lavender/cyan/sunlit-white gradient, and spatial `circle` glitch ripples).
+  - `detective_noir` (*A Detective Story* — Shinichiro Watanabe's high-contrast silver-ink monochrome noir with `12°` slanted mirrored katakana and `pixels` grain).
+- **Full Upstream `Rezmason/matrix` Variant Lineup (16 Presets Total):** Exposed all remaining bundled upstream presets (`trinity`, `morpheus`, `bugs`, `palimpsest`, `twilight`, `neomatrixology`) with GPU surface-texture preloading (`sand`, `pixel_grid`, `mesh`, `metal`) for instant ~20 ms hot-swaps, volumetric 3D OLED drift support on `trinity`/`morpheus`/`bugs`, and matching `/p` `desk.cpl` mini-preview palettes.
+
+---
+
 ## [1.1.6] - 2026-12-06
 
 ### Added
@@ -101,6 +115,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.2.0]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.6...v1.2.0
 [1.1.6]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.3...v1.1.4

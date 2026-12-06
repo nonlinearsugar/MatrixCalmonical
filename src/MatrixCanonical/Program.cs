@@ -310,8 +310,8 @@ internal static class Program
                 };
             }).ToList();
 
-            // Verify WebView2 GLSL/WebGL rendering across operator (cold + preload), paradise, and 3d presets (in-place hot-swap)
-            var shaderProbeNames = new[] { "operator", "paradise", "3d" };
+            // Verify WebView2 GLSL/WebGL rendering across operator (cold + preload), Animatrix second_renaissance, paradise, and 3d presets (in-place hot-swap)
+            var shaderProbeNames = new[] { "operator", "second_renaissance", "paradise", "3d" };
             var shaderTargets = new List<(string Name, RenderProfile Profile)>();
             for (int i = 0; i < shaderProbeNames.Length; i++)
             {
@@ -331,6 +331,7 @@ internal static class Program
             {
                 ok = allOk,
                 simulateOled,
+                behaviorMode = config.BehaviorMode,
                 elapsedMs = sw.ElapsedMilliseconds,
                 engineDirectory = engineDir,
                 monitors = profiles.Select(p => new
@@ -417,6 +418,7 @@ internal static class Program
             win.Show();
             win.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             int cards = win.MonitorsItemsControl.Items.Count;
+            int presetCount = win.PresetCombo.Items.Count;
             string versionBadge = win.VersionBadgeText.Text;
             string buildStamp = win.BuildStampText.Text;
             win.Close();
@@ -425,10 +427,12 @@ internal static class Program
             bool stampOk = !string.IsNullOrWhiteSpace(versionBadge) &&
                            !string.IsNullOrWhiteSpace(buildStamp) &&
                            !buildStamp.Contains("unavailable", StringComparison.OrdinalIgnoreCase);
-            bool ok = cards > 0 && stampOk;
+            bool presetsOk = presetCount == SaverConfig.CanonicalPresets.Count;
+            bool ok = cards > 0 && stampOk && presetsOk;
             string? err = cards <= 0
                 ? "No monitor cards rendered."
-                : (!stampOk ? $"Invalid build stamp: '{versionBadge}' / '{buildStamp}'" : null);
+                : (!stampOk ? $"Invalid build stamp: '{versionBadge}' / '{buildStamp}'"
+                : (!presetsOk ? $"PresetCombo count {presetCount} != {SaverConfig.CanonicalPresets.Count}" : null));
             return new ConfigUiVerificationResult(ok, cards, versionBadge, buildStamp, err);
         }
         catch (Exception ex)

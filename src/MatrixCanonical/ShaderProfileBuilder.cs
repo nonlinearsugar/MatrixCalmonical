@@ -78,8 +78,10 @@ public static class ShaderProfileBuilder
         config.Sanitize();
         var power = forcedPower ?? ResolvePowerProfile(config);
         string preset = config.Preset;
+        var presetMeta = SaverConfig.GetPresetDefaults(preset, config.BehaviorMode);
         bool isOperator = string.Equals(preset, "operator", StringComparison.OrdinalIgnoreCase);
-        bool is3dPreset = string.Equals(preset, "3d", StringComparison.OrdinalIgnoreCase);
+        bool isVolumetricPreset = presetMeta.Volumetric;
+        bool isCanonicalMode = config.BehaviorMode == SaverBehaviorMode.Canonical;
 
         string renderer = !string.IsNullOrWhiteSpace(rendererOverride)
             ? rendererOverride
@@ -103,7 +105,7 @@ public static class ShaderProfileBuilder
         }
 
         double dither = config.DitherMagnitude;
-        bool volumetric = is3dPreset;
+        bool volumetric = isVolumetricPreset;
         ProtectionMode protectionMode;
         double brightnessGain;
         int orbitX = 0;
@@ -115,10 +117,10 @@ public static class ShaderProfileBuilder
         if (display.PanelTech == PanelTech.LCD)
         {
             protectionMode = ProtectionMode.LcdCanonical;
-            dither = Math.Max(dither, 0.08);
+            dither = isCanonicalMode ? Math.Max(dither, 0.05) : Math.Max(dither, 0.08);
             brightnessGain = 1.0;
         }
-        else if (!is3dPreset)
+        else if (!isVolumetricPreset)
         {
             // OLED + all 2D presets: preserve canonical 2D geometry across mixed OLED/LCD setups and eliminate static
             // column wear via irrational 2D Lissajous pixel-orbit + bloom/luminance caps.
@@ -134,7 +136,7 @@ public static class ShaderProfileBuilder
         }
         else
         {
-            // OLED + 3d preset: 3D volumetric drift + 100-nit HDR / 0.68 sRGB cap
+            // OLED + 3D volumetric presets (3d, trinity, morpheus, bugs): 3D volumetric drift + 100-nit HDR / 0.68 sRGB cap
             protectionMode = ProtectionMode.Oled3dVolumetricDrift;
             volumetric = true;
             bloomStrength = Math.Min(bloomStrength, 0.30);
@@ -203,6 +205,9 @@ public static class ShaderProfileBuilder
             colorKey,
             protectionMode.ToString());
 
+        double rippleThickness = isCanonicalMode ? 0.20 : 0.38;
+        double canonicalRipple = isCanonicalMode ? 1.0 : 0.0;
+
         string liveUniformsJson = JsonSerializer.Serialize(new
         {
             animationSpeed = config.AnimationSpeed,
@@ -212,6 +217,8 @@ public static class ShaderProfileBuilder
             rainDensity = volumetric ? 1.0 : config.Density,
             rippleSpeed = config.RippleSpeed,
             rippleIntensity = config.RippleIntensity,
+            rippleThickness,
+            canonicalRipple,
             slant = config.SlantDegrees * (Math.PI / 180.0),
             glyphFlip = config.GlyphFlip,
             forwardSpeed = config.ForwardSpeed,
@@ -332,6 +339,7 @@ public static class ShaderProfileBuilder
         bool preload,
         bool paused)
     {
+        bool isCanonicalMode = config.BehaviorMode == SaverBehaviorMode.Canonical;
         var query = new List<(string Key, string Value)>
         {
             ("version", preset),
@@ -345,7 +353,8 @@ public static class ShaderProfileBuilder
             ("rainDensity", volumetric ? "1" : Fmt(config.Density)),
             ("rippleSpeed", Fmt(config.RippleSpeed)),
             ("rippleIntensity", Fmt(config.RippleIntensity)),
-            ("rippleThickness", "0.38"),
+            ("rippleThickness", isCanonicalMode ? "0.2" : "0.38"),
+            ("canonicalRipple", isCanonicalMode ? "1" : "0"),
             ("bloomSize", Fmt(bloomSize)),
             ("bloomStrength", Fmt(bloomStrength)),
             ("ditherMagnitude", Fmt(dither)),
