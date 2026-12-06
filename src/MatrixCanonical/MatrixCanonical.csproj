@@ -10,11 +10,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MatrixCanonical</AssemblyName>
     <RootNamespace>MatrixCanonical</RootNamespace>
-    <Version>1.1.4</Version>
+    <Version>1.1.5</Version>
     <Authors>nonlinearsugar</Authors>
     <Company>nonlinearsugar</Company>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NoWarn>WFAC010</NoWarn>
     <Copyright>Copyright (c) 2026 nonlinearsugar (MIT). Includes Rezmason/matrix by Jeremy Sachs (MIT).</Copyright>
   </PropertyGroup>

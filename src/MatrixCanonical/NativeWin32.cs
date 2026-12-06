@@ -409,6 +409,11 @@ internal static unsafe class NativeWin32
 
     public static string ReadFixedUshortString(ushort* ptr, int maxChars)
     {
+        if (ptr is null || maxChars <= 0)
+        {
+            return string.Empty;
+        }
+
         int len = 0;
         while (len < maxChars && ptr[len] != 0)
         {

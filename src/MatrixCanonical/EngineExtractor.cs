@@ -13,14 +13,64 @@ public static class EngineExtractor
     private const string StampFileName = ".bundle.sha256";
     private const string ExtractMutexName = @"Local\MatrixCanonical_EngineExtract";
 
+    private static readonly string[] CoreSentinelFiles =
+    [
+        "index.html",
+        "THIRD_PARTY_NOTICES.md",
+        "js/main.js",
+        "js/config.js",
+        "js/regl/main.js",
+        "js/regl/utils.js",
+        "js/regl/rainPass.js",
+        "js/regl/bloomPass.js",
+        "js/regl/palettePass.js",
+        "js/webgpu/main.js",
+        "js/webgpu/bloomPass.js",
+        "js/webgpu/rainPass.js",
+        "shaders/glsl/rainPass.frag.glsl",
+        "shaders/glsl/rainPass.vert.glsl",
+        "shaders/glsl/palettePass.frag.glsl",
+        "shaders/wgsl/rainPass.wgsl",
+        "shaders/wgsl/bloomBlur.wgsl",
+        "shaders/wgsl/bloomCombine.wgsl",
+        "shaders/wgsl/palettePass.wgsl",
+        "assets/matrixcode_msdf.png",
+        "assets/megacity_msdf.png",
+        "assets/resurrections_msdf.png",
+        "lib/regl.min.js",
+        "lib/gl-matrix.js"
+    ];
+
+    private static string GetLocalAppDataRoot()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            return localAppData;
+        }
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            return Path.Combine(userProfile, "AppData", "Local");
+        }
+
+        return Path.GetTempPath();
+    }
+
     public static string EngineDirectory =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            GetLocalAppDataRoot(),
             "MatrixCanonical",
             "engine");
 
-    public static string EnsureExtracted()
+    public static string EnsureExtracted() => EnsureExtractedTo(EngineDirectory);
+
+    internal static string EnsureExtractedTo(string targetDir, string? mutexName = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetDir);
+        targetDir = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
         var assembly = Assembly.GetExecutingAssembly();
         string? embeddedSha = null;
         using (var hashStream = assembly.GetManifestResourceStream(HashResourceName))
@@ -32,22 +82,9 @@ public static class EngineExtractor
             }
         }
 
-        string targetDir = EngineDirectory;
-        string stampPath = Path.Combine(targetDir, StampFileName);
-        string indexPath = Path.Combine(targetDir, "index.html");
-        string noticesPath = Path.Combine(targetDir, "THIRD_PARTY_NOTICES.md");
-
-        if (!string.IsNullOrEmpty(embeddedSha) &&
-            Directory.Exists(targetDir) &&
-            File.Exists(stampPath) &&
-            File.Exists(indexPath) &&
-            File.Exists(noticesPath))
+        if (!string.IsNullOrEmpty(embeddedSha) && HasValidExtraction(targetDir, embeddedSha))
         {
-            string existing = File.ReadAllText(stampPath, Encoding.ASCII).Trim();
-            if (string.Equals(existing, embeddedSha, StringComparison.OrdinalIgnoreCase))
-            {
-                return targetDir;
-            }
+            return targetDir;
         }
 
         using var stream = assembly.GetManifestResourceStream(ResourceName)
@@ -61,23 +98,18 @@ public static class EngineExtractor
             bundleSha = Convert.ToHexString(SHA256.HashData(ms.ToArray())).ToLowerInvariant();
             stream.Position = 0;
 
-            if (Directory.Exists(targetDir) &&
-                File.Exists(stampPath) &&
-                File.Exists(indexPath) &&
-                File.Exists(noticesPath))
+            if (HasValidExtraction(targetDir, bundleSha))
             {
-                string existing = File.ReadAllText(stampPath, Encoding.ASCII).Trim();
-                if (string.Equals(existing, bundleSha, StringComparison.OrdinalIgnoreCase))
-                {
-                    return targetDir;
-                }
+                return targetDir;
             }
         }
 
-        string parentDir = Path.GetDirectoryName(targetDir)!;
+        string parentDir = Path.GetDirectoryName(targetDir)
+            ?? throw new InvalidOperationException($"Cannot determine parent directory for '{targetDir}'.");
         Directory.CreateDirectory(parentDir);
 
-        using var extractMutex = new Mutex(initiallyOwned: false, name: ExtractMutexName);
+        string effectiveMutexName = string.IsNullOrWhiteSpace(mutexName) ? ExtractMutexName : mutexName;
+        using var extractMutex = new Mutex(initiallyOwned: false, name: effectiveMutexName);
         bool mutexAcquired = false;
         try
         {
@@ -90,75 +122,85 @@ public static class EngineExtractor
                 mutexAcquired = true;
             }
 
-            // Re-check inside lock in case another process just completed extraction
-            if (Directory.Exists(targetDir) &&
-                File.Exists(stampPath) &&
-                File.Exists(indexPath) &&
-                File.Exists(noticesPath))
+            if (!mutexAcquired)
             {
-                string existing = File.ReadAllText(stampPath, Encoding.ASCII).Trim();
-                if (string.Equals(existing, bundleSha, StringComparison.OrdinalIgnoreCase))
-                {
-                    return targetDir;
-                }
+                throw new TimeoutException($"Timed out waiting for engine extraction mutex '{effectiveMutexName}'.");
+            }
+
+            // Re-check inside lock in case another process just completed extraction
+            if (HasValidExtraction(targetDir, bundleSha))
+            {
+                return targetDir;
             }
 
             string stagingDir = Path.Combine(parentDir, $"engine.staging.{Environment.ProcessId}");
-            if (mutexAcquired)
-            {
-                SweepStaleWorkDirectories(parentDir);
-            }
-            if (Directory.Exists(stagingDir))
-            {
-                Directory.Delete(stagingDir, recursive: true);
-            }
+            string backupDir = Path.Combine(parentDir, $"engine.old.{Environment.ProcessId}");
+            SweepStaleWorkDirectories(parentDir);
+            TryDeleteDirectory(stagingDir);
             Directory.CreateDirectory(stagingDir);
 
-            using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+            try
             {
-                foreach (var entry in archive.Entries)
+                using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
                 {
-                    if (string.IsNullOrEmpty(entry.Name))
+                    foreach (var entry in archive.Entries)
                     {
-                        continue;
-                    }
+                        if (string.IsNullOrEmpty(entry.Name))
+                        {
+                            continue;
+                        }
 
-                    if (!IsSafeExtractionPath(stagingDir, entry.FullName, out string destPath))
+                        if (!IsSafeExtractionPath(stagingDir, entry.FullName, out string destPath))
+                        {
+                            throw new InvalidDataException($"Unsafe zip entry path: {entry.FullName}");
+                        }
+
+                        Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+                        entry.ExtractToFile(destPath, overwrite: true);
+                    }
+                }
+
+                File.WriteAllText(Path.Combine(stagingDir, StampFileName), bundleSha, Encoding.ASCII);
+
+                if (Directory.Exists(targetDir))
+                {
+                    TryDeleteDirectory(backupDir);
+                    bool movedTargetToBackup = false;
+                    try
                     {
-                        throw new InvalidDataException($"Unsafe zip entry path: {entry.FullName}");
+                        MoveDirectoryWithRetry(targetDir, backupDir);
+                        movedTargetToBackup = true;
+                        MoveDirectoryWithRetry(stagingDir, targetDir);
+                        TryDeleteDirectory(backupDir);
                     }
+                    catch
+                    {
+                        if (movedTargetToBackup && !Directory.Exists(targetDir) && Directory.Exists(backupDir))
+                        {
+                            try { MoveDirectoryWithRetry(backupDir, targetDir); } catch { }
+                        }
 
-                    Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                    entry.ExtractToFile(destPath, overwrite: true);
+                        // Fallback if targetDir is locked by another process: copy files in-place
+                        CopyDirectoryOverwrite(stagingDir, targetDir);
+                        TryDeleteDirectory(stagingDir);
+                        if (Directory.Exists(targetDir))
+                        {
+                            TryDeleteDirectory(backupDir);
+                        }
+                    }
+                }
+                else
+                {
+                    MoveDirectoryWithRetry(stagingDir, targetDir);
                 }
             }
-
-            File.WriteAllText(Path.Combine(stagingDir, StampFileName), bundleSha, Encoding.ASCII);
-
-            if (Directory.Exists(targetDir))
+            finally
             {
-                string backupDir = Path.Combine(parentDir, $"engine.old.{Environment.ProcessId}");
-                if (Directory.Exists(backupDir))
+                TryDeleteDirectory(stagingDir);
+                if (Directory.Exists(targetDir))
                 {
-                    try { Directory.Delete(backupDir, recursive: true); } catch { }
+                    TryDeleteDirectory(backupDir);
                 }
-
-                try
-                {
-                    Directory.Move(targetDir, backupDir);
-                    Directory.Move(stagingDir, targetDir);
-                    try { Directory.Delete(backupDir, recursive: true); } catch { }
-                }
-                catch
-                {
-                    // Fallback if targetDir is locked by another process: copy files in-place
-                    CopyDirectoryOverwrite(stagingDir, targetDir);
-                    try { Directory.Delete(stagingDir, recursive: true); } catch { }
-                }
-            }
-            else
-            {
-                Directory.Move(stagingDir, targetDir);
             }
         }
         finally
@@ -169,12 +211,80 @@ public static class EngineExtractor
             }
         }
 
+        string indexPath = Path.Combine(targetDir, "index.html");
         if (!File.Exists(indexPath))
         {
             throw new FileNotFoundException("Extracted engine bundle is missing index.html.", indexPath);
         }
 
         return targetDir;
+    }
+
+    private static bool HasValidExtraction(string targetDir, string expectedSha)
+    {
+        if (string.IsNullOrEmpty(expectedSha) || !Directory.Exists(targetDir))
+        {
+            return false;
+        }
+
+        string stampPath = Path.Combine(targetDir, StampFileName);
+        if (!File.Exists(stampPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string existing = File.ReadAllText(stampPath, Encoding.ASCII).Trim();
+            if (!string.Equals(existing, expectedSha, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        foreach (string relPath in CoreSentinelFiles)
+        {
+            string fullPath = Path.Combine(targetDir, relPath.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(fullPath))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void MoveDirectoryWithRetry(string sourceDir, string destDir)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(sourceDir, destDir);
+                return;
+            }
+            catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
+            {
+                // Transient Defender real-time scan or indexer lock on newly extracted files.
+                Thread.Sleep(50 * (attempt + 1));
+            }
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch { }
     }
 
     public static string ReadThirdPartyNotices()

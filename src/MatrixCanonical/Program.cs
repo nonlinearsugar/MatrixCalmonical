@@ -25,7 +25,8 @@ internal static class Program
         System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 
         var parsed = ParseArguments(args);
-        InstallGlobalExceptionHandlers(parsed.Mode);
+        bool isDiagnosticRun = parsed.SelfTest || !string.IsNullOrWhiteSpace(parsed.CapturePreviewsDir);
+        InstallGlobalExceptionHandlers(isDiagnosticRun ? LaunchMode.Config : parsed.Mode);
 
         if (parsed.SelfTest)
         {
@@ -159,18 +160,50 @@ internal static class Program
         return res.Success ? 0 : 1;
     }
 
+    private static bool TryParseHwndValue(string? raw, out IntPtr hwnd)
+    {
+        hwnd = IntPtr.Zero;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        string trimmed = raw.Trim();
+        if (!long.TryParse(
+                trimmed,
+                System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out long val) ||
+            val <= 0)
+        {
+            return false;
+        }
+
+        if (IntPtr.Size == 4 && val > int.MaxValue)
+        {
+            return false;
+        }
+
+        hwnd = new IntPtr(val);
+        return true;
+    }
+
     private static IntPtr ParseTrailingHwnd(string arg, string[] allArgs, ref int index)
     {
         int colon = arg.IndexOf(':');
-        if (colon >= 0 && long.TryParse(arg[(colon + 1)..], out long inlineVal))
+        if (colon >= 0)
         {
-            return new IntPtr(inlineVal);
+            string inline = arg[(colon + 1)..].Trim();
+            if (!string.IsNullOrEmpty(inline))
+            {
+                return TryParseHwndValue(inline, out IntPtr inlineHwnd) ? inlineHwnd : IntPtr.Zero;
+            }
         }
 
-        if (index + 1 < allArgs.Length && long.TryParse(allArgs[index + 1], out long nextVal))
+        if (index + 1 < allArgs.Length && TryParseHwndValue(allArgs[index + 1], out IntPtr nextHwnd))
         {
             index++;
-            return new IntPtr(nextVal);
+            return nextHwnd;
         }
 
         return IntPtr.Zero;
@@ -204,16 +237,27 @@ internal static class Program
     {
         TaskScheduler.UnobservedTaskException += (_, e) => e.SetObserved();
 
-        if (mode != LaunchMode.Screensaver)
+        if (mode is not (LaunchMode.Screensaver or LaunchMode.Preview))
         {
             return;
         }
 
-        // A screensaver must never surface a crash dialog over a blanked, cursor-hidden desktop: exit cleanly instead.
+        // A screensaver or desk.cpl preview must never surface a crash dialog over the desktop or settings host.
         System.Windows.Forms.Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         System.Windows.Forms.Application.ThreadException += (_, _) =>
         {
-            try { Cursor.Show(); } catch { }
+            if (mode == LaunchMode.Screensaver)
+            {
+                try { Cursor.Show(); } catch { }
+            }
+            Environment.Exit(1);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, _) =>
+        {
+            if (mode == LaunchMode.Screensaver)
+            {
+                try { Cursor.Show(); } catch { }
+            }
             Environment.Exit(1);
         };
     }
@@ -352,6 +396,7 @@ internal static class Program
     {
         try
         {
+            EngineExtractor.EnsureExtracted();
             var app = System.Windows.Application.Current
                 ?? new System.Windows.Application
                 {
@@ -459,6 +504,7 @@ internal static class Program
                     // (e.g. headless/sandboxed desktops); fall back to windowless CompositionController.
                     controllerMode = "CompositionControllerFallback";
                     compController = await env.CreateCoreWebView2CompositionControllerAsync(hostForm.Handle);
+                    compController.Bounds = hostForm.ClientRectangle;
                     core = compController.CoreWebView2;
                 }
 

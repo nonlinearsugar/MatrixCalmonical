@@ -58,6 +58,24 @@ public sealed class MiniPreviewHost : Form
         };
     }
 
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.Style &= unchecked((int)~NativeWin32.WS_POPUP);
+            cp.Style |= unchecked((int)(NativeWin32.WS_CHILD | NativeWin32.WS_VISIBLE));
+            cp.ExStyle |= unchecked((int)NativeWin32.WS_EX_NOPARENTNOTIFY);
+            if (_parentHwnd != IntPtr.Zero && NativeWin32.IsWindow(_parentHwnd))
+            {
+                cp.Parent = _parentHwnd;
+            }
+            return cp;
+        }
+    }
+
+    private bool IsExiting => Volatile.Read(ref _exitingFlag) != 0;
+
     private void RequestExit()
     {
         if (Interlocked.Exchange(ref _exitingFlag, 1) != 0)
@@ -80,7 +98,15 @@ public sealed class MiniPreviewHost : Form
         var (head, tail) = ResolvePreviewColors(cfg);
         using var context = new ApplicationContext();
         using var host = new MiniPreviewHost(parentHwnd, head, tail, () => context.ExitThread());
+        if (!NativeWin32.IsWindow(parentHwnd))
+        {
+            return 0;
+        }
         host.Show();
+        if (host.IsExiting || host.IsDisposed || !NativeWin32.IsWindow(parentHwnd))
+        {
+            return 0;
+        }
         Application.Run(context);
         return 0;
     }
@@ -88,6 +114,12 @@ public sealed class MiniPreviewHost : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+
+        if (_parentHwnd == IntPtr.Zero || !NativeWin32.IsWindow(_parentHwnd))
+        {
+            RequestExit();
+            return;
+        }
 
         long exStyle = NativeWin32.GetWindowLongPtr(Handle, NativeWin32.GWL_EXSTYLE).ToInt64();
         exStyle |= NativeWin32.WS_EX_NOPARENTNOTIFY;
@@ -97,12 +129,25 @@ public sealed class MiniPreviewHost : Form
         style &= ~NativeWin32.WS_POPUP;
         style |= NativeWin32.WS_CHILD | NativeWin32.WS_VISIBLE;
         NativeWin32.SetWindowLongPtr(Handle, NativeWin32.GWL_STYLE, new IntPtr(style));
-        NativeWin32.SetParent(Handle, _parentHwnd);
+
+        IntPtr prevParent = NativeWin32.SetParent(Handle, _parentHwnd);
+        if (prevParent == IntPtr.Zero && NativeWin32.SetParent(Handle, _parentHwnd) != _parentHwnd)
+        {
+            RequestExit();
+            return;
+        }
 
         SyncSizeToParent();
         InitColumns();
         _renderTimer.Start();
         _parentWatchTimer.Start();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        InitColumns();
+        Invalidate();
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
@@ -137,22 +182,31 @@ public sealed class MiniPreviewHost : Form
         }
     }
 
+    private (int ColWidth, int RowHeight) GetScaledCellSize()
+    {
+        double scale = Math.Max(1.0, DeviceDpi / 96.0);
+        int colW = Math.Max(4, (int)Math.Round(8.0 * scale));
+        int rowH = Math.Max(5, (int)Math.Round(9.0 * scale));
+        return (colW, rowH);
+    }
+
     private void InitColumns()
     {
-        const int colWidth = 8;
+        var (colWidth, rowHeight) = GetScaledCellSize();
         _colCount = Math.Max(8, Width / colWidth);
         _drops = new float[_colCount];
         _speeds = new float[_colCount];
         for (int i = 0; i < _colCount; i++)
         {
-            _drops[i] = (float)(_rng.NextDouble() * Math.Max(12, Height / 9.0));
+            _drops[i] = (float)(_rng.NextDouble() * Math.Max(12, (double)Height / rowHeight));
             _speeds[i] = 0.18f + (float)_rng.NextDouble() * 0.32f;
         }
     }
 
     private void StepRain()
     {
-        int maxRows = Math.Max(14, Height / 9 + 10);
+        var (_, rowHeight) = GetScaledCellSize();
+        int maxRows = Math.Max(14, Height / rowHeight + 10);
         for (int i = 0; i < _colCount; i++)
         {
             _drops[i] += _speeds[i];
@@ -171,9 +225,8 @@ public sealed class MiniPreviewHost : Form
             return;
         }
 
-        const int colWidth = 8;
-        const int rowHeight = 9;
-        int tickBucket = Environment.TickCount / 280;
+        var (colWidth, rowHeight) = GetScaledCellSize();
+        long tickBucket = Environment.TickCount64 / 280L;
 
         for (int col = 0; col < _colCount; col++)
         {
@@ -189,7 +242,8 @@ public sealed class MiniPreviewHost : Form
                 }
 
                 // Rows go negative while a drop re-enters from above; keep the index non-negative across all glyphs.
-                int glyphIndex = (int)((uint)(col * 31 + row * 17 + tickBucket) % (uint)GlyphStrings.Length);
+                long raw = col * 31L + row * 17L + tickBucket;
+                int glyphIndex = (int)(((raw % GlyphStrings.Length) + GlyphStrings.Length) % GlyphStrings.Length);
                 string ch = GlyphStrings[glyphIndex];
                 e.Graphics.DrawString(ch, _glyphFont, _trailBrushes[t], x, y);
             }

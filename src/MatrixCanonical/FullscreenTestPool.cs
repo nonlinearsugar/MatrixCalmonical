@@ -4,28 +4,55 @@ namespace MatrixCanonical;
 
 public sealed class FullscreenTestPool : IDisposable
 {
+    private readonly object _sync = new();
     private readonly List<SaverForm> _forms = [];
     private IReadOnlyList<DisplayDescriptor>? _pendingDisplays;
     private string? _pendingEngineDir;
     private bool _pendingRewarm;
     private bool _warming;
     private bool _disposed;
+    private int _generation;
 
-    public bool IsWarmed => !_disposed && _forms.Count > 0 && _forms.All(f => !f.IsDisposed && f.IsWarmReady);
-    public IReadOnlyList<SaverForm> Forms => _forms;
+    public bool IsWarmed
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return !_disposed && _forms.Count > 0 && _forms.All(f => !f.IsDisposed && f.IsWarmReady);
+            }
+        }
+    }
+
+    public IReadOnlyList<SaverForm> Forms
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _forms.ToArray();
+            }
+        }
+    }
 
     public event Action? WarmedChanged;
 
     public void Reset()
     {
-        if (_disposed)
+        List<SaverForm> toDispose;
+        lock (_sync)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+            _generation++;
+            _pendingRewarm = false;
+            _pendingDisplays = null;
+            _pendingEngineDir = null;
+            toDispose = DetachFormsLocked();
         }
-        _pendingRewarm = false;
-        _pendingDisplays = null;
-        _pendingEngineDir = null;
-        ClearForms();
+        DisposeForms(toDispose);
     }
 
     public async Task WarmInBackgroundAsync(
@@ -33,42 +60,64 @@ public sealed class FullscreenTestPool : IDisposable
         string engineDir,
         bool forceRewarm = false)
     {
-        if (_disposed || displays.Count == 0)
+        int startGeneration;
+        List<SaverForm>? preClear = null;
+        lock (_sync)
         {
-            return;
-        }
+            if (_disposed || displays.Count == 0)
+            {
+                return;
+            }
 
-        if (_warming)
-        {
+            if (_warming)
+            {
+                if (forceRewarm)
+                {
+                    _generation++;
+                    _pendingRewarm = true;
+                    _pendingDisplays = displays;
+                    _pendingEngineDir = engineDir;
+                }
+                return;
+            }
+
             if (forceRewarm)
             {
-                _pendingRewarm = true;
-                _pendingDisplays = displays;
-                _pendingEngineDir = engineDir;
+                _generation++;
+                preClear = DetachFormsLocked();
             }
-            return;
+            else if (!_disposed && _forms.Count > 0 && _forms.All(f => !f.IsDisposed && f.IsWarmReady))
+            {
+                return;
+            }
+
+            _warming = true;
+            startGeneration = _generation;
         }
 
-        if (forceRewarm)
+        if (preClear is not null)
         {
-            ClearForms();
-        }
-        else if (IsWarmed)
-        {
-            return;
+            DisposeForms(preClear);
         }
 
-        _warming = true;
         try
         {
             var currentDisplays = displays;
             string currentEngineDir = engineDir;
+            int passGeneration = startGeneration;
 
-            while (!_disposed && currentDisplays.Count > 0)
+            while (true)
             {
-                _pendingRewarm = false;
-                _pendingDisplays = null;
-                _pendingEngineDir = null;
+                lock (_sync)
+                {
+                    if (_disposed || currentDisplays.Count == 0)
+                    {
+                        return;
+                    }
+                    _pendingRewarm = false;
+                    _pendingDisplays = null;
+                    _pendingEngineDir = null;
+                }
 
                 try
                 {
@@ -77,13 +126,22 @@ public sealed class FullscreenTestPool : IDisposable
                     warmupConfig.Renderer = "regl";
 
                     var sharedEnv = await WebViewEnvironmentHost.GetSharedEnvironmentAsync(EffectivePowerProfile.HighPerf);
-                    if (_disposed)
+
+                    List<SaverForm> oldForms;
+                    var batchForms = new List<SaverForm>(currentDisplays.Count);
+                    var tasks = new List<Task>(currentDisplays.Count);
+
+                    lock (_sync)
                     {
-                        return;
+                        if (_disposed || _generation != passGeneration)
+                        {
+                            goto CheckPending;
+                        }
+                        oldForms = DetachFormsLocked();
                     }
 
-                    ClearForms();
-                    var tasks = new List<Task>(currentDisplays.Count);
+                    DisposeForms(oldForms);
+
                     foreach (var d in currentDisplays)
                     {
                         var profile = ShaderProfileBuilder.Build(
@@ -93,12 +151,42 @@ public sealed class FullscreenTestPool : IDisposable
                             preload: true,
                             paused: true);
                         var form = new SaverForm(currentEngineDir, profile);
-                        _forms.Add(form);
+                        batchForms.Add(form);
+                    }
+
+                    lock (_sync)
+                    {
+                        if (_disposed || _generation != passGeneration)
+                        {
+                            DisposeForms(batchForms);
+                            goto CheckPending;
+                        }
+                        _forms.AddRange(batchForms);
+                    }
+
+                    foreach (var form in batchForms)
+                    {
+                        var profile = ShaderProfileBuilder.Build(
+                            warmupConfig,
+                            form.Display,
+                            EffectivePowerProfile.HighPerf,
+                            preload: true,
+                            paused: true);
                         tasks.Add(form.WarmStandbyAsync(sharedEnv, profile));
                     }
 
                     await Task.WhenAll(tasks);
-                    if (!_disposed && !_pendingRewarm && IsWarmed)
+
+                    bool notify = false;
+                    lock (_sync)
+                    {
+                        notify = !_disposed &&
+                                 _generation == passGeneration &&
+                                 !_pendingRewarm &&
+                                 _forms.Count > 0 &&
+                                 _forms.All(f => !f.IsDisposed && f.IsWarmReady);
+                    }
+                    if (notify)
                     {
                         WarmedChanged?.Invoke();
                     }
@@ -114,47 +202,94 @@ public sealed class FullscreenTestPool : IDisposable
                     ClearForms();
                 }
 
-                if (_disposed || !_pendingRewarm || _pendingDisplays is null || _pendingEngineDir is null)
+            CheckPending:
+                List<SaverForm>? pendingClear = null;
+                lock (_sync)
                 {
-                    break;
-                }
+                    if (_disposed || !_pendingRewarm || _pendingDisplays is null || _pendingEngineDir is null)
+                    {
+                        break;
+                    }
 
-                currentDisplays = _pendingDisplays;
-                currentEngineDir = _pendingEngineDir;
-                ClearForms();
+                    currentDisplays = _pendingDisplays;
+                    currentEngineDir = _pendingEngineDir;
+                    passGeneration = _generation;
+                    pendingClear = DetachFormsLocked();
+                }
+                DisposeForms(pendingClear);
             }
         }
         finally
         {
-            _warming = false;
+            lock (_sync)
+            {
+                _warming = false;
+            }
         }
     }
 
     public bool CanServe(SaverConfig config, IReadOnlyList<DisplayDescriptor> displays)
     {
-        if (!IsWarmed ||
-            ShaderProfileBuilder.ResolvePowerProfile(config) != EffectivePowerProfile.HighPerf ||
-            !string.Equals(config.Renderer, "regl", StringComparison.OrdinalIgnoreCase) ||
-            displays.Count != _forms.Count)
+        lock (_sync)
         {
-            return false;
-        }
-
-        for (int i = 0; i < displays.Count; i++)
-        {
-            if (_forms[i].Display.MonitorKey != displays[i].MonitorKey ||
-                _forms[i].Display.PhysicalBounds != displays[i].PhysicalBounds)
+            if (_disposed ||
+                _forms.Count == 0 ||
+                !_forms.All(f => !f.IsDisposed && f.IsWarmReady) ||
+                ShaderProfileBuilder.ResolvePowerProfile(config) != EffectivePowerProfile.HighPerf ||
+                !string.Equals(config.Renderer, "regl", StringComparison.OrdinalIgnoreCase) ||
+                displays.Count != _forms.Count)
             {
                 return false;
             }
-        }
 
-        return true;
+            for (int i = 0; i < displays.Count; i++)
+            {
+                var warmed = _forms[i].Display;
+                var current = displays[i];
+                if (warmed.MonitorKey != current.MonitorKey ||
+                    warmed.PhysicalBounds != current.PhysicalBounds ||
+                    warmed.PanelTech != current.PanelTech ||
+                    warmed.HdrActive != current.HdrActive ||
+                    Math.Abs(warmed.SdrWhiteNits - current.SdrWhiteNits) > 1e-3 ||
+                    !string.Equals(warmed.ClassificationSource, current.ClassificationSource, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    internal void SeedFormsForTest(IEnumerable<SaverForm> forms)
+    {
+        lock (_sync)
+        {
+            _forms.Clear();
+            _forms.AddRange(forms);
+        }
+    }
+
+    private List<SaverForm> DetachFormsLocked()
+    {
+        var copy = _forms.ToList();
+        _forms.Clear();
+        return copy;
     }
 
     private void ClearForms()
     {
-        foreach (var f in _forms)
+        List<SaverForm> toDispose;
+        lock (_sync)
+        {
+            toDispose = DetachFormsLocked();
+        }
+        DisposeForms(toDispose);
+    }
+
+    private static void DisposeForms(List<SaverForm> forms)
+    {
+        foreach (var f in forms)
         {
             try
             {
@@ -167,17 +302,25 @@ public sealed class FullscreenTestPool : IDisposable
             }
             catch { }
         }
-        _forms.Clear();
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        List<SaverForm> toDispose;
+        lock (_sync)
         {
-            return;
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _disposed = true;
-        ClearForms();
+            _disposed = true;
+            _generation++;
+            _pendingRewarm = false;
+            _pendingDisplays = null;
+            _pendingEngineDir = null;
+            toDispose = DetachFormsLocked();
+        }
+        DisposeForms(toDispose);
     }
 }

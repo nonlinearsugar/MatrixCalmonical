@@ -5,32 +5,90 @@ namespace MatrixCanonical;
 
 public sealed record InstallResult(bool Success, string Message, string? RegisteredPath);
 
+internal interface IScreensaverRegistryStore
+{
+    string? GetString(string name);
+    void SetString(string name, string value);
+    void DeleteValue(string name);
+}
+
 public static class ScreensaverInstaller
 {
     private const string DesktopSubKey = @"Control Panel\Desktop";
 
+    private sealed class LiveDesktopRegistryStore : IScreensaverRegistryStore
+    {
+        public string? GetString(string name)
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(DesktopSubKey, writable: false);
+            return key?.GetValue(name)?.ToString();
+        }
+
+        public void SetString(string name, string value)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(DesktopSubKey, writable: true)
+                ?? throw new InvalidOperationException(@"Failed to open HKCU\Control Panel\Desktop for writing.");
+            key.SetValue(name, value, RegistryValueKind.String);
+        }
+
+        public void DeleteValue(string name)
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(DesktopSubKey, writable: true);
+            key?.DeleteValue(name, throwOnMissingValue: false);
+        }
+    }
+
+    private static string GetLocalAppDataRoot()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            return localAppData;
+        }
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            return Path.Combine(userProfile, "AppData", "Local");
+        }
+
+        return Path.GetTempPath();
+    }
+
     public static string CanonicalInstallPath =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            GetLocalAppDataRoot(),
             "MatrixCanonical",
             "MatrixCanonical.scr");
 
-    public static InstallResult InstallCurrentUser()
+    public static InstallResult InstallCurrentUser() =>
+        InstallCurrentUser(Environment.ProcessPath, CanonicalInstallPath, new LiveDesktopRegistryStore());
+
+    internal static InstallResult InstallCurrentUser(
+        string? exePathOverride,
+        string targetPathOverride,
+        IScreensaverRegistryStore store)
     {
         try
         {
-            string? currentExe = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
+            if (string.IsNullOrWhiteSpace(exePathOverride) || !File.Exists(exePathOverride))
             {
                 return new InstallResult(false, "Unable to locate running MatrixCanonical executable path.", null);
             }
 
-            string targetPath = CanonicalInstallPath;
-            string targetDir = Path.GetDirectoryName(targetPath)!;
-            Directory.CreateDirectory(targetDir);
+            if (string.IsNullOrWhiteSpace(targetPathOverride))
+            {
+                return new InstallResult(false, "Target installation path is empty.", null);
+            }
 
-            string currentFull = Path.GetFullPath(currentExe);
-            string targetFull = Path.GetFullPath(targetPath);
+            string currentFull = Path.GetFullPath(exePathOverride);
+            string targetFull = Path.GetFullPath(targetPathOverride);
+            string? targetDir = Path.GetDirectoryName(targetFull);
+            if (!string.IsNullOrEmpty(targetDir))
+            {
+                Directory.CreateDirectory(targetDir);
+            }
+
             SweepStaleInstallArtifacts(targetFull);
             if (!string.Equals(currentFull, targetFull, StringComparison.OrdinalIgnoreCase))
             {
@@ -76,26 +134,23 @@ public static class ScreensaverInstaller
             }
 
             string regPath = ResolveRegistrationPath(targetFull);
-            using var key = Registry.CurrentUser.CreateSubKey(DesktopSubKey, writable: true);
-            if (key is null)
-            {
-                return new InstallResult(false, @"Failed to open HKCU\Control Panel\Desktop for writing.", null);
-            }
+            store.SetString("SCRNSAVE.EXE", regPath);
+            store.SetString("ScreenSaveActive", "1");
 
-            key.SetValue("SCRNSAVE.EXE", regPath, RegistryValueKind.String);
-            key.SetValue("ScreenSaveActive", "1", RegistryValueKind.String);
-
-            string? timeoutRaw = key.GetValue("ScreenSaveTimeOut")?.ToString();
+            string? timeoutRaw = store.GetString("ScreenSaveTimeOut");
             if (!int.TryParse(timeoutRaw, out int timeoutSec) || timeoutSec <= 0)
             {
-                key.SetValue("ScreenSaveTimeOut", "600", RegistryValueKind.String);
+                store.SetString("ScreenSaveTimeOut", "600");
             }
 
-            NativeWin32.SystemParametersInfoW(
-                NativeWin32.SPI_SETSCREENSAVEACTIVE,
-                1,
-                IntPtr.Zero,
-                NativeWin32.SPIF_UPDATEINIFILE | NativeWin32.SPIF_SENDCHANGE);
+            if (store is LiveDesktopRegistryStore)
+            {
+                NativeWin32.SystemParametersInfoW(
+                    NativeWin32.SPI_SETSCREENSAVEACTIVE,
+                    1,
+                    IntPtr.Zero,
+                    NativeWin32.SPIF_UPDATEINIFILE | NativeWin32.SPIF_SENDCHANGE);
+            }
 
             return new InstallResult(
                 true,
@@ -108,49 +163,58 @@ public static class ScreensaverInstaller
         }
     }
 
-    public static InstallResult UninstallCurrentUser()
+    public static InstallResult UninstallCurrentUser() =>
+        UninstallCurrentUser(CanonicalInstallPath, new LiveDesktopRegistryStore());
+
+    internal static InstallResult UninstallCurrentUser(
+        string targetPathOverride,
+        IScreensaverRegistryStore store,
+        string? currentExeOverride = null)
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(DesktopSubKey, writable: true);
             bool unregistered = false;
-            if (key is not null)
+            string? current = store.GetString("SCRNSAVE.EXE");
+            if (IsMatrixCanonicalPath(current))
             {
-                string? current = key.GetValue("SCRNSAVE.EXE")?.ToString();
-                if (IsMatrixCanonicalPath(current))
+                store.DeleteValue("SCRNSAVE.EXE");
+                store.SetString("ScreenSaveActive", "0");
+                if (store is LiveDesktopRegistryStore)
                 {
-                    key.DeleteValue("SCRNSAVE.EXE", throwOnMissingValue: false);
-                    key.SetValue("ScreenSaveActive", "0", RegistryValueKind.String);
                     NativeWin32.SystemParametersInfoW(
                         NativeWin32.SPI_SETSCREENSAVEACTIVE,
                         0,
                         IntPtr.Zero,
                         NativeWin32.SPIF_UPDATEINIFILE | NativeWin32.SPIF_SENDCHANGE);
-                    unregistered = true;
                 }
+                unregistered = true;
             }
 
-            string targetPath = CanonicalInstallPath;
             bool deletedCopy = false;
-            if (File.Exists(targetPath))
+            if (!string.IsNullOrWhiteSpace(targetPathOverride))
             {
-                string? currentExe = Environment.ProcessPath;
-                bool isSelf = !string.IsNullOrWhiteSpace(currentExe) &&
-                              string.Equals(Path.GetFullPath(currentExe), Path.GetFullPath(targetPath), StringComparison.OrdinalIgnoreCase);
-                if (!isSelf)
+                string targetFull = Path.GetFullPath(targetPathOverride);
+                SweepStaleInstallArtifacts(targetFull);
+                if (File.Exists(targetFull))
                 {
-                    try
+                    string? currentExe = currentExeOverride ?? Environment.ProcessPath;
+                    bool isSelf = !string.IsNullOrWhiteSpace(currentExe) &&
+                                  string.Equals(Path.GetFullPath(currentExe), targetFull, StringComparison.OrdinalIgnoreCase);
+                    if (!isSelf)
                     {
-                        File.Delete(targetPath);
-                        deletedCopy = true;
+                        try
+                        {
+                            File.Delete(targetFull);
+                            deletedCopy = true;
+                        }
+                        catch { }
                     }
-                    catch { }
                 }
             }
 
             string msg = unregistered
                 ? (deletedCopy
-                    ? $"Unregistered MatrixCanonical and removed {targetPath}."
+                    ? $"Unregistered MatrixCanonical and removed {targetPathOverride}."
                     : "Unregistered MatrixCanonical from Windows Screen Saver settings.")
                 : "MatrixCanonical was not the active current-user screensaver.";
             return new InstallResult(true, msg, null);
@@ -161,21 +225,24 @@ public static class ScreensaverInstaller
         }
     }
 
-    public static bool IsInstalledForCurrentUser()
+    public static bool IsInstalledForCurrentUser() =>
+        IsInstalledForCurrentUser(new LiveDesktopRegistryStore());
+
+    internal static bool IsInstalledForCurrentUser(IScreensaverRegistryStore store)
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(DesktopSubKey, writable: false);
-            if (key is null)
+            string? active = store.GetString("ScreenSaveActive")?.Trim();
+            string? rawScrPath = store.GetString("SCRNSAVE.EXE");
+            if (!string.Equals(active, "1", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(rawScrPath))
             {
                 return false;
             }
 
-            string? active = key.GetValue("ScreenSaveActive")?.ToString();
-            string? scrPath = key.GetValue("SCRNSAVE.EXE")?.ToString();
-            return string.Equals(active, "1", StringComparison.Ordinal) &&
-                   IsMatrixCanonicalPath(scrPath) &&
-                   File.Exists(scrPath);
+            string trimmedPath = rawScrPath.Trim().Trim('"');
+            return !string.IsNullOrWhiteSpace(trimmedPath) &&
+                   IsMatrixCanonicalPath(trimmedPath) &&
+                   File.Exists(trimmedPath);
         }
         catch
         {
@@ -263,6 +330,11 @@ public static class ScreensaverInstaller
         {
             char[] buffer = new char[1024];
             uint len = NativeWin32.GetLongPathNameW(path, buffer, (uint)buffer.Length);
+            if (len > buffer.Length)
+            {
+                buffer = new char[(int)len];
+                len = NativeWin32.GetLongPathNameW(path, buffer, (uint)buffer.Length);
+            }
             if (len > 0 && len < buffer.Length)
             {
                 return new string(buffer, 0, (int)len);
@@ -275,22 +347,37 @@ public static class ScreensaverInstaller
 
     internal static string ResolveRegistrationPath(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !path.Any(char.IsWhiteSpace))
+        if (string.IsNullOrWhiteSpace(path))
         {
             return path;
+        }
+
+        string trimmed = path.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(trimmed) || !trimmed.Any(char.IsWhiteSpace))
+        {
+            return trimmed;
         }
 
         try
         {
             char[] buffer = new char[1024];
-            uint len = NativeWin32.GetShortPathNameW(path, buffer, (uint)buffer.Length);
+            uint len = NativeWin32.GetShortPathNameW(trimmed, buffer, (uint)buffer.Length);
+            if (len > buffer.Length)
+            {
+                buffer = new char[(int)len];
+                len = NativeWin32.GetShortPathNameW(trimmed, buffer, (uint)buffer.Length);
+            }
             if (len > 0 && len < buffer.Length)
             {
-                return new string(buffer, 0, (int)len);
+                string shortPath = new string(buffer, 0, (int)len);
+                if (File.Exists(shortPath))
+                {
+                    return shortPath;
+                }
             }
         }
         catch { }
 
-        return path;
+        return trimmed;
     }
 }

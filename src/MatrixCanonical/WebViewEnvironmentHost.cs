@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 
 namespace MatrixCanonical;
@@ -80,17 +81,57 @@ public static class WebViewEnvironmentHost
         }
     }
 
+    internal static IReadOnlyList<string> GetCandidateUserDataFolders(
+        string key,
+        string? localAppDataOverride = null,
+        string? tempPathOverride = null)
+    {
+        string scopeSlug = SanitizeScopeSlug(key);
+        string localAppData = localAppDataOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string tempRoot = tempPathOverride ?? Path.GetTempPath();
+        if (string.IsNullOrWhiteSpace(tempRoot))
+        {
+            tempRoot = AppContext.BaseDirectory;
+        }
+
+        var candidates = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            candidates.Add(Path.Combine(localAppData, "MatrixCanonical", $"wv2-{scopeSlug}"));
+        }
+
+        candidates.Add(Path.Combine(tempRoot, "MatrixCanonical", $"wv2-{scopeSlug}"));
+        string shortGuid = Guid.NewGuid().ToString("N")[..8];
+        candidates.Add(Path.Combine(
+            tempRoot,
+            "MatrixCanonical",
+            $"wv2-{scopeSlug}-{Environment.ProcessId}-{shortGuid}"));
+        return candidates;
+    }
+
+    private static string SanitizeScopeSlug(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return "default";
+        }
+
+        char[] invalid = Path.GetInvalidFileNameChars();
+        var chars = key.Trim().ToLowerInvariant().ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+        {
+            if (Array.IndexOf(invalid, chars[i]) >= 0 || char.IsWhiteSpace(chars[i]))
+            {
+                chars[i] = '_';
+            }
+        }
+        return new string(chars);
+    }
+
     private static async Task<CoreWebView2Environment> CreateEnvironmentAsync(
         string key,
         EffectivePowerProfile powerProfile)
     {
-        string userDataFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MatrixCanonical",
-            $"wv2-{key.ToLowerInvariant()}");
-
-        Directory.CreateDirectory(userDataFolder);
-
         string gpuFlag = powerProfile == EffectivePowerProfile.LowPower
             ? "--force_low_power_gpu"
             : "--force_high_performance_gpu";
@@ -108,9 +149,29 @@ public static class WebViewEnvironmentHost
             "--autoplay-policy=no-user-gesture-required";
 
         var options = new CoreWebView2EnvironmentOptions(args);
-        return await CoreWebView2Environment.CreateAsync(
-            browserExecutableFolder: null,
-            userDataFolder: userDataFolder,
-            options: options);
+        var candidates = GetCandidateUserDataFolders(key);
+        Exception? lastError = null;
+
+        foreach (string userDataFolder in candidates)
+        {
+            try
+            {
+                Directory.CreateDirectory(userDataFolder);
+                return await CoreWebView2Environment.CreateAsync(
+                    browserExecutableFolder: null,
+                    userDataFolder: userDataFolder,
+                    options: options);
+            }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or COMException)
+            {
+                lastError = ex;
+            }
+        }
+
+        throw lastError ?? new IOException("Unable to initialize a writable WebView2 user data folder.");
     }
 }

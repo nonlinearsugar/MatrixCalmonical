@@ -51,13 +51,16 @@ public static class ShaderProfileBuilder
 {
     public const string VirtualHostName = "matrix.app.example";
 
-    public static EffectivePowerProfile ResolvePowerProfile(SaverConfig config)
+    public static EffectivePowerProfile ResolvePowerProfile(SaverConfig config) =>
+        ResolvePowerProfile(config, null);
+
+    internal static EffectivePowerProfile ResolvePowerProfile(SaverConfig config, bool? onBatteryOverride = null)
     {
         return config.PowerMode switch
         {
             PowerProfileMode.Performance => EffectivePowerProfile.HighPerf,
             PowerProfileMode.Efficiency => EffectivePowerProfile.LowPower,
-            _ => SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline
+            _ => (onBatteryOverride ?? (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline))
                 ? EffectivePowerProfile.LowPower
                 : EffectivePowerProfile.HighPerf
         };
@@ -82,7 +85,9 @@ public static class ShaderProfileBuilder
             ? rendererOverride
             : config.Renderer;
 
-        double nativeHz = Math.Max(30.0, display.RefreshRateHz);
+        double nativeHz = double.IsFinite(display.RefreshRateHz) && display.RefreshRateHz > 0.0
+            ? Math.Clamp(display.RefreshRateHz, 30.0, 1000.0)
+            : 60.0;
         double targetFps = power == EffectivePowerProfile.LowPower
             ? Math.Min(45.0, nativeHz)
             : nativeHz;
@@ -271,31 +276,38 @@ public static class ShaderProfileBuilder
         }
         else
         {
-            double scale = Math.Max(0.5, display.DpiScale);
-            dipW = display.PhysicalBounds.Width / scale;
-            dipH = display.PhysicalBounds.Height / scale;
+            double scale = double.IsFinite(display.DpiScale) && display.DpiScale > 0.0
+                ? Math.Clamp(display.DpiScale, 0.5, 8.0)
+                : 1.0;
+            double physW = display.PhysicalBounds.Width > 0 ? display.PhysicalBounds.Width : 1920.0;
+            double physH = display.PhysicalBounds.Height > 0 ? display.PhysicalBounds.Height : 1080.0;
+            dipW = Math.Max(160.0, physW / scale);
+            dipH = Math.Max(120.0, physH / scale);
         }
 
-        double symbolDip = Math.Clamp(config.SymbolSizeDip, 5.0, 64.0);
+        double symbolDip = double.IsFinite(config.SymbolSizeDip) ? Math.Clamp(config.SymbolSizeDip, 5.0, 64.0) : 9.0;
+        double baseDensity = double.IsFinite(config.Density) ? Math.Clamp(config.Density, 0.25, 2.50) : 0.50;
         if (!volumetric)
         {
             // In 2D mode, Rezmason/matrix scales the square grid by max(viewportW, viewportH),
             // so physical glyph size is uniform when numColumns tracks max(dipW, dipH) / symbolDip.
             int cols2d = Math.Clamp((int)Math.Round(Math.Max(dipW, dipH) / symbolDip), 16, 768);
-            return (cols2d, config.Density);
+            return (cols2d, baseDensity);
         }
 
         // In 3D volumetric mode, perspective fovY=90° sizes glyphs by viewport height,
         // and rainPass allocates numColumns * floor(numColumns * density) quads (O(N^2)).
         int cols3d = Math.Clamp((int)Math.Round((dipH / symbolDip) * 1.15), 24, 260);
         double maxSafeDensity = 32000.0 / Math.Max(1.0, (double)cols3d * cols3d);
-        double safeDensity = Math.Max(0.25, Math.Min(config.Density, maxSafeDensity));
+        double safeDensity = Math.Max(0.25, Math.Min(baseDensity, maxSafeDensity));
         return (cols3d, safeDensity);
     }
 
     public static double ComputeHdrBrightnessGain(double targetPeakNits, double sdrWhiteNits)
     {
-        double clampedRatio = Math.Clamp(targetPeakNits / Math.Max(80.0, sdrWhiteNits), 0.08, 1.0);
+        double safeTarget = double.IsFinite(targetPeakNits) && targetPeakNits > 0.0 ? targetPeakNits : 100.0;
+        double safeWhite = double.IsFinite(sdrWhiteNits) ? Math.Max(80.0, sdrWhiteNits) : 80.0;
+        double clampedRatio = Math.Clamp(safeTarget / safeWhite, 0.08, 1.0);
         return Math.Pow(clampedRatio, 1.0 / 2.2);
     }
 
@@ -464,8 +476,12 @@ public static class ShaderProfileBuilder
       style.id = styleId;
       document.head.appendChild(style);
     }
-    const g = Number(state.gain).toFixed(4);
-    const o = Number(state.opacity).toFixed(4);
+    const gainNum = Number(state.gain);
+    const safeGain = Number.isFinite(gainNum) ? gainNum : 1.0;
+    const g = safeGain.toFixed(4);
+    const filterCss = Math.abs(safeGain - 1.0) < 0.0005 ? 'none' : `brightness(${g})`;
+    const opacityNum = Number(state.opacity);
+    const o = (Number.isFinite(opacityNum) ? opacityNum : 1.0).toFixed(4);
     style.textContent = `
       html, body {
         background: #000000 !important;
@@ -483,7 +499,7 @@ public static class ShaderProfileBuilder
         height: 100vh !important;
         transform-origin: center center !important;
         will-change: transform !important;
-        filter: brightness(${g}) !important;
+        filter: ${filterCss} !important;
         opacity: ${o} !important;
       }
     `;
@@ -512,10 +528,10 @@ public static class ShaderProfileBuilder
         const vh = Math.max(window.innerHeight, 1);
         const elapsed = (now - orbitStart) / 1000.0;
         if (state.mode === 'Oled2dLissajousOrbit') {
-          const ox = Number(state.orbitX) || 0;
-          const oy = Number(state.orbitY) || 0;
+          const ox = Math.max(0, Number(state.orbitX) || 0);
+          const oy = Math.max(0, Number(state.orbitY) || 0);
           const op = Math.max(1, Number(state.orbitPeriod) || 180);
-          const overscan = Math.max(1.0 + (ox * 2.2) / vw, 1.0 + (oy * 2.2) / vh, 1.04);
+          const overscan = (ox === 0 && oy === 0) ? 1.0 : Math.max(1.0 + (ox * 2.2) / vw, 1.0 + (oy * 2.2) / vh, 1.04);
           const tx = Math.sin((2.0 * Math.PI * elapsed) / op) * ox;
           const ty = Math.sin((2.0 * Math.PI * elapsed) / Math.max(1, op * 0.61803398875)) * oy;
           canvas.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${overscan.toFixed(4)})`;

@@ -8,6 +8,7 @@ public sealed class InputExitHook : IDisposable
     private const int GracePeriodMs = 1500;
     private const double MouseMoveThresholdPx = 18.0;
 
+    private readonly object _sync = new();
     private readonly NativeWin32.LowLevelHookProc _keyboardProc;
     private readonly NativeWin32.LowLevelHookProc _mouseProc;
     private readonly Stopwatch _uptime = new();
@@ -19,6 +20,7 @@ public sealed class InputExitHook : IDisposable
     private bool _hasAnchor;
     private NativeWin32.POINT _anchor;
     private int _triggeredFlag;
+    private int _disposeFlag;
     private volatile bool _disposed;
 
     public event Action? ExitRequested;
@@ -31,51 +33,74 @@ public sealed class InputExitHook : IDisposable
 
     public void Install()
     {
-        if (_disposed || _hookThread is not null)
+        Thread? threadToStart;
+        var ready = new ManualResetEventSlim(false);
+        lock (_sync)
         {
-            return;
+            if (_disposed || _hookThread is not null)
+            {
+                ready.Dispose();
+                return;
+            }
+
+            _uptime.Restart();
+
+            threadToStart = new Thread(() =>
+            {
+                uint tid = NativeWin32.GetCurrentThreadId();
+                bool canPump;
+                lock (_sync)
+                {
+                    Volatile.Write(ref _hookThreadId, tid);
+                    if (_disposed)
+                    {
+                        canPump = false;
+                    }
+                    else
+                    {
+                        IntPtr hMod = NativeWin32.GetModuleHandleW(null);
+                        _keyboardHook = NativeWin32.SetWindowsHookExW(NativeWin32.WH_KEYBOARD_LL, _keyboardProc, hMod, 0);
+                        _mouseHook = NativeWin32.SetWindowsHookExW(NativeWin32.WH_MOUSE_LL, _mouseProc, hMod, 0);
+                        canPump = _keyboardHook != IntPtr.Zero || _mouseHook != IntPtr.Zero;
+                    }
+                    try { ready.Set(); } catch (ObjectDisposedException) { }
+                }
+
+                try
+                {
+                    if (canPump)
+                    {
+                        while (!_disposed && NativeWin32.GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
+                        {
+                            NativeWin32.TranslateMessage(ref msg);
+                            NativeWin32.DispatchMessageW(ref msg);
+                        }
+                    }
+                }
+                finally
+                {
+                    if (_keyboardHook != IntPtr.Zero)
+                    {
+                        NativeWin32.UnhookWindowsHookEx(_keyboardHook);
+                        _keyboardHook = IntPtr.Zero;
+                    }
+                    if (_mouseHook != IntPtr.Zero)
+                    {
+                        NativeWin32.UnhookWindowsHookEx(_mouseHook);
+                        _mouseHook = IntPtr.Zero;
+                    }
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "MatrixCanonical_InputHook",
+                Priority = ThreadPriority.Highest
+            };
+
+            _hookThread = threadToStart;
         }
 
-        _uptime.Restart();
-        using var ready = new ManualResetEventSlim(false);
-
-        _hookThread = new Thread(() =>
-        {
-            _hookThreadId = NativeWin32.GetCurrentThreadId();
-            IntPtr hMod = NativeWin32.GetModuleHandleW(null);
-            _keyboardHook = NativeWin32.SetWindowsHookExW(NativeWin32.WH_KEYBOARD_LL, _keyboardProc, hMod, 0);
-            _mouseHook = NativeWin32.SetWindowsHookExW(NativeWin32.WH_MOUSE_LL, _mouseProc, hMod, 0);
-            ready.Set();
-
-            try
-            {
-                while (!_disposed && NativeWin32.GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
-                {
-                    NativeWin32.TranslateMessage(ref msg);
-                    NativeWin32.DispatchMessageW(ref msg);
-                }
-            }
-            finally
-            {
-                if (_keyboardHook != IntPtr.Zero)
-                {
-                    NativeWin32.UnhookWindowsHookEx(_keyboardHook);
-                    _keyboardHook = IntPtr.Zero;
-                }
-                if (_mouseHook != IntPtr.Zero)
-                {
-                    NativeWin32.UnhookWindowsHookEx(_mouseHook);
-                    _mouseHook = IntPtr.Zero;
-                }
-            }
-        })
-        {
-            IsBackground = true,
-            Name = "MatrixCanonical_InputHook",
-            Priority = ThreadPriority.Highest
-        };
-
-        _hookThread.Start();
+        threadToStart.Start();
         ready.Wait(1000);
     }
 
@@ -157,19 +182,48 @@ public sealed class InputExitHook : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposeFlag, 1) != 0)
         {
             return;
         }
-        _disposed = true;
 
-        uint tid = _hookThreadId;
-        if (tid != 0)
+        Thread? thread;
+        uint tid;
+        lock (_sync)
         {
-            NativeWin32.PostThreadMessageW(tid, NativeWin32.WM_QUIT, UIntPtr.Zero, IntPtr.Zero);
+            _disposed = true;
+            thread = _hookThread;
+            tid = Volatile.Read(ref _hookThreadId);
         }
 
-        try { _hookThread?.Join(500); } catch { }
-        _hookThread = null;
+        if (thread is null)
+        {
+            return;
+        }
+
+        // If Dispose raced with thread startup before GetCurrentThreadId/GetMessageW, wait briefly for tid and retry
+        // PostThreadMessageW until the hook thread's Win32 message queue exists or the thread exits.
+        var sw = Stopwatch.StartNew();
+        while (thread.IsAlive && sw.ElapsedMilliseconds < 500)
+        {
+            if (tid == 0)
+            {
+                tid = Volatile.Read(ref _hookThreadId);
+            }
+            if (tid != 0 && NativeWin32.PostThreadMessageW(tid, NativeWin32.WM_QUIT, UIntPtr.Zero, IntPtr.Zero))
+            {
+                break;
+            }
+            if (thread.Join(10))
+            {
+                break;
+            }
+        }
+
+        try { thread.Join(250); } catch { }
+        lock (_sync)
+        {
+            _hookThread = null;
+        }
     }
 }

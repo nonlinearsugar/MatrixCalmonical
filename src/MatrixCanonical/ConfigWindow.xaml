@@ -532,7 +532,7 @@
                                     <TextBlock Text="Ripple / Wave Speed" FontWeight="Medium" />
                                     <TextBlock Text="Pulse travel speed (Operator / Paradise)" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
-                                <Slider Grid.Row="8" Grid.Column="1" x:Name="RippleSpeedSlider" Minimum="0.0" Maximum="0.50"
+                                <Slider Grid.Row="8" Grid.Column="1" x:Name="RippleSpeedSlider" Minimum="0.0" Maximum="1.00"
                                         ToolTip="Speed at which energy waves ripple outward on presets that use organic box/circle wave envelopes."
                                         ValueChanged="OnSliderChanged" />
                                 <TextBlock Grid.Row="8" Grid.Column="2" x:Name="RippleSpeedValue" HorizontalAlignment="Right" Foreground="#8BA597" />

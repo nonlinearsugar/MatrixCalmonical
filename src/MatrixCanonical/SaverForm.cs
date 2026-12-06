@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -16,11 +17,13 @@ public enum ProcessRecoveryAction
 public sealed class SaverForm : Form
 {
     private const int MaxProcessRecoveryAttempts = 2;
+    private const int InputGracePeriodMs = 1500;
     private static readonly TimeSpan RecoveryBudgetWindow = TimeSpan.FromSeconds(60);
 
     private readonly string _engineDir;
     private readonly Panel _cloakPanel;
     private readonly System.Windows.Forms.Timer _revealFallbackTimer;
+    private readonly Stopwatch _sessionTimer = Stopwatch.StartNew();
 
     private WinFormsWebView2? _webView;
     private CoreWebView2Environment? _sharedEnvironment;
@@ -29,6 +32,8 @@ public sealed class SaverForm : Form
     private bool _webGpuFallbackAttempted;
     private int _processRecoveryAttempts;
     private DateTime _lastRecoveryUtc = DateTime.MinValue;
+    private long _attachGeneration;
+    private long _activationGeneration;
     private bool _revealed;
     private bool _disposed;
     private bool _isStandbyMode;
@@ -44,6 +49,26 @@ public sealed class SaverForm : Form
     [System.ComponentModel.Browsable(false)]
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public SaverConfig? SessionConfig { get; set; }
+
+    internal static bool ShouldAcceptInputExit(long elapsedMs, bool isEscape) =>
+        isEscape || elapsedMs >= InputGracePeriodMs;
+
+    internal static bool CanRevealAfterWarmActivation(
+        bool swapDone,
+        bool postSwapOk,
+        bool navigatedFresh,
+        bool isDisposed,
+        bool isStandbyMode,
+        long capturedGeneration,
+        long currentGeneration) =>
+        swapDone &&
+        postSwapOk &&
+        !navigatedFresh &&
+        !isDisposed &&
+        !isStandbyMode &&
+        capturedGeneration == currentGeneration;
+
+    internal void SetWarmReadyForTest(bool ready) => IsWarmReady = ready;
 
     internal static ProcessRecoveryAction ClassifyProcessFailure(CoreWebView2ProcessFailedKind kind) => kind switch
     {
@@ -76,11 +101,11 @@ public sealed class SaverForm : Form
             BackColor = Color.Black,
             Dock = DockStyle.Fill
         };
-        _cloakPanel.MouseDown += (_, _) => UserInputDetected?.Invoke();
+        _cloakPanel.MouseDown += HandleWinFormsMouseDown;
         Controls.Add(_cloakPanel);
 
-        KeyDown += (_, _) => UserInputDetected?.Invoke();
-        MouseDown += (_, _) => UserInputDetected?.Invoke();
+        KeyDown += HandleWinFormsKeyDown;
+        MouseDown += HandleWinFormsMouseDown;
 
         _revealFallbackTimer = new System.Windows.Forms.Timer { Interval = 2500 };
         _revealFallbackTimer.Tick += (_, _) =>
@@ -88,6 +113,22 @@ public sealed class SaverForm : Form
             _revealFallbackTimer.Stop();
             RevealWebView();
         };
+    }
+
+    private void HandleWinFormsKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (ShouldAcceptInputExit(_sessionTimer.ElapsedMilliseconds, e.KeyCode == Keys.Escape))
+        {
+            UserInputDetected?.Invoke();
+        }
+    }
+
+    private void HandleWinFormsMouseDown(object? sender, MouseEventArgs e)
+    {
+        if (ShouldAcceptInputExit(_sessionTimer.ElapsedMilliseconds, isEscape: false))
+        {
+            UserInputDetected?.Invoke();
+        }
     }
 
     protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
@@ -116,6 +157,7 @@ public sealed class SaverForm : Form
         _cloakPanel.BringToFront();
 
         DisposeWebViewOnly();
+        long generation = Interlocked.Increment(ref _attachGeneration);
 
         if (!IsHandleCreated)
         {
@@ -135,8 +177,9 @@ public sealed class SaverForm : Form
         try
         {
             await webView.EnsureCoreWebView2Async(sharedEnvironment);
-            if (_disposed || IsDisposed || _webView != webView)
+            if (!IsCurrentAttach(webView, generation))
             {
+                CleanupStaleWebView(webView);
                 return;
             }
 
@@ -157,6 +200,11 @@ public sealed class SaverForm : Form
 
             _protectionScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 ShaderProfileBuilder.BuildProtectionScript(_profile, hideCursor: true));
+            if (!IsCurrentAttach(webView, generation))
+            {
+                CleanupStaleWebView(webView);
+                return;
+            }
 
             var navTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             void OnWarmNav(object? _, CoreWebView2NavigationCompletedEventArgs args) =>
@@ -169,26 +217,45 @@ public sealed class SaverForm : Form
                 var completed = await Task.WhenAny(navTcs.Task, Task.Delay(8000));
                 if (completed == navTcs.Task &&
                     await navTcs.Task &&
-                    !_disposed &&
-                    !IsDisposed &&
-                    _webView == webView)
+                    IsCurrentAttach(webView, generation))
                 {
-                    IsWarmReady = true;
+                    bool hotSwapReady = false;
+                    for (int attempt = 0; attempt < 60; attempt++)
+                    {
+                        if (!IsCurrentAttach(webView, generation) || webView.CoreWebView2 != core)
+                        {
+                            break;
+                        }
+                        string readyRes = await core.ExecuteScriptAsync("typeof window.__mcBeginHotSwap === 'function' ? '1' : '0'");
+                        if (readyRes.Contains('1'))
+                        {
+                            hotSwapReady = true;
+                            break;
+                        }
+                        await Task.Delay(35);
+                    }
+
+                    if (hotSwapReady && IsCurrentAttach(webView, generation))
+                    {
+                        IsWarmReady = true;
+                    }
                 }
             }
             finally
             {
-                core.NavigationCompleted -= OnWarmNav;
+                try { core.NavigationCompleted -= OnWarmNav; } catch { }
             }
         }
         catch (System.Runtime.InteropServices.COMException comEx)
             when (comEx.HResult == unchecked((int)0x80070578))
         {
-            // Non-Default Win32 desktop; keep IsWarmReady = false safely.
+            // Non-Default Win32 desktop; keep IsWarmReady = false safely and dispose broken control.
+            CleanupFailedAttach(webView, generation);
         }
         catch
         {
             // Keep screen black and fall back cleanly if standby initialization fails.
+            CleanupFailedAttach(webView, generation);
         }
     }
 
@@ -199,6 +266,8 @@ public sealed class SaverForm : Form
             return;
         }
 
+        long activationGen = Interlocked.Increment(ref _activationGeneration);
+        _sessionTimer.Restart();
         _isStandbyMode = false;
         _processRecoveryAttempts = 0;
         _profile = profile;
@@ -215,21 +284,30 @@ public sealed class SaverForm : Form
         _revealFallbackTimer.Start();
 
         bool navigatedFresh = false;
+        bool swapDone = false;
+        bool postSwapOk = false;
         try
         {
             string queryJson = JsonSerializer.Serialize(profile.QueryString);
             string startRes = await _webView.CoreWebView2.ExecuteScriptAsync(
                 $"window.__mcBeginHotSwap ? window.__mcBeginHotSwap({queryJson}) : 0");
-            bool swapDone = false;
+            if (_disposed || IsDisposed || _isStandbyMode || Volatile.Read(ref _activationGeneration) != activationGen || _webView?.CoreWebView2 is null)
+            {
+                return;
+            }
             if (int.TryParse(startRes.Trim(), out int expectedId) && expectedId > 0)
             {
                 for (int attempt = 0; attempt < 250; attempt++)
                 {
-                    if (_webView?.CoreWebView2 is null)
+                    if (_disposed || IsDisposed || _isStandbyMode || Volatile.Read(ref _activationGeneration) != activationGen || _webView?.CoreWebView2 is null)
                     {
                         return;
                     }
                     string doneRes = await _webView.CoreWebView2.ExecuteScriptAsync("window.__mcHotSwapDoneId ?? 0");
+                    if (_disposed || IsDisposed || _isStandbyMode || Volatile.Read(ref _activationGeneration) != activationGen || _webView?.CoreWebView2 is null)
+                    {
+                        return;
+                    }
                     if (int.TryParse(doneRes.Trim(), out int doneId) && doneId >= expectedId)
                     {
                         swapDone = true;
@@ -237,6 +315,11 @@ public sealed class SaverForm : Form
                     }
                     await Task.Delay(8);
                 }
+            }
+
+            if (_disposed || IsDisposed || _isStandbyMode || Volatile.Read(ref _activationGeneration) != activationGen || _webView?.CoreWebView2 is null)
+            {
+                return;
             }
 
             if (!swapDone)
@@ -247,24 +330,38 @@ public sealed class SaverForm : Form
                 return;
             }
 
-            if (_webView?.CoreWebView2 is null)
-            {
-                return;
-            }
-
             string postScript =
                 $"if (window.__mcUpdateProtection) window.__mcUpdateProtection({profile.LiveProtectionJson}); " +
                 "if (window.__mcResetInputGrace) window.__mcResetInputGrace(); " +
                 "if (window.__mcSetPaused) window.__mcSetPaused(false);";
             await _webView.CoreWebView2.ExecuteScriptAsync(postScript);
+            if (_disposed || IsDisposed || _isStandbyMode || Volatile.Read(ref _activationGeneration) != activationGen)
+            {
+                return;
+            }
+            postSwapOk = true;
         }
         catch { }
         finally
         {
-            if (!navigatedFresh)
+            long currentGen = Volatile.Read(ref _activationGeneration);
+            if (CanRevealAfterWarmActivation(
+                    swapDone,
+                    postSwapOk,
+                    navigatedFresh,
+                    _disposed || IsDisposed,
+                    _isStandbyMode,
+                    activationGen,
+                    currentGen) &&
+                _webView?.CoreWebView2 is not null)
             {
                 _revealFallbackTimer.Stop();
                 RevealWebView();
+            }
+            else if (!navigatedFresh || _isStandbyMode || currentGen != activationGen)
+            {
+                // Do not reveal an uninitialized, deactivated, or failed WebView over the cloak panel.
+                _revealFallbackTimer.Stop();
             }
         }
     }
@@ -272,11 +369,12 @@ public sealed class SaverForm : Form
     private async Task<bool> NavigateFreshAsync(RenderProfile profile)
     {
         var core = _webView?.CoreWebView2;
-        if (_disposed || IsDisposed || core is null)
+        if (_disposed || IsDisposed || _isStandbyMode || core is null)
         {
             return false;
         }
 
+        long capturedActivationGen = Volatile.Read(ref _activationGeneration);
         try
         {
             if (!string.IsNullOrEmpty(_protectionScriptId))
@@ -284,12 +382,18 @@ public sealed class SaverForm : Form
                 core.RemoveScriptToExecuteOnDocumentCreated(_protectionScriptId);
                 _protectionScriptId = null;
             }
-            _protectionScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            string scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 ShaderProfileBuilder.BuildProtectionScript(profile, hideCursor: true));
-            if (_disposed || IsDisposed || _webView?.CoreWebView2 != core)
+            if (_disposed ||
+                IsDisposed ||
+                _isStandbyMode ||
+                Volatile.Read(ref _activationGeneration) != capturedActivationGen ||
+                _webView?.CoreWebView2 != core)
             {
+                try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
                 return false;
             }
+            _protectionScriptId = scriptId;
             core.Navigate(profile.EngineUrl);
             return true;
         }
@@ -301,6 +405,7 @@ public sealed class SaverForm : Form
 
     public void DeactivateToStandby()
     {
+        Interlocked.Increment(ref _activationGeneration);
         _isStandbyMode = true;
         _revealFallbackTimer.Stop();
         _revealed = false;
@@ -338,6 +443,7 @@ public sealed class SaverForm : Form
         if (!isRecovery)
         {
             // Recovery re-attaches must not refill the crash budget, otherwise a crash-looping browser respawns forever.
+            _sessionTimer.Restart();
             _webGpuFallbackAttempted = false;
             _processRecoveryAttempts = 0;
             _lastRecoveryUtc = DateTime.MinValue;
@@ -347,6 +453,7 @@ public sealed class SaverForm : Form
         _cloakPanel.BringToFront();
 
         DisposeWebViewOnly();
+        long generation = Interlocked.Increment(ref _attachGeneration);
 
         var webView = new WinFormsWebView2
         {
@@ -360,8 +467,9 @@ public sealed class SaverForm : Form
         try
         {
             await webView.EnsureCoreWebView2Async(sharedEnvironment);
-            if (_disposed || IsDisposed || _webView != webView)
+            if (!IsCurrentAttach(webView, generation))
             {
+                CleanupStaleWebView(webView);
                 return;
             }
 
@@ -382,6 +490,11 @@ public sealed class SaverForm : Form
 
             _protectionScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 ShaderProfileBuilder.BuildProtectionScript(_profile, hideCursor: true));
+            if (!IsCurrentAttach(webView, generation) || webView.CoreWebView2 != core)
+            {
+                CleanupStaleWebView(webView);
+                return;
+            }
 
             core.Navigate(_profile.EngineUrl);
         }
@@ -389,15 +502,45 @@ public sealed class SaverForm : Form
             when (comEx.HResult == unchecked((int)0x80070578))
         {
             // Expected on non-Default Win32 desktops (e.g. headless/sandboxed test sessions); keep black cloak safely.
+            CleanupFailedAttach(webView, generation);
         }
         catch
         {
             // Keep screen black rather than crashing the screensaver
+            CleanupFailedAttach(webView, generation);
+        }
+    }
+
+    private bool IsCurrentAttach(WinFormsWebView2 webView, long generation) =>
+        !_disposed &&
+        !IsDisposed &&
+        Volatile.Read(ref _attachGeneration) == generation &&
+        ReferenceEquals(_webView, webView);
+
+    private void CleanupStaleWebView(WinFormsWebView2 webView)
+    {
+        if (!ReferenceEquals(_webView, webView))
+        {
+            try { Controls.Remove(webView); } catch { }
+            try { webView.Dispose(); } catch { }
+        }
+    }
+
+    private void CleanupFailedAttach(WinFormsWebView2 webView, long generation)
+    {
+        if (Volatile.Read(ref _attachGeneration) == generation && ReferenceEquals(_webView, webView))
+        {
+            DisposeWebViewOnly();
+        }
+        else
+        {
+            CleanupStaleWebView(webView);
         }
     }
 
     public void DisposeWebViewOnly()
     {
+        Interlocked.Increment(ref _attachGeneration);
         _revealFallbackTimer.Stop();
         if (_webView is not null)
         {
@@ -472,7 +615,71 @@ public sealed class SaverForm : Form
                      string.Equals(_profile.Renderer, "webgpu", StringComparison.OrdinalIgnoreCase))
             {
                 _webGpuFallbackAttempted = true;
-                BeginInvoke(new Action(() => _ = FallbackToReglAsync()));
+                try { BeginInvoke(new Action(() => _ = FallbackToReglAsync())); } catch { }
+            }
+            else if (msgType == "contextLost")
+            {
+                if (_isStandbyMode)
+                {
+                    IsWarmReady = false;
+                    DisposeWebViewOnly();
+                    return;
+                }
+
+                if (!TryConsumeRecoveryBudget())
+                {
+                    return;
+                }
+
+                _revealFallbackTimer.Stop();
+                _revealed = false;
+                _cloakPanel.Visible = true;
+                _cloakPanel.BringToFront();
+                try { BeginInvoke(new Action(() => _ = RecoverContextLostAsync())); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    private bool TryConsumeRecoveryBudget()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastRecoveryUtc > RecoveryBudgetWindow)
+        {
+            _processRecoveryAttempts = 0;
+        }
+
+        if (_processRecoveryAttempts >= MaxProcessRecoveryAttempts)
+        {
+            return false;
+        }
+
+        _processRecoveryAttempts++;
+        _lastRecoveryUtc = now;
+        return true;
+    }
+
+    private async Task RecoverContextLostAsync()
+    {
+        if (_disposed || IsDisposed || _isStandbyMode)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await NavigateFreshAsync(_profile))
+            {
+                return;
+            }
+
+            if (!_disposed && !IsDisposed)
+            {
+                var env = _sharedEnvironment ?? await WebViewEnvironmentHost.GetSharedEnvironmentAsync(_profile.PowerProfile);
+                if (!_disposed && !IsDisposed)
+                {
+                    await AttachWebViewCoreAsync(env, _profile, isRecovery: true);
+                }
             }
         }
         catch { }
@@ -540,19 +747,10 @@ public sealed class SaverForm : Form
             return;
         }
 
-        var now = DateTime.UtcNow;
-        if (now - _lastRecoveryUtc > RecoveryBudgetWindow)
-        {
-            _processRecoveryAttempts = 0;
-        }
-
-        if (_processRecoveryAttempts >= MaxProcessRecoveryAttempts)
+        if (!TryConsumeRecoveryBudget())
         {
             return;
         }
-
-        _processRecoveryAttempts++;
-        _lastRecoveryUtc = now;
 
         try
         {
@@ -578,8 +776,15 @@ public sealed class SaverForm : Form
 
             if (action == ProcessRecoveryAction.Reload && _webView?.CoreWebView2 is not null)
             {
-                _webView.CoreWebView2.Reload();
-                return;
+                try
+                {
+                    _webView.CoreWebView2.Reload();
+                    return;
+                }
+                catch
+                {
+                    // CoreWebView2 may have transitioned to closed/invalid; fall back to full re-attach.
+                }
             }
 
             var env = await WebViewEnvironmentHost.GetSharedEnvironmentAsync(_profile.PowerProfile);
@@ -596,7 +801,7 @@ public sealed class SaverForm : Form
 
     private void RevealWebView()
     {
-        if (_disposed || IsDisposed || _revealed)
+        if (_disposed || IsDisposed || _revealed || _isStandbyMode)
         {
             return;
         }
@@ -610,6 +815,8 @@ public sealed class SaverForm : Form
         if (!_disposed)
         {
             _disposed = true;
+            Interlocked.Increment(ref _attachGeneration);
+            Interlocked.Increment(ref _activationGeneration);
             if (disposing)
             {
                 DisposeWebViewOnly();

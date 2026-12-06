@@ -31,6 +31,59 @@ public sealed record DisplayDescriptor(
     PanelTech PanelTech,
     string ClassificationSource);
 
+internal sealed record RawMonitorInfo(
+    IntPtr Handle,
+    string DeviceName,
+    Rectangle Bounds,
+    bool IsPrimary);
+
+internal sealed record DisplayConfigPathDetail(
+    string SourceGdiName,
+    string FriendlyName,
+    string DevicePath,
+    double TargetHz,
+    bool AdvancedColorSupported,
+    bool AdvancedColorEnabled,
+    bool WideColorEnforced,
+    uint SdrWhiteRaw);
+
+internal interface IDisplayEnvironmentProbe
+{
+    IReadOnlyList<RawMonitorInfo> EnumerateMonitors();
+    IReadOnlyDictionary<string, IReadOnlyList<DisplayConfigPathDetail>> QueryActiveDisplayConfigPaths();
+    IReadOnlyList<DxgiOutputInfo> ProbeDxgiOutputs();
+    double GetMonitorHz(string gdiDeviceName, double displayConfigHz);
+    double GetMonitorDpiScale(IntPtr hMonitor);
+    byte[]? ReadEdid(string monitorDevicePath);
+}
+
+internal sealed class Win32DisplayEnvironmentProbe : IDisplayEnvironmentProbe
+{
+    public static Win32DisplayEnvironmentProbe Instance { get; } = new();
+
+    private Win32DisplayEnvironmentProbe()
+    {
+    }
+
+    public IReadOnlyList<RawMonitorInfo> EnumerateMonitors() =>
+        PanelDetector.EnumerateMonitors();
+
+    public IReadOnlyDictionary<string, IReadOnlyList<DisplayConfigPathDetail>> QueryActiveDisplayConfigPaths() =>
+        PanelDetector.QueryActiveDisplayConfigPaths();
+
+    public IReadOnlyList<DxgiOutputInfo> ProbeDxgiOutputs() =>
+        DxgiProbe.ProbeAllOutputs();
+
+    public double GetMonitorHz(string gdiDeviceName, double displayConfigHz) =>
+        PanelDetector.GetMonitorHz(gdiDeviceName, displayConfigHz);
+
+    public double GetMonitorDpiScale(IntPtr hMonitor) =>
+        PanelDetector.GetMonitorDpiScale(hMonitor);
+
+    public byte[]? ReadEdid(string monitorDevicePath) =>
+        PanelDetector.ReadEdidFromRegistry(monitorDevicePath);
+}
+
 public static unsafe class PanelDetector
 {
     private static readonly string[] MiniLedExclusionTokens =
@@ -57,49 +110,49 @@ public static unsafe class PanelDetector
         "27QHD240", "45WQHD240", "TRANSCEND 32", "INZONE M10S"
     ];
 
-    private sealed record DisplayConfigPathDetail(
-        string SourceGdiName,
-        string FriendlyName,
-        string DevicePath,
-        double TargetHz,
-        bool AdvancedColorSupported,
-        bool AdvancedColorEnabled,
-        uint SdrWhiteRaw);
+    public static IReadOnlyList<DisplayDescriptor> DetectAll(SaverConfig config, bool simulateOled = false) =>
+        DetectAll(config, simulateOled, Win32DisplayEnvironmentProbe.Instance);
 
-    public static IReadOnlyList<DisplayDescriptor> DetectAll(SaverConfig config, bool simulateOled = false)
+    internal static IReadOnlyList<DisplayDescriptor> DetectAll(
+        SaverConfig config,
+        bool simulateOled,
+        IDisplayEnvironmentProbe probe)
     {
-        var monitors = EnumerateMonitors();
-        var configByGdiName = QueryActiveDisplayConfigPaths();
-        var dxgiOutputs = DxgiProbe.ProbeAllOutputs();
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(probe);
+
+        var monitors = probe.EnumerateMonitors() ?? [];
+        var configByGdiName = probe.QueryActiveDisplayConfigPaths()
+            ?? new Dictionary<string, IReadOnlyList<DisplayConfigPathDetail>>(StringComparer.OrdinalIgnoreCase);
+        var dxgiOutputs = DxgiProbe.NormalizeOutputs(probe.ProbeDxgiOutputs());
 
         var results = new List<DisplayDescriptor>(monitors.Count);
         foreach (var mon in monitors)
         {
-            configByGdiName.TryGetValue(mon.DeviceName, out var dc);
-            var dxgi = dxgiOutputs.FirstOrDefault(o => o.MonitorHandle == mon.Handle)
-                ?? dxgiOutputs.FirstOrDefault(o => string.Equals(o.DeviceName, mon.DeviceName, StringComparison.OrdinalIgnoreCase));
-
-            double hz = GetMonitorHz(mon.DeviceName, dc?.TargetHz ?? 0);
-            double dpiScale = GetMonitorDpiScale(mon.Handle);
-            string devicePath = dc?.DevicePath ?? string.Empty;
-            string friendlyName = !string.IsNullOrWhiteSpace(dc?.FriendlyName) ? dc!.FriendlyName : mon.DeviceName;
-            string monitorKey = BuildMonitorKey(devicePath, mon.DeviceName, friendlyName);
-
-            byte[]? edid = ReadEdidFromRegistry(devicePath);
-            string? edidMonitorName = ParseEdidMonitorName(edid);
-            if (string.IsNullOrWhiteSpace(dc?.FriendlyName) && !string.IsNullOrWhiteSpace(edidMonitorName))
+            if (mon is null || mon.Bounds.Width <= 0 || mon.Bounds.Height <= 0)
             {
-                friendlyName = edidMonitorName!;
+                continue;
             }
 
-            bool advColorEnabled = dc?.AdvancedColorEnabled ?? false;
-            bool hdrActive = dxgi is not null
-                ? advColorEnabled && dxgi.ColorSpace == DxgiProbe.DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
-                : advColorEnabled;
+            IReadOnlyList<DisplayConfigPathDetail> paths =
+                (!string.IsNullOrWhiteSpace(mon.DeviceName) &&
+                 configByGdiName.TryGetValue(mon.DeviceName, out var foundPaths) &&
+                 foundPaths is not null)
+                    ? foundPaths
+                    : [];
 
-            double sdrWhiteNits = (dc is not null && dc.SdrWhiteRaw > 0)
-                ? (dc.SdrWhiteRaw / 1000.0) * 80.0
-                : 80.0;
+            var dxgi = (mon.Handle != IntPtr.Zero
+                    ? dxgiOutputs.FirstOrDefault(o => o.MonitorHandle == mon.Handle)
+                    : null)
+                ?? dxgiOutputs.FirstOrDefault(o =>
+                    !string.IsNullOrWhiteSpace(mon.DeviceName) &&
+                    string.Equals(o.DeviceName, mon.DeviceName, StringComparison.OrdinalIgnoreCase));
+
+            double dpiScale = probe.GetMonitorDpiScale(mon.Handle);
+            if (!double.IsFinite(dpiScale) || dpiScale <= 0.0)
+            {
+                dpiScale = 1.0;
+            }
 
             uint bpc = dxgi?.BitsPerColor ?? 8;
             int colorSpace = dxgi?.ColorSpace ?? -1;
@@ -107,35 +160,126 @@ public static unsafe class PanelDetector
             float maxLum = dxgi?.MaxLuminance ?? 0f;
             float maxFfLum = dxgi?.MaxFullFrameLuminance ?? 0f;
 
-            var (panelTech, source) = ClassifyPanel(
-                config,
-                simulateOled,
-                monitorKey,
-                friendlyName,
-                edid,
-                edidMonitorName,
-                hdrActive,
-                dxgi);
+            var evaluatedTargets = new List<(
+                DisplayConfigPathDetail? Detail,
+                string DevicePath,
+                string FriendlyName,
+                string MonitorKey,
+                bool HdrActive,
+                double SdrWhiteNits,
+                PanelTech PanelTech,
+                string Source)>(Math.Max(1, paths.Count));
+
+            if (paths.Count == 0)
+            {
+                string friendlyName = mon.DeviceName;
+                string monitorKey = BuildMonitorKey(string.Empty, mon.DeviceName, friendlyName);
+                var (panelTech, source) = ClassifyPanel(
+                    config,
+                    simulateOled,
+                    monitorKey,
+                    friendlyName,
+                    null,
+                    null,
+                    false,
+                    dxgi);
+                evaluatedTargets.Add((null, string.Empty, friendlyName, monitorKey, false, 80.0, panelTech, source));
+            }
+            else
+            {
+                foreach (var dc in paths)
+                {
+                    if (dc is null)
+                    {
+                        continue;
+                    }
+
+                    string devicePath = dc.DevicePath ?? string.Empty;
+                    byte[]? edid = string.IsNullOrWhiteSpace(devicePath) ? null : probe.ReadEdid(devicePath);
+                    string? edidMonitorName = ParseEdidMonitorName(edid);
+                    string friendlyName = !string.IsNullOrWhiteSpace(dc.FriendlyName)
+                        ? dc.FriendlyName
+                        : (!string.IsNullOrWhiteSpace(edidMonitorName) ? edidMonitorName! : mon.DeviceName);
+                    string monitorKey = BuildMonitorKey(devicePath, mon.DeviceName, friendlyName);
+
+                    // Win11 Auto Color Management (ACM) sets AdvancedColorEnabled=true AND WideColorEnforced=true
+                    // on SDR displays. When DXGI output telemetry is unavailable, do NOT misclassify ACM SDR as HDR.
+                    bool hdrActive = dxgi is not null
+                        ? dc.AdvancedColorEnabled && dxgi.ColorSpace == DxgiProbe.DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+                        : dc.AdvancedColorEnabled && !dc.WideColorEnforced;
+
+                    double sdrWhiteNits = dc.SdrWhiteRaw > 0
+                        ? (dc.SdrWhiteRaw / 1000.0) * 80.0
+                        : 80.0;
+
+                    var (panelTech, source) = ClassifyPanel(
+                        config,
+                        simulateOled,
+                        monitorKey,
+                        friendlyName,
+                        edid,
+                        edidMonitorName,
+                        hdrActive,
+                        dxgi);
+
+                    evaluatedTargets.Add((dc, devicePath, friendlyName, monitorKey, hdrActive, sdrWhiteNits, panelTech, source));
+                }
+
+                if (evaluatedTargets.Count == 0)
+                {
+                    string friendlyName = mon.DeviceName;
+                    string monitorKey = BuildMonitorKey(string.Empty, mon.DeviceName, friendlyName);
+                    var (panelTech, source) = ClassifyPanel(
+                        config,
+                        simulateOled,
+                        monitorKey,
+                        friendlyName,
+                        null,
+                        null,
+                        false,
+                        dxgi);
+                    evaluatedTargets.Add((null, string.Empty, friendlyName, monitorKey, false, 80.0, panelTech, source));
+                }
+            }
+
+            // In Clone / Duplicate mode, multiple physical targets share one GDI source; protect as OLED if ANY
+            // cloned target on that source classifies as OLED.
+            var chosen = evaluatedTargets[0];
+            foreach (var candidate in evaluatedTargets)
+            {
+                if (candidate.PanelTech == PanelTech.OLED)
+                {
+                    chosen = candidate;
+                    break;
+                }
+            }
+
+            double configHz = chosen.Detail?.TargetHz ?? paths.FirstOrDefault(p => p is not null)?.TargetHz ?? 0;
+            double hz = probe.GetMonitorHz(mon.DeviceName, configHz);
+            if (!double.IsFinite(hz) || hz <= 1.0)
+            {
+                hz = 60.0;
+            }
 
             results.Add(new DisplayDescriptor(
                 mon.Handle,
                 mon.DeviceName,
-                monitorKey,
-                friendlyName,
-                devicePath,
+                chosen.MonitorKey,
+                chosen.FriendlyName,
+                chosen.DevicePath,
                 mon.Bounds,
                 dpiScale,
                 mon.IsPrimary,
                 hz,
-                hdrActive,
-                sdrWhiteNits,
+                chosen.HdrActive,
+                chosen.SdrWhiteNits,
                 bpc,
                 colorSpace,
                 minLum,
                 maxLum,
                 maxFfLum,
-                panelTech,
-                source));
+                chosen.PanelTech,
+                chosen.Source));
         }
 
         // Primary monitor first, then left-to-right, top-to-bottom
@@ -261,10 +405,14 @@ public static unsafe class PanelDetector
             return false;
         }
 
-        int blockCount = edid.Length / 128;
+        int blockCount = Math.Min(edid.Length / 128, 256);
         for (int blk = 1; blk < blockCount; blk++)
         {
             int ext = blk * 128;
+            if (ext + 128 > edid.Length)
+            {
+                break;
+            }
             if (edid[ext] != 0x70)
             {
                 continue;
@@ -281,7 +429,7 @@ public static unsafe class PanelDetector
             int dataEnd = Math.Min(ext + 127, ext + 5 + sectionLen);
             int pos = ext + 5;
 
-            while (pos + 3 <= dataEnd)
+            while (pos + 3 <= dataEnd && pos + 3 <= edid.Length)
             {
                 byte tag = edid[pos];
                 byte payloadLen = edid[pos + 2];
@@ -289,13 +437,13 @@ public static unsafe class PanelDetector
                 {
                     break;
                 }
-                if (pos + 3 + payloadLen > dataEnd)
+                if (pos + 3 + payloadLen > dataEnd || pos + 3 + payloadLen > edid.Length)
                 {
                     break;
                 }
 
                 // Tag 0x21 = Display Parameters Data Block; payload byte 27 is block offset 30
-                if (tag == 0x21 && payloadLen >= 28 && pos + 30 < dataEnd)
+                if (tag == 0x21 && payloadLen >= 28 && pos + 30 < dataEnd && pos + 30 < edid.Length)
                 {
                     int displayTechBits = (edid[pos + 30] >> 4) & 0x07;
                     if (displayTechBits == 0x02)
@@ -319,11 +467,9 @@ public static unsafe class PanelDetector
         return false;
     }
 
-    private sealed record RawMonitor(IntPtr Handle, string DeviceName, Rectangle Bounds, bool IsPrimary);
-
-    private static List<RawMonitor> EnumerateMonitors()
+    internal static List<RawMonitorInfo> EnumerateMonitors()
     {
-        var list = new List<RawMonitor>();
+        var list = new List<RawMonitorInfo>();
         NativeWin32.MonitorEnumProc callback = (IntPtr hMon, IntPtr _, ref NativeWin32.RECT _, IntPtr _) =>
         {
             var mi = new NativeWin32.MONITORINFOEXW { cbSize = (uint)sizeof(NativeWin32.MONITORINFOEXW) };
@@ -331,11 +477,15 @@ public static unsafe class PanelDetector
             {
                 string dev = NativeWin32.ReadFixedUshortString(mi.szDevice, NativeWin32.CCHDEVICENAME);
                 var rc = mi.rcMonitor;
-                list.Add(new RawMonitor(
-                    hMon,
-                    dev,
-                    Rectangle.FromLTRB(rc.Left, rc.Top, rc.Right, rc.Bottom),
-                    (mi.dwFlags & 1) != 0));
+                var bounds = Rectangle.FromLTRB(rc.Left, rc.Top, rc.Right, rc.Bottom);
+                if (bounds.Width > 0 && bounds.Height > 0)
+                {
+                    list.Add(new RawMonitorInfo(
+                        hMon,
+                        dev,
+                        bounds,
+                        (mi.dwFlags & 1) != 0));
+                }
             }
             return true;
         };
@@ -345,10 +495,10 @@ public static unsafe class PanelDetector
         return list;
     }
 
-    private static Dictionary<string, DisplayConfigPathDetail> QueryActiveDisplayConfigPaths()
+    internal static IReadOnlyDictionary<string, IReadOnlyList<DisplayConfigPathDetail>> QueryActiveDisplayConfigPaths()
     {
         const int ERROR_INSUFFICIENT_BUFFER = 122;
-        var map = new Dictionary<string, DisplayConfigPathDetail>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, IReadOnlyList<DisplayConfigPathDetail>>(StringComparer.OrdinalIgnoreCase);
 
         NativeWin32.DISPLAYCONFIG_PATH_INFO[] paths = [];
         uint pathCount = 0;
@@ -390,7 +540,8 @@ public static unsafe class PanelDetector
             return map;
         }
 
-        for (int i = 0; i < pathCount; i++)
+        int count = (int)Math.Min(pathCount, (uint)paths.Length);
+        for (int i = 0; i < count; i++)
         {
             ref readonly var path = ref paths[i];
 
@@ -435,6 +586,7 @@ public static unsafe class PanelDetector
 
             bool advSupported = false;
             bool advEnabled = false;
+            bool wideColorEnforced = false;
             var advColor = new NativeWin32.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO
             {
                 header = new NativeWin32.DISPLAYCONFIG_DEVICE_INFO_HEADER
@@ -449,6 +601,7 @@ public static unsafe class PanelDetector
             {
                 advSupported = advColor.AdvancedColorSupported;
                 advEnabled = advColor.AdvancedColorEnabled;
+                wideColorEnforced = advColor.WideColorEnforced;
             }
 
             uint sdrRaw = 1000;
@@ -467,24 +620,34 @@ public static unsafe class PanelDetector
                 sdrRaw = sdrWhite.SDRWhiteLevel;
             }
 
-            if (!map.ContainsKey(gdiName))
+            if (!map.TryGetValue(gdiName, out var existing))
             {
-                map[gdiName] = new DisplayConfigPathDetail(
-                    gdiName,
-                    friendlyName,
-                    devicePath,
-                    path.targetInfo.refreshRate.ToHz(),
-                    advSupported,
-                    advEnabled,
-                    sdrRaw);
+                var list = new List<DisplayConfigPathDetail>();
+                map[gdiName] = list;
+                existing = list;
             }
+
+            ((List<DisplayConfigPathDetail>)existing).Add(new DisplayConfigPathDetail(
+                gdiName,
+                friendlyName,
+                devicePath,
+                path.targetInfo.refreshRate.ToHz(),
+                advSupported,
+                advEnabled,
+                wideColorEnforced,
+                sdrRaw));
         }
 
         return map;
     }
 
-    private static double GetMonitorDpiScale(IntPtr hMonitor)
+    internal static double GetMonitorDpiScale(IntPtr hMonitor)
     {
+        if (hMonitor == IntPtr.Zero)
+        {
+            return 1.0;
+        }
+
         try
         {
             if (NativeWin32.GetDpiForMonitor(hMonitor, NativeWin32.MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 &&
@@ -498,23 +661,30 @@ public static unsafe class PanelDetector
         return 1.0;
     }
 
-    private static double GetMonitorHz(string gdiDeviceName, double displayConfigHz)
+    internal static double GetMonitorHz(string gdiDeviceName, double displayConfigHz)
     {
-        var dm = new NativeWin32.DEVMODEW { dmSize = (ushort)sizeof(NativeWin32.DEVMODEW) };
-        if (NativeWin32.EnumDisplaySettingsExW(gdiDeviceName, NativeWin32.ENUM_CURRENT_SETTINGS, ref dm, 0) &&
-            dm.dmDisplayFrequency > 1)
+        if (!string.IsNullOrWhiteSpace(gdiDeviceName))
         {
-            if (displayConfigHz > 1 && Math.Abs(displayConfigHz - dm.dmDisplayFrequency) < 2.0)
+            var dm = new NativeWin32.DEVMODEW { dmSize = (ushort)sizeof(NativeWin32.DEVMODEW) };
+            if (NativeWin32.EnumDisplaySettingsExW(gdiDeviceName, NativeWin32.ENUM_CURRENT_SETTINGS, ref dm, 0) &&
+                dm.dmDisplayFrequency > 1)
             {
-                return Math.Round(displayConfigHz, 2);
+                if (double.IsFinite(displayConfigHz) &&
+                    displayConfigHz > 1 &&
+                    Math.Abs(displayConfigHz - dm.dmDisplayFrequency) < 2.0)
+                {
+                    return Math.Round(displayConfigHz, 2);
+                }
+                return dm.dmDisplayFrequency;
             }
-            return dm.dmDisplayFrequency;
         }
 
-        return displayConfigHz > 1 ? Math.Round(displayConfigHz, 2) : 60.0;
+        return double.IsFinite(displayConfigHz) && displayConfigHz > 1
+            ? Math.Round(displayConfigHz, 2)
+            : 60.0;
     }
 
-    private static byte[]? ReadEdidFromRegistry(string monitorDevicePath)
+    internal static byte[]? ReadEdidFromRegistry(string monitorDevicePath)
     {
         if (string.IsNullOrWhiteSpace(monitorDevicePath))
         {
@@ -530,6 +700,14 @@ public static unsafe class PanelDetector
 
         string hwId = parts[1];
         string instanceId = parts[2];
+        if (string.IsNullOrWhiteSpace(hwId) ||
+            string.IsNullOrWhiteSpace(instanceId) ||
+            hwId.Contains('\\') ||
+            instanceId.Contains('\\'))
+        {
+            return null;
+        }
+
         string subKey = $@"SYSTEM\CurrentControlSet\Enum\DISPLAY\{hwId}\{instanceId}\Device Parameters";
 
         try
@@ -543,7 +721,7 @@ public static unsafe class PanelDetector
         }
     }
 
-    private static string? ParseEdidMonitorName(byte[]? edid)
+    internal static string? ParseEdidMonitorName(byte[]? edid)
     {
         if (edid is null || edid.Length < 128)
         {
@@ -556,8 +734,25 @@ public static unsafe class PanelDetector
                 edid[offset + 1] == 0x00 &&
                 edid[offset + 3] == 0xFC)
             {
-                string raw = Encoding.ASCII.GetString(edid, offset + 5, 13);
-                return raw.TrimEnd('\n', '\r', ' ', '\0');
+                var sb = new StringBuilder(13);
+                for (int i = 0; i < 13; i++)
+                {
+                    byte b = edid[offset + 5 + i];
+                    if (b == 0x00 || b == 0x0A || b == 0x0D)
+                    {
+                        break;
+                    }
+                    if (b >= 0x20 && b <= 0x7E)
+                    {
+                        sb.Append((char)b);
+                    }
+                }
+
+                string cleaned = sb.ToString().Trim();
+                if (!string.IsNullOrEmpty(cleaned))
+                {
+                    return cleaned;
+                }
             }
         }
 

@@ -145,7 +145,7 @@ if (Test-Path (Join-Path $vendorDir ".git")) {
 
 $testProj = Join-Path $repoRoot "tests\MatrixCanonical.Tests\MatrixCanonical.Tests.csproj"
 if (Test-Path $testProj) {
-    dotnet test $testProj -c Release
+    dotnet test $testProj -c Release -p:TreatWarningsAsErrors=true
     if ($LASTEXITCODE -ne 0) {
         throw "Unit tests failed with exit code $LASTEXITCODE"
     }
@@ -169,6 +169,7 @@ foreach ($entry in $rids) {
         -p:EnableCompressionInSingleFile=true `
         -p:DebugType=none `
         -p:DebugSymbols=false `
+        -p:TreatWarningsAsErrors=true `
         -o $pubDir
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish failed for $($entry.Rid) with exit code $LASTEXITCODE"
@@ -184,11 +185,18 @@ foreach ($arg in @("--self-test", "--self-test --simulate-oled")) {
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $proc = [System.Diagnostics.Process]::Start($psi)
-    $stdout = $proc.StandardOutput.ReadToEnd()
-    $stderr = $proc.StandardError.ReadToEnd()
-    $proc.WaitForExit()
-    if ($proc.ExitCode -ne 0) {
-        throw "Self-test '$arg' failed with exit code $($proc.ExitCode).`nSTDOUT:`n$stdout`nSTDERR:`n$stderr"
+    try {
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        $proc.WaitForExit()
+        $stdout = $outTask.GetAwaiter().GetResult()
+        $stderr = $errTask.GetAwaiter().GetResult()
+        $exitCode = $proc.ExitCode
+    } finally {
+        $proc.Dispose()
+    }
+    if ($exitCode -ne 0) {
+        throw "Self-test '$arg' failed with exit code $exitCode.`nSTDOUT:`n$stdout`nSTDERR:`n$stderr"
     }
     $parsed = $stdout | ConvertFrom-Json
     $presetCount = if ($parsed.webViewCheck -and $parsed.webViewCheck.PresetChecks) { $parsed.webViewCheck.PresetChecks.Count } else { 0 }

@@ -82,9 +82,26 @@ public sealed class SaverConfig
 
     public Dictionary<string, MonitorPanelOverride> MonitorOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    private static string GetAppDataRoot()
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (!string.IsNullOrWhiteSpace(appData))
+        {
+            return appData;
+        }
+
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            return Path.Combine(userProfile, "AppData", "Roaming");
+        }
+
+        return Path.GetTempPath();
+    }
+
     public static string ConfigFilePath =>
         Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            GetAppDataRoot(),
             "MatrixCanonical",
             "config.json");
 
@@ -136,46 +153,72 @@ public sealed class SaverConfig
         RippleIntensity = d.RippleIntensity;
     }
 
-    public static SaverConfig Load()
+    public static SaverConfig Load() => LoadFromPath(ConfigFilePath);
+
+    internal static SaverConfig LoadFromPath(string path)
     {
         try
         {
-            if (File.Exists(ConfigFilePath))
+            if (!string.IsNullOrWhiteSpace(path))
             {
-                string json = File.ReadAllText(ConfigFilePath, Encoding.UTF8);
-                int diskVersion = 1;
-                using (var doc = JsonDocument.Parse(json))
+                string? json = null;
+                for (int attempt = 0; ; attempt++)
                 {
-                    if (doc.RootElement.TryGetProperty("ConfigVersion", out var vProp) &&
-                        vProp.TryGetInt32(out int parsedVer))
+                    try
                     {
-                        diskVersion = parsedVer;
+                        if (!File.Exists(path))
+                        {
+                            break;
+                        }
+                        json = File.ReadAllText(path, Encoding.UTF8);
+                        break;
+                    }
+                    catch (Exception ex) when (
+                        attempt < 5 &&
+                        ((ex is IOException && ex is not FileNotFoundException && ex is not DirectoryNotFoundException) ||
+                         ex is UnauthorizedAccessException))
+                    {
+                        // Transient sharing violation (OneDrive sync, Defender scan, concurrent /c Save); back off and retry.
+                        Thread.Sleep(40 * (attempt + 1));
                     }
                 }
 
-                var cfg = JsonSerializer.Deserialize<SaverConfig>(json, JsonOptions);
-                if (cfg is not null)
+                if (json is not null)
                 {
-                    cfg.MonitorOverrides = NormalizeMonitorOverrides(cfg.MonitorOverrides);
-                    if (diskVersion < CurrentConfigVersion)
+                    int diskVersion = 1;
+                    using (var doc = JsonDocument.Parse(json))
                     {
-                        cfg.ApplyPresetDefaults(cfg.Preset);
-                        cfg.ConfigVersion = CurrentConfigVersion;
-                        try
+                        if (doc.RootElement.TryGetProperty("ConfigVersion", out var vProp) &&
+                            vProp.TryGetInt32(out int parsedVer))
                         {
-                            cfg.Save();
+                            diskVersion = parsedVer;
                         }
-                        catch
+                    }
+
+                    var cfg = JsonSerializer.Deserialize<SaverConfig>(json, JsonOptions);
+                    if (cfg is not null)
+                    {
+                        cfg.MonitorOverrides = NormalizeMonitorOverrides(cfg.MonitorOverrides);
+                        if (diskVersion < CurrentConfigVersion)
                         {
-                            // Persisting the migration is best-effort; never discard the user's settings over it.
+                            cfg.ApplyPresetDefaults(cfg.Preset);
+                            cfg.ConfigVersion = CurrentConfigVersion;
+                            try
+                            {
+                                cfg.SaveToPath(path);
+                            }
+                            catch
+                            {
+                                // Persisting the migration is best-effort; never discard the user's settings over it.
+                                cfg.Sanitize();
+                            }
+                        }
+                        else
+                        {
                             cfg.Sanitize();
                         }
+                        return cfg;
                     }
-                    else
-                    {
-                        cfg.Sanitize();
-                    }
-                    return cfg;
                 }
             }
         }
@@ -189,14 +232,20 @@ public sealed class SaverConfig
         return def;
     }
 
-    public void Save()
-    {
-        Sanitize();
-        string path = ConfigFilePath;
-        string dir = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(dir);
+    public void Save() => SaveToPath(ConfigFilePath);
 
-        string tempPath = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+    internal void SaveToPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        Sanitize();
+        string fullPath = Path.GetFullPath(path);
+        string? dir = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        string tempPath = $"{fullPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         string json = JsonSerializer.Serialize(this, JsonOptions);
         try
         {
@@ -205,7 +254,7 @@ public sealed class SaverConfig
             {
                 try
                 {
-                    File.Move(tempPath, path, overwrite: true);
+                    File.Move(tempPath, fullPath, overwrite: true);
                     break;
                 }
                 catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
@@ -257,6 +306,11 @@ public sealed class SaverConfig
         return result;
     }
 
+    internal static double ClampFinite(double value, double min, double max, double fallback) =>
+        double.IsNaN(value) || double.IsInfinity(value)
+            ? Math.Clamp(fallback, min, max)
+            : Math.Clamp(value, min, max);
+
     public void Sanitize()
     {
         if (!CanonicalPresets.Any(p => string.Equals(p.Preset, Preset, StringComparison.OrdinalIgnoreCase)))
@@ -273,25 +327,26 @@ public sealed class SaverConfig
             FontOverride = "";
         }
 
+        var presetDefaults = GetPresetDefaults(Preset);
         ConfigVersion = CurrentConfigVersion;
         Renderer = string.Equals(Renderer, "webgpu", StringComparison.OrdinalIgnoreCase) ? "webgpu" : "regl";
-        SymbolSizeDip = Math.Clamp(SymbolSizeDip, 5.0, 64.0);
-        AnimationSpeed = Math.Clamp(AnimationSpeed, 0.10, 3.00);
-        Density = Math.Clamp(Density, 0.15, 2.50);
-        FallSpeed = Math.Clamp(FallSpeed, 0.005, 3.00);
-        CycleSpeed = Math.Clamp(CycleSpeed, 0.0005, 0.50);
-        RaindropLength = Math.Clamp(RaindropLength, 0.10, 5.00);
-        BloomSize = Math.Clamp(BloomSize, 0.0, 1.0);
-        BloomStrength = Math.Clamp(BloomStrength, 0.0, 1.0);
-        DitherMagnitude = Math.Clamp(DitherMagnitude, 0.0, 0.50);
-        SlantDegrees = Math.Clamp(SlantDegrees, -90.0, 90.0);
-        ForwardSpeed = Math.Clamp(ForwardSpeed, 0.0, 2.00);
-        RippleSpeed = Math.Clamp(RippleSpeed, 0.0, 1.00);
-        RippleIntensity = Math.Clamp(RippleIntensity, 0.0, 0.80);
-        MasterOpacity = Math.Clamp(MasterOpacity, 0.05, 1.0);
+        SymbolSizeDip = ClampFinite(SymbolSizeDip, 5.0, 64.0, presetDefaults.SymbolSizeDip);
+        AnimationSpeed = ClampFinite(AnimationSpeed, 0.10, 3.00, presetDefaults.AnimationSpeed);
+        Density = ClampFinite(Density, 0.15, 2.50, presetDefaults.Density);
+        FallSpeed = ClampFinite(FallSpeed, 0.005, 3.00, presetDefaults.FallSpeed);
+        CycleSpeed = ClampFinite(CycleSpeed, 0.0005, 0.50, presetDefaults.CycleSpeed);
+        RaindropLength = ClampFinite(RaindropLength, 0.10, 5.00, presetDefaults.RaindropLength);
+        BloomSize = ClampFinite(BloomSize, 0.0, 1.0, presetDefaults.BloomSize);
+        BloomStrength = ClampFinite(BloomStrength, 0.0, 1.0, presetDefaults.BloomStrength);
+        DitherMagnitude = ClampFinite(DitherMagnitude, 0.0, 0.50, presetDefaults.DitherMagnitude);
+        SlantDegrees = ClampFinite(SlantDegrees, -90.0, 90.0, presetDefaults.SlantDegrees);
+        ForwardSpeed = ClampFinite(ForwardSpeed, 0.0, 2.00, presetDefaults.ForwardSpeed);
+        RippleSpeed = ClampFinite(RippleSpeed, 0.0, 1.00, presetDefaults.RippleSpeed);
+        RippleIntensity = ClampFinite(RippleIntensity, 0.0, 0.80, presetDefaults.RippleIntensity);
+        MasterOpacity = ClampFinite(MasterOpacity, 0.05, 1.0, 1.0);
 
-        CustomHueDegrees = Math.Clamp(CustomHueDegrees, 0.0, 360.0);
-        CustomSaturation = Math.Clamp(CustomSaturation, 0.0, 1.0);
+        CustomHueDegrees = ClampFinite(CustomHueDegrees, 0.0, 360.0, 120.0);
+        CustomSaturation = ClampFinite(CustomSaturation, 0.0, 1.0, 0.90);
         BlankAfterMinutes = Math.Clamp(BlankAfterMinutes, 0, 240);
 
         OledOrbitXPx = Math.Clamp(OledOrbitXPx, 0, 120);
