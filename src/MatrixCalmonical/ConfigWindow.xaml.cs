@@ -25,11 +25,45 @@ public partial class ConfigWindow : Window
         public required string OverrideMode { get; set; }
     }
 
+    public sealed class WizardCardViewModel
+    {
+        public required string Id { get; init; }
+        public required string Title { get; init; }
+        public required string Subtitle { get; init; }
+        public required string Badge { get; init; }
+        public required Visibility BadgeVisibility { get; init; }
+        public required string IndicatorGlyph { get; init; }
+        public required SolidColorBrush IndicatorBrush { get; init; }
+        public required SolidColorBrush CardBg { get; init; }
+        public required SolidColorBrush CardBorder { get; init; }
+        public required Thickness CardBorderThickness { get; init; }
+    }
+
+    public sealed class WizardSummaryRowViewModel
+    {
+        public required string Label { get; init; }
+        public required string Value { get; init; }
+    }
+
+    private const int DemoRotationIntervalMs = 3600;
+    private const int DemoRotationTickMs = 90;
+
     private readonly SaverConfig _workingConfig;
     private readonly DispatcherTimer _previewDebounceTimer;
+    private readonly DispatcherTimer _demoRotateTimer;
     private readonly IntPtr _ownerHwnd;
     private readonly bool _enablePreload;
+    private readonly bool _forceWizardOnOpen;
     private readonly FullscreenTestPool? _testPool;
+
+    private ConfigSurfaceMode _surfaceMode = ConfigSurfaceMode.ManualStudio;
+    private DemoWizardState _wizardState = new();
+    private SaverConfig? _preWizardSnapshot;
+    private bool _preWizardSimOled;
+    private bool _wizardAutoRotateMasterEnabled = true;
+    private bool _wizardAutoRotatePausedOnStep;
+    private int _demoRotationElapsedMs;
+    private readonly HashSet<WizardStepId> _wizardStepLocked = [];
 
     private string _engineDir = string.Empty;
     private IReadOnlyList<DisplayDescriptor> _displays = [];
@@ -56,10 +90,14 @@ public partial class ConfigWindow : Window
     private bool _displayEventsHooked;
     private volatile bool _isClosed;
 
-    public ConfigWindow(IntPtr ownerHwnd = default, bool enablePreload = true)
+    internal ConfigSurfaceMode ActiveSurfaceMode => _surfaceMode;
+    internal DemoWizardState WizardState => _wizardState;
+
+    public ConfigWindow(IntPtr ownerHwnd = default, bool enablePreload = true, bool forceWizardOnOpen = false)
     {
         _ownerHwnd = ownerHwnd;
         _enablePreload = enablePreload;
+        _forceWizardOnOpen = forceWizardOnOpen;
         _suppressEvents = true;
         InitializeComponent();
 
@@ -71,6 +109,8 @@ public partial class ConfigWindow : Window
         BuildStampText.ToolTip = buildMeta.FullTooltipText;
 
         _workingConfig = SaverConfig.Load();
+        _demoRotateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DemoRotationTickMs) };
+        _demoRotateTimer.Tick += DemoRotateTimer_Tick;
 
         if (_enablePreload)
         {
@@ -250,6 +290,19 @@ public partial class ConfigWindow : Window
         SyncControlsFromConfig();
         RefreshMonitorCards(redetectDisplays: true);
         UpdateInstallButtonState();
+
+        if (_forceWizardOnOpen)
+        {
+            EnterWizardMode(startAutoRotate: true);
+        }
+        else if (_enablePreload && !_workingConfig.FirstRunCompleted)
+        {
+            SwitchSurfaceMode(ConfigSurfaceMode.WelcomeChoice);
+        }
+        else
+        {
+            SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
+        }
         if (!_displayEventsHooked)
         {
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -283,6 +336,7 @@ public partial class ConfigWindow : Window
         _isClosed = true;
         Interlocked.Increment(ref _previewNavGeneration);
         _previewDebounceTimer.Stop();
+        _demoRotateTimer.Stop();
         if (_displayEventsHooked)
         {
             try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
@@ -644,6 +698,7 @@ public partial class ConfigWindow : Window
     {
         try
         {
+            _workingConfig.FirstRunCompleted = true;
             _workingConfig.Save();
             return true;
         }
@@ -1227,8 +1282,13 @@ public partial class ConfigWindow : Window
             return;
         }
 
+        bool wasAutoRotating = _demoRotateTimer.IsEnabled;
+        _demoRotateTimer.Stop();
         _testingFullscreen = true;
-        SyncConfigFromControls();
+        if (_surfaceMode == ConfigSurfaceMode.ManualStudio)
+        {
+            SyncConfigFromControls();
+        }
         // Test with an in-memory snapshot; Cancel must still discard unsaved changes.
         var testConfig = _workingConfig.Clone();
 
@@ -1237,6 +1297,10 @@ public partial class ConfigWindow : Window
         if (displays.Count == 0)
         {
             _testingFullscreen = false;
+            if (wasAutoRotating && _surfaceMode == ConfigSurfaceMode.InteractiveWizard)
+            {
+                _demoRotateTimer.Start();
+            }
             return;
         }
 
@@ -1291,6 +1355,10 @@ public partial class ConfigWindow : Window
                 else
                 {
                     NavigatePreview();
+                }
+                if (wasAutoRotating && _surfaceMode == ConfigSurfaceMode.InteractiveWizard)
+                {
+                    _demoRotateTimer.Start();
                 }
             }
         }
@@ -1361,6 +1429,495 @@ public partial class ConfigWindow : Window
         if (TrySaveConfig())
         {
             Close();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // First-Launch Welcome Chooser & Interactive Auto-Rotating Demo Wizard
+    // -------------------------------------------------------------------------
+
+    internal void SwitchSurfaceMode(ConfigSurfaceMode mode)
+    {
+        _surfaceMode = mode;
+        if (mode != ConfigSurfaceMode.InteractiveWizard)
+        {
+            _demoRotateTimer.Stop();
+            DemoShowcaseBanner.Visibility = Visibility.Collapsed;
+        }
+
+        WelcomeChoicePanel.Visibility = mode == ConfigSurfaceMode.WelcomeChoice ? Visibility.Visible : Visibility.Collapsed;
+        InteractiveWizardPanel.Visibility = mode == ConfigSurfaceMode.InteractiveWizard ? Visibility.Visible : Visibility.Collapsed;
+        ManualSettingsScrollViewer.Visibility = mode == ConfigSurfaceMode.ManualStudio ? Visibility.Visible : Visibility.Collapsed;
+        ManualFooterBar.Visibility = mode == ConfigSurfaceMode.ManualStudio ? Visibility.Visible : Visibility.Collapsed;
+        LeftPreviewColumn.Width = new GridLength(mode == ConfigSurfaceMode.ManualStudio ? 430 : 450);
+    }
+
+    private void PersistFirstRunDismissedBestEffort()
+    {
+        _workingConfig.FirstRunCompleted = true;
+        try
+        {
+            string path = SaverConfig.ConfigFilePath;
+            var diskCfg = System.IO.File.Exists(path) ? SaverConfig.LoadFromPath(path) : new SaverConfig();
+            diskCfg.FirstRunCompleted = true;
+            diskCfg.SaveToPath(path);
+        }
+        catch { }
+    }
+
+    private void WelcomeStartWizard_Click(object sender, RoutedEventArgs e)
+    {
+        EnterWizardMode(startAutoRotate: true);
+    }
+
+    private void WelcomeUseDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyFullFactoryDefaultsAndSave();
+    }
+
+    private void WelcomeGoManual_Click(object sender, RoutedEventArgs e)
+    {
+        PersistFirstRunDismissedBestEffort();
+        SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
+    }
+
+    private void LaunchWizardButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_surfaceMode == ConfigSurfaceMode.ManualStudio)
+        {
+            SyncConfigFromControls();
+        }
+        EnterWizardMode(startAutoRotate: true);
+    }
+
+    internal void EnterWizardMode(bool startAutoRotate = true)
+    {
+        _preWizardSnapshot = _workingConfig.Clone();
+        _preWizardSimOled = SimulateOledPreviewCheck.IsChecked == true;
+        _wizardState = DemoWizardState.FromConfig(_workingConfig);
+        _wizardStepLocked.Clear();
+        _wizardAutoRotateMasterEnabled = startAutoRotate;
+        _wizardAutoRotatePausedOnStep = !startAutoRotate;
+        _demoRotationElapsedMs = 0;
+
+        WizardRegisterScreensaverCheck.IsChecked = !ScreensaverInstaller.IsInstalledForCurrentUser();
+        SwitchSurfaceMode(ConfigSurfaceMode.InteractiveWizard);
+        ApplyWizardStateAndRefreshUi(redetectDisplays: false, immediatePreview: true);
+        SyncAutoRotateTimerState();
+    }
+
+    private void ApplyFullFactoryDefaultsAndSave()
+    {
+        _demoRotateTimer.Stop();
+        var fresh = new SaverConfig { FirstRunCompleted = true };
+        _workingConfig.BehaviorMode = fresh.BehaviorMode;
+        _workingConfig.ApplyPresetDefaults(fresh.Preset);
+        _workingConfig.Renderer = fresh.Renderer;
+        _workingConfig.GlyphFlip = fresh.GlyphFlip;
+        _workingConfig.MasterOpacity = fresh.MasterOpacity;
+        _workingConfig.UseCustomColor = fresh.UseCustomColor;
+        _workingConfig.CustomHueDegrees = fresh.CustomHueDegrees;
+        _workingConfig.CustomSaturation = fresh.CustomSaturation;
+        _workingConfig.PowerMode = fresh.PowerMode;
+        _workingConfig.BlankAfterMinutes = fresh.BlankAfterMinutes;
+        _workingConfig.OledOrbitXPx = fresh.OledOrbitXPx;
+        _workingConfig.OledOrbitYPx = fresh.OledOrbitYPx;
+        _workingConfig.OledOrbitPeriodSec = fresh.OledOrbitPeriodSec;
+        _workingConfig.MonitorOverrides.Clear();
+        _workingConfig.FirstRunCompleted = true;
+
+        _suppressEvents = true;
+        SimulateOledPreviewCheck.IsChecked = false;
+        _suppressEvents = false;
+
+        TrySaveConfig();
+        _installNote = "Applied recommended Calm Ambient defaults";
+        SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
+        SyncControlsFromConfig();
+        SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
+        InvalidateAndRewarmTestPool();
+    }
+
+    private void WizardUseDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyFullFactoryDefaultsAndSave();
+    }
+
+    private void WizardCancelToManual_Click(object sender, RoutedEventArgs e)
+    {
+        _demoRotateTimer.Stop();
+        if (_preWizardSnapshot is not null)
+        {
+            _workingConfig.BehaviorMode = _preWizardSnapshot.BehaviorMode;
+            _workingConfig.Preset = _preWizardSnapshot.Preset;
+            _workingConfig.FontOverride = _preWizardSnapshot.FontOverride;
+            _workingConfig.Renderer = _preWizardSnapshot.Renderer;
+            _workingConfig.SymbolSizeDip = _preWizardSnapshot.SymbolSizeDip;
+            _workingConfig.AnimationSpeed = _preWizardSnapshot.AnimationSpeed;
+            _workingConfig.Density = _preWizardSnapshot.Density;
+            _workingConfig.FallSpeed = _preWizardSnapshot.FallSpeed;
+            _workingConfig.CycleSpeed = _preWizardSnapshot.CycleSpeed;
+            _workingConfig.RaindropLength = _preWizardSnapshot.RaindropLength;
+            _workingConfig.BloomSize = _preWizardSnapshot.BloomSize;
+            _workingConfig.BloomStrength = _preWizardSnapshot.BloomStrength;
+            _workingConfig.DitherMagnitude = _preWizardSnapshot.DitherMagnitude;
+            _workingConfig.SlantDegrees = _preWizardSnapshot.SlantDegrees;
+            _workingConfig.GlyphFlip = _preWizardSnapshot.GlyphFlip;
+            _workingConfig.ForwardSpeed = _preWizardSnapshot.ForwardSpeed;
+            _workingConfig.RippleSpeed = _preWizardSnapshot.RippleSpeed;
+            _workingConfig.RippleIntensity = _preWizardSnapshot.RippleIntensity;
+            _workingConfig.MasterOpacity = _preWizardSnapshot.MasterOpacity;
+            _workingConfig.UseCustomColor = _preWizardSnapshot.UseCustomColor;
+            _workingConfig.CustomHueDegrees = _preWizardSnapshot.CustomHueDegrees;
+            _workingConfig.CustomSaturation = _preWizardSnapshot.CustomSaturation;
+            _workingConfig.PowerMode = _preWizardSnapshot.PowerMode;
+            _workingConfig.BlankAfterMinutes = _preWizardSnapshot.BlankAfterMinutes;
+            _workingConfig.OledOrbitXPx = _preWizardSnapshot.OledOrbitXPx;
+            _workingConfig.OledOrbitYPx = _preWizardSnapshot.OledOrbitYPx;
+            _workingConfig.OledOrbitPeriodSec = _preWizardSnapshot.OledOrbitPeriodSec;
+            _workingConfig.MonitorOverrides = new Dictionary<string, MonitorPanelOverride>(
+                _preWizardSnapshot.MonitorOverrides,
+                StringComparer.OrdinalIgnoreCase);
+
+            _suppressEvents = true;
+            SimulateOledPreviewCheck.IsChecked = _preWizardSimOled;
+            _suppressEvents = false;
+        }
+
+        PersistFirstRunDismissedBestEffort();
+        SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
+        SyncControlsFromConfig();
+        SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
+        InvalidateAndRewarmTestPool();
+    }
+
+    private void WizardOpenManualKeepChoices_Click(object sender, RoutedEventArgs e)
+    {
+        _demoRotateTimer.Stop();
+        PersistFirstRunDismissedBestEffort();
+        SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
+        SyncControlsFromConfig();
+        SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
+        InvalidateAndRewarmTestPool();
+    }
+
+    private void WizardFinish_Click(object sender, RoutedEventArgs e)
+    {
+        _demoRotateTimer.Stop();
+        DemoWizardCatalog.ApplyToConfig(_wizardState, _workingConfig, _displays);
+        if (!TrySaveConfig())
+        {
+            return;
+        }
+
+        if (WizardRegisterScreensaverCheck.IsChecked == true)
+        {
+            ScreensaverInstaller.InstallCurrentUser();
+        }
+        Close();
+    }
+
+    private void DemoRotateTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_isClosed ||
+            _testingFullscreen ||
+            _surfaceMode != ConfigSurfaceMode.InteractiveWizard ||
+            _wizardState.CurrentStep == WizardStepId.Summary)
+        {
+            _demoRotateTimer.Stop();
+            return;
+        }
+
+        _demoRotationElapsedMs += DemoRotationTickMs;
+        double pct = Math.Clamp((_demoRotationElapsedMs * 100.0) / DemoRotationIntervalMs, 0.0, 100.0);
+        DemoCountdownBar.Value = pct;
+
+        if (_demoRotationElapsedMs >= DemoRotationIntervalMs)
+        {
+            _demoRotationElapsedMs = 0;
+            DemoCountdownBar.Value = 0;
+            DemoWizardCatalog.StepRotation(_wizardState, +1);
+            ApplyWizardStateAndRefreshUi(
+                redetectDisplays: _wizardState.CurrentStep == WizardStepId.OledAndPower,
+                immediatePreview: true);
+        }
+    }
+
+    private void SyncAutoRotateTimerState()
+    {
+        bool canRotate = _surfaceMode == ConfigSurfaceMode.InteractiveWizard &&
+                         _wizardState.CurrentStep != WizardStepId.Summary;
+        bool shouldRun = canRotate && _wizardAutoRotateMasterEnabled && !_wizardAutoRotatePausedOnStep;
+
+        if (shouldRun)
+        {
+            DemoCountdownBar.Value = Math.Clamp((_demoRotationElapsedMs * 100.0) / DemoRotationIntervalMs, 0.0, 100.0);
+            if (!_demoRotateTimer.IsEnabled)
+            {
+                _demoRotateTimer.Start();
+            }
+            WizardAutoRotateButton.Content = "⟳ Auto-Rotate Demo: ON";
+            WizardAutoRotateHintText.Text = "Cycling options live every 3.6s — click any card below to lock it in.";
+            DemoShowcaseBadgeText.Text = "⟳ LIVE DEMO ROTATION";
+            DemoShowcaseStepHintText.Text = "Auto-cycling (3.6s)";
+        }
+        else
+        {
+            _demoRotateTimer.Stop();
+            DemoCountdownBar.Value = canRotate ? 100.0 : 0.0;
+            WizardAutoRotateButton.Content = _wizardAutoRotateMasterEnabled
+                ? "▶ Resume Auto-Rotate"
+                : "⟳ Auto-Rotate Demo: OFF";
+            WizardAutoRotateHintText.Text = _wizardStepLocked.Contains(_wizardState.CurrentStep)
+                ? "Locked on your selection — click Next Step → or ▶ Resume Auto-Rotate."
+                : "Auto-rotation paused — click cards freely or ▶ Resume Auto-Rotate.";
+            DemoShowcaseBadgeText.Text = "✦ SELECTED PREVIEW";
+            DemoShowcaseStepHintText.Text = _wizardState.CurrentStep == WizardStepId.Summary ? "Final Review" : "Locked";
+        }
+    }
+
+    private void WizardAutoRotateToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (_wizardAutoRotateMasterEnabled && !_wizardAutoRotatePausedOnStep)
+        {
+            _wizardAutoRotateMasterEnabled = false;
+            _wizardAutoRotatePausedOnStep = true;
+        }
+        else
+        {
+            _wizardAutoRotateMasterEnabled = true;
+            _wizardAutoRotatePausedOnStep = false;
+            _wizardStepLocked.Remove(_wizardState.CurrentStep);
+            _demoRotationElapsedMs = 0;
+        }
+        SyncAutoRotateTimerState();
+    }
+
+    private void WizardPrevOption_Click(object sender, RoutedEventArgs e)
+    {
+        _wizardAutoRotatePausedOnStep = true;
+        _wizardStepLocked.Add(_wizardState.CurrentStep);
+        _demoRotationElapsedMs = 0;
+        DemoWizardCatalog.StepRotation(_wizardState, -1);
+        ApplyWizardStateAndRefreshUi(
+            redetectDisplays: _wizardState.CurrentStep == WizardStepId.OledAndPower,
+            immediatePreview: true);
+        SyncAutoRotateTimerState();
+    }
+
+    private void WizardNextOption_Click(object sender, RoutedEventArgs e)
+    {
+        _wizardAutoRotatePausedOnStep = true;
+        _wizardStepLocked.Add(_wizardState.CurrentStep);
+        _demoRotationElapsedMs = 0;
+        DemoWizardCatalog.StepRotation(_wizardState, +1);
+        ApplyWizardStateAndRefreshUi(
+            redetectDisplays: _wizardState.CurrentStep == WizardStepId.OledAndPower,
+            immediatePreview: true);
+        SyncAutoRotateTimerState();
+    }
+
+    private void WizardChoiceCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string id)
+        {
+            DemoWizardCatalog.SelectCard(_wizardState, id);
+            _wizardStepLocked.Add(_wizardState.CurrentStep);
+            _wizardAutoRotatePausedOnStep = true;
+            _demoRotationElapsedMs = 0;
+            ApplyWizardStateAndRefreshUi(
+                redetectDisplays: _wizardState.CurrentStep == WizardStepId.OledAndPower,
+                immediatePreview: true);
+            SyncAutoRotateTimerState();
+        }
+    }
+
+    private void WizardStepTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn &&
+            btn.Tag is string raw &&
+            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int stepIdx) &&
+            stepIdx is >= 0 and < DemoWizardCatalog.TotalSteps)
+        {
+            NavigateToWizardStep((WizardStepId)stepIdx);
+        }
+    }
+
+    private void WizardPrevStep_Click(object sender, RoutedEventArgs e)
+    {
+        int prev = Math.Max(0, (int)_wizardState.CurrentStep - 1);
+        NavigateToWizardStep((WizardStepId)prev);
+    }
+
+    private void WizardNextStep_Click(object sender, RoutedEventArgs e)
+    {
+        int next = Math.Min(DemoWizardCatalog.TotalSteps - 1, (int)_wizardState.CurrentStep + 1);
+        NavigateToWizardStep((WizardStepId)next);
+    }
+
+    internal void EnterWizardStepForVerification(WizardStepId nextStep) => NavigateToWizardStep(nextStep);
+
+    private void NavigateToWizardStep(WizardStepId nextStep)
+    {
+        _wizardState.CurrentStep = nextStep;
+        _demoRotationElapsedMs = 0;
+        _wizardAutoRotatePausedOnStep = !_wizardAutoRotateMasterEnabled ||
+                                        nextStep == WizardStepId.Summary ||
+                                        _wizardStepLocked.Contains(nextStep);
+        ApplyWizardStateAndRefreshUi(redetectDisplays: false, immediatePreview: false);
+        SyncAutoRotateTimerState();
+    }
+
+    private void WizardPresetFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string filter)
+        {
+            _wizardState.PresetCategoryFilter = filter;
+            var filtered = DemoWizardCatalog.GetPresetsForFilter(filter);
+            if (filtered.Count > 0 && !filtered.Any(c => c.Id == _wizardState.PresetId))
+            {
+                _wizardState.PresetId = filtered[0].Id;
+            }
+            _demoRotationElapsedMs = 0;
+            ApplyWizardStateAndRefreshUi(redetectDisplays: false, immediatePreview: true);
+            SyncAutoRotateTimerState();
+        }
+    }
+
+    private void WizardTypographyExtra_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed || _surfaceMode != ConfigSurfaceMode.InteractiveWizard)
+        {
+            return;
+        }
+
+        if (WizardFontCombo.SelectedValue is string f)
+        {
+            _wizardState.FontOverride = f;
+        }
+        _wizardState.MirrorGlyphsOverride = WizardMirrorCheck.IsChecked == true;
+        _wizardAutoRotatePausedOnStep = true;
+        ApplyWizardStateAndRefreshUi(redetectDisplays: false, immediatePreview: true);
+        SyncAutoRotateTimerState();
+    }
+
+    private void WizardSleepPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn &&
+            btn.Tag is string raw &&
+            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int mins))
+        {
+            _wizardState.BlankMinutes = mins;
+            ApplyWizardStateAndRefreshUi(redetectDisplays: false, immediatePreview: false);
+        }
+    }
+
+    private void ApplyWizardStateAndRefreshUi(bool redetectDisplays, bool immediatePreview)
+    {
+        bool simOled = DemoWizardCatalog.ApplyToConfig(_wizardState, _workingConfig, _displays);
+
+        bool prevSuppress = _suppressEvents;
+        _suppressEvents = true;
+        try
+        {
+            bool simChanged = (SimulateOledPreviewCheck.IsChecked == true) != simOled;
+            SimulateOledPreviewCheck.IsChecked = simOled;
+            redetectDisplays |= simChanged;
+
+            WizardFontCombo.SelectedValue = _wizardState.FontOverride;
+            WizardMirrorCheck.IsChecked = _workingConfig.GlyphFlip;
+        }
+        finally
+        {
+            _suppressEvents = prevSuppress;
+        }
+
+        SyncControlsFromConfig();
+
+        var (stepNum, title, subtitle) = DemoWizardCatalog.GetStepHeader(_wizardState.CurrentStep);
+        WizardStepBadgeText.Text = stepNum;
+        WizardStepTitleText.Text = title;
+        WizardStepSubtitleText.Text = subtitle;
+
+        bool isSummary = _wizardState.CurrentStep == WizardStepId.Summary;
+        WizardAutoRotateBar.Visibility = isSummary ? Visibility.Collapsed : Visibility.Visible;
+        WizardCardsItemsControl.Visibility = isSummary ? Visibility.Collapsed : Visibility.Visible;
+        WizardPresetFilterPanel.Visibility = _wizardState.CurrentStep == WizardStepId.PresetWorld ? Visibility.Visible : Visibility.Collapsed;
+        WizardTypographyExtrasPanel.Visibility = _wizardState.CurrentStep == WizardStepId.ColorAndGlyphs ? Visibility.Visible : Visibility.Collapsed;
+        WizardSleepExtrasPanel.Visibility = _wizardState.CurrentStep == WizardStepId.OledAndPower ? Visibility.Visible : Visibility.Collapsed;
+        WizardSummaryPanel.Visibility = isSummary ? Visibility.Visible : Visibility.Collapsed;
+
+        WizardPrevStepButton.IsEnabled = _wizardState.CurrentStep != WizardStepId.Pacing;
+        WizardNextStepButton.Visibility = isSummary ? Visibility.Collapsed : Visibility.Visible;
+        WizardFinishButton.Visibility = isSummary ? Visibility.Visible : Visibility.Collapsed;
+
+        Style activeBtnStyle = (Style)FindResource("AccentOutlineButton");
+        Style normalBtnStyle = (Style)FindResource("DarkButton");
+
+        System.Windows.Controls.Button[] stepTabs = [WizTab0, WizTab1, WizTab2, WizTab3, WizTab4, WizTab5];
+        for (int i = 0; i < stepTabs.Length; i++)
+        {
+            stepTabs[i].Style = (i == (int)_wizardState.CurrentStep) ? activeBtnStyle : normalBtnStyle;
+        }
+
+        WizFilterAll.Style = _wizardState.PresetCategoryFilter == "All" ? activeBtnStyle : normalBtnStyle;
+        WizFilterFilms.Style = _wizardState.PresetCategoryFilter == "Films" ? activeBtnStyle : normalBtnStyle;
+        WizFilterAnimatrix.Style = _wizardState.PresetCategoryFilter == "Animatrix" ? activeBtnStyle : normalBtnStyle;
+        WizFilter3D.Style = _wizardState.PresetCategoryFilter == "3D" ? activeBtnStyle : normalBtnStyle;
+        WizFilterVariants.Style = _wizardState.PresetCategoryFilter == "Variants" ? activeBtnStyle : normalBtnStyle;
+
+        WizSleep0.Style = _wizardState.BlankMinutes == 0 ? activeBtnStyle : normalBtnStyle;
+        WizSleep15.Style = _wizardState.BlankMinutes == 15 ? activeBtnStyle : normalBtnStyle;
+        WizSleep30.Style = _wizardState.BlankMinutes == 30 ? activeBtnStyle : normalBtnStyle;
+        WizSleep60.Style = _wizardState.BlankMinutes == 60 ? activeBtnStyle : normalBtnStyle;
+
+        if (!isSummary)
+        {
+            var rawCards = DemoWizardCatalog.GetActiveStepCards(_wizardState);
+            string selectedId = DemoWizardCatalog.GetSelectedCardId(_wizardState);
+            var activeBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x00, 0xE6, 0x76));
+            var mutedBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6E, 0x8C, 0x7C));
+            var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x16, 0x35, 0x24));
+            var normalBg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x17, 0x22, 0x1C));
+            var normalBorder = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x28, 0x41, 0x33));
+
+            var vms = rawCards.Select(c =>
+            {
+                bool isSel = string.Equals(c.Id, selectedId, StringComparison.OrdinalIgnoreCase);
+                return new WizardCardViewModel
+                {
+                    Id = c.Id,
+                    Title = c.Title,
+                    Subtitle = c.Subtitle,
+                    Badge = c.Badge,
+                    BadgeVisibility = string.IsNullOrEmpty(c.Badge) ? Visibility.Collapsed : Visibility.Visible,
+                    IndicatorGlyph = isSel ? "●" : "○",
+                    IndicatorBrush = isSel ? activeBrush : mutedBrush,
+                    CardBg = isSel ? activeBg : normalBg,
+                    CardBorder = isSel ? activeBrush : normalBorder,
+                    CardBorderThickness = isSel ? new Thickness(1.5) : new Thickness(1.0)
+                };
+            }).ToList();
+
+            WizardCardsItemsControl.ItemsSource = vms;
+        }
+        else
+        {
+            var rows = DemoWizardCatalog.BuildSummaryRows(_wizardState, _workingConfig)
+                .Select(r => new WizardSummaryRowViewModel { Label = r.Label, Value = r.Value })
+                .ToList();
+            WizardSummaryItemsControl.ItemsSource = rows;
+        }
+
+        string presetLabel = DemoWizardCatalog.PresetOptions.FirstOrDefault(p => p.Id == _wizardState.PresetId)?.Title ?? _workingConfig.Preset;
+        string paceLabel = DemoWizardCatalog.PacingOptions.FirstOrDefault(p => p.Id == _wizardState.PacingId)?.Title ?? _workingConfig.BehaviorMode.ToString();
+        DemoShowcaseTitleText.Text = $"{presetLabel} · {paceLabel}";
+        DemoShowcaseBanner.Visibility = Visibility.Visible;
+
+        SchedulePreviewRefresh(redetectDisplays: redetectDisplays, immediate: immediatePreview);
+        if (redetectDisplays)
+        {
+            InvalidateAndRewarmTestPool();
         }
     }
 

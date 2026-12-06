@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MatrixCalmonical</AssemblyName>
     <RootNamespace>MatrixCalmonical</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Authors>nonlinearsugar</Authors>
     <Company>nonlinearsugar</Company>
     <ApplicationManifest>app.manifest</ApplicationManifest>

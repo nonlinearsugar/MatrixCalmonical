@@ -5,7 +5,7 @@
 [![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCalmonical/MatrixCalmonical.csproj)
 [![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
 [![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.3.0-00C853.svg)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.4.0-00C853.svg)](CHANGELOG.md)
 
 A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, and **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants.
 
@@ -21,6 +21,7 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 - **Zero background daemon:** Packaged as a single portable `.scr` file. Nothing runs in the system tray or background when the screensaver or Settings window is closed.
 - **Calm by default, 1:1 Canonical on demand:** Ships in **Calm Ambient** mode for peaceful everyday screensaver viewing, with a prominent toggle at the top of Settings to switch instantly to **Canonical (1:1 Film / Upstream)** speeds, density, and CRT bloom.
+- **Guided Interactive Demo & Setup Wizard:** First launch asks how you want to start — launch a **6-step auto-rotating live GPU showcase** to dial in pacing, film/*Animatrix* world, scale/glow, color/alphabet, and OLED/sleep policy effortlessly, apply **Full Recommended Defaults** in one click, or jump straight to **Full Manual** sliders (and re-open `✦ Demo & Wizard` anytime).
 - **Automatic per-monitor OLED protection:** Reads DisplayID 2.x, EDID, and DXGI HDR hardware telemetry on every display — keeping Mini-LED/IPS/VA monitors at full brightness while applying irrational Lissajous pixel-orbiting (2D), volumetric camera drift (3D), and calibrated SDR/HDR luminance caps on OLED panels.
 - **Built for 120Hz+ & mixed-DPI ultrawides:** Locks every display to its native refresh rate without secondary-monitor frame throttling, calibrating glyph sizes uniformly across 16:9 laptops, 21:9 ultrawides, and 32:9 super-ultrawides.
 - **100% offline & zero telemetry:** Every shader, MSDF font atlas, texture, and JS library is embedded inside the `.scr` binary with Chromium network subsystems disabled.
@@ -32,7 +33,7 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 1. **Download:** Grab **`MatrixCalmonical-win-x64.scr`** (or `MatrixCalmonical-win-arm64.scr` on Snapdragon/ARM64 PCs) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest).
 2. **Open Settings:** Double-click `MatrixCalmonical-win-x64.scr`.
    - *First-run note:* Because this is a free, indie MIT open-source binary without a commercial EV certificate, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** (or [verify the cryptographic GitHub SLSA attestation](SECURITY.md#verifying-release-binary-authenticity) first).
-3. **Activate:** Click **Set as Screensaver** right inside the Settings window (registers per-user in Windows Screen Saver Settings — **no Admin / UAC prompt required**), pick your favorite preset, and click **Save & Close**.
+3. **Choose How to Start:** On first launch, choose **Guided Interactive Demo & Setup Wizard** *(Recommended)* to watch options auto-rotate live while you pick your favorites, **Use Full Recommended Defaults** for one-click Calm Ambient setup, or **Go Full Manual** for direct slider control — then click **Set as Screensaver** (per-user — **no Admin / UAC prompt required**).
 
 Prefer the terminal? Register or unregister silently from PowerShell:
 ```powershell
@@ -41,9 +42,16 @@ Prefer the terminal? Register or unregister silently from PowerShell:
 
 ---
 
-## Live GPU Settings & Calm vs. Canonical Toggle
+## Guided Interactive Demo Wizard & Live GPU Settings Studio
 
-Double-clicking the `.scr` file (or clicking **Settings...** in Windows Screen Saver Settings) opens the dark live-preview configuration studio:
+On first launch — or anytime via the prominent **`✦ Demo & Wizard`** buttons in Settings or `MatrixCalmonical.scr --wizard` — you can dial in your setup interactively without touching raw shader numbers:
+
+![MatrixCalmonical Interactive Demo & Setup Wizard](docs/images/wizard-demo.png)
+
+- **First-Launch Choice (Non-Mandatory):** Asks how you want to proceed on day one — launch the **Guided Demo & Setup Wizard**, apply **Full Recommended Defaults** immediately, or jump straight to **Full Manual** controls. Inside the wizard, **Use Full Defaults** and **Cancel → Full Manual** remain one click away at the top of every step.
+- **6-Step Live GPU Turntable:** Automatically cycles options every `3.6s` on the live GPU preview (`1 · Pacing & Energy` → `2 · Film & Animatrix World` → `3 · Scale, Density & Glow` → `4 · Color Signature & Alphabet` → `5 · OLED Protection, Power & Sleep` → `6 · Summary & Registration`). Clicking any option card locks your choice on that step while keeping previous steps composed live.
+
+Prefer full granular control? The **Full Manual Settings Studio** gives you instant sliders, per-monitor overrides, and the top-level **Calm vs. Canonical** switch:
 
 ![MatrixCalmonical Settings UI](docs/images/settings-ui.png)
 
@@ -146,7 +154,8 @@ Each active `HMONITOR` is correlated across `EnumDisplayMonitors`, `QueryDisplay
 
 | Command | Description |
 | :--- | :--- |
-| `MatrixCalmonical.scr /c` *(or double-click)* | Opens the live GPU Configuration & Preview studio |
+| `MatrixCalmonical.scr /c` *(or double-click)* | Opens the live GPU Configuration & Preview studio (shows onboarding chooser on first run) |
+| `MatrixCalmonical.scr --wizard` *(or `--demo`)* | Opens Settings directly into the 6-step auto-rotating Interactive Demo & Setup Wizard |
 | `MatrixCalmonical.scr /s [--simulate-oled]` | Launches fullscreen multi-monitor screensaver mode |
 | `MatrixCalmonical.scr /p <HWND>` | Embeds lightweight DPI-aware GDI+ preview inside `desk.cpl` |
 | `MatrixCalmonical.scr --install` | Registers `.scr` in `HKCU\Control Panel\Desktop` (zero UAC) |

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.4.0] - 2026-12-06
+
+### Added
+- **Non-Mandatory First-Launch Onboarding Chooser:** On first interactive `/c` launch (`!FirstRunCompleted`), `ConfigWindow` presents three clear workflows alongside the live GPU preview:
+  1. **Launch Interactive Demo & Setup Wizard *(Recommended)*** — guided auto-rotating showcase.
+  2. **Use Full Recommended Defaults** — applies and saves **Calm Ambient** *Operator* defaults with smart hardware OLED auto-detection in one click.
+  3. **Go Full Manual** — opens all granular shader, HSL palette, and per-monitor controls immediately.
+- **6-Step Auto-Rotating Interactive Demo & Setup Wizard (`DemoWizardCatalog.cs`, `ConfigWindow`):**
+  - Cycles options live every `3.6s` on the warm WebView2 GPU preview (`⟳ Auto-Rotate Demo: ON`, countdown progress banner, `◀ Prev` / `Next ▶` turntable controls, and automatic lock-on-click per step) across **1 · Pacing & Energy** (4 modes including *Calm Ambient*, *Zen Stillness*, *Canonical Film 1:1*, and *Overclocked Surge*), **2 · Film & Animatrix World** (all 16 presets with category filters), **3 · Scale, Density & Glow**, **4 · Color Signature & Alphabet** (7 phosphor palettes + font/mirror overrides), **5 · OLED Protection, Power & Sleep** (hardware auto-detect, force-all OLED care, 120Hz+ performance, whisper eco, and 0/15/30/60m DPMS sleep buttons), and **6 · Profile Summary & One-Click Screensaver Registration**.
+  - Prominent **`✦ Demo & Wizard`** / **`✦ Guided Demo & Setup Wizard`** buttons in the Settings studio plus **`--wizard`** and **`--demo`** CLI flags allow re-launching the guided showcase anytime, while **`Use Full Defaults`** and **`Cancel → Full Manual`** (with full pre-wizard snapshot rollback) remain accessible on every wizard step.
+- **Expanded Self-Test & Unit Test Coverage:** Extended `--self-test` (`RunOffscreenConfigUiCheck`) to verify Welcome Chooser, all 6 Interactive Wizard steps, and Manual Studio surface transitions headlessly, and expanded `MatrixCalmonical.Tests` to `115` passing xUnit tests.
+
+---
+
 ## [1.3.0] - 2026-12-06
 
 ### Changed
@@ -123,6 +137,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.4.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.6...v1.2.0
 [1.1.6]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.5...v1.1.6

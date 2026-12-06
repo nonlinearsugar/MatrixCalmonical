@@ -56,6 +56,7 @@ public sealed class SaverConfig
     };
 
     public int ConfigVersion { get; set; } = CurrentConfigVersion;
+    public bool FirstRunCompleted { get; set; } = false;
     public SaverBehaviorMode BehaviorMode { get; set; } = SaverBehaviorMode.Calm;
     public string Preset { get; set; } = "operator";
     public string FontOverride { get; set; } = "";

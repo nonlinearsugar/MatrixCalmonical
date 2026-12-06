@@ -1038,4 +1038,121 @@ public sealed class Win11CompatibilityMatrixTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Theory]
+    [InlineData(new[] { "--wizard" }, true)]
+    [InlineData(new[] { "--demo" }, true)]
+    [InlineData(new[] { "--WIZARD" }, true)]
+    [InlineData(new[] { "/c" }, false)]
+    public void ParseArguments_WizardAndDemoFlags_OpenConfigWindowInWizardMode(string[] args, bool expectedWizard)
+    {
+        var parsed = Program.ParseArguments(args);
+        Assert.Equal(Program.LaunchMode.Config, parsed.Mode);
+        Assert.Equal(expectedWizard, parsed.OpenWizard);
+    }
+
+    [Fact]
+    public void SaverConfig_FirstRunCompleted_DefaultsFalseAndPersistsRoundTrip()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_firstrun_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string cfgPath = Path.Combine(tempDir, "config.json");
+            var fresh = new SaverConfig();
+            Assert.False(fresh.FirstRunCompleted);
+
+            fresh.FirstRunCompleted = true;
+            fresh.SaveToPath(cfgPath);
+
+            var reloaded = SaverConfig.LoadFromPath(cfgPath);
+            Assert.True(reloaded.FirstRunCompleted);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DemoWizardCatalog_PresetsFiltersRotationAndApplyToConfig_WorkDeterministically()
+    {
+        // Every canonical preset must be represented in the wizard catalog
+        var canonicalIds = SaverConfig.CanonicalPresets.Select(p => p.Preset).OrderBy(s => s).ToArray();
+        var wizardPresetIds = DemoWizardCatalog.PresetOptions.Select(p => p.Id).OrderBy(s => s).ToArray();
+        Assert.Equal(canonicalIds, wizardPresetIds);
+
+        // Category filters cover all 16 presets cleanly
+        Assert.Equal(16, DemoWizardCatalog.GetPresetsForFilter("All").Count);
+        Assert.Equal(5, DemoWizardCatalog.GetPresetsForFilter("Films").Count);
+        Assert.Equal(3, DemoWizardCatalog.GetPresetsForFilter("Animatrix").Count);
+        Assert.Equal(4, DemoWizardCatalog.GetPresetsForFilter("3D").Count);
+        Assert.Equal(5, DemoWizardCatalog.GetPresetsForFilter("Variants").Count);
+
+        // StepRotation wraps forward and backward deterministically
+        var state = new DemoWizardState { CurrentStep = WizardStepId.Pacing, PacingId = "calm_default" };
+        Assert.Equal("zen_stillness", DemoWizardCatalog.StepRotation(state, +1)?.Id);
+        Assert.Equal("canonical_film", DemoWizardCatalog.StepRotation(state, +1)?.Id);
+        Assert.Equal("overclocked_surge", DemoWizardCatalog.StepRotation(state, +1)?.Id);
+        Assert.Equal("calm_default", DemoWizardCatalog.StepRotation(state, +1)?.Id);
+        Assert.Equal("overclocked_surge", DemoWizardCatalog.StepRotation(state, -1)?.Id);
+
+        // ApplyToConfig: Canonical Film + Operator -> authentic 1:1 upstream speed & density
+        var canonicalState = new DemoWizardState
+        {
+            PacingId = "canonical_film",
+            PresetId = "operator",
+            ScaleGlowId = "calibrated_default",
+            ColorId = "preset_authentic",
+            OledPowerId = "auto_smart"
+        };
+        var cfg = new SaverConfig();
+        bool simOled = DemoWizardCatalog.ApplyToConfig(canonicalState, cfg);
+        Assert.False(simOled);
+        Assert.Equal(SaverBehaviorMode.Canonical, cfg.BehaviorMode);
+        Assert.Equal(0.600, cfg.FallSpeed, precision: 3);
+        Assert.Equal(1.00, cfg.Density, precision: 2);
+        Assert.False(cfg.UseCustomColor);
+
+        // ApplyToConfig: Zen Stillness + Beyond + Fine Terminal + Phosphor Halo + Force OLED All + Sleep 30m
+        var displays = new[]
+        {
+            MakeDisplay(monitorKey: "MON\\A", tech: PanelTech.LCD),
+            MakeDisplay(monitorKey: "MON\\B", tech: PanelTech.OLED)
+        };
+        var customState = new DemoWizardState
+        {
+            PacingId = "zen_stillness",
+            PresetId = "beyond",
+            ScaleGlowId = "fine_terminal",
+            ColorId = "amber_terminal",
+            FontOverride = "coptic",
+            MirrorGlyphsOverride = true,
+            OledPowerId = "oled_force_all",
+            BlankMinutes = 30
+        };
+        bool simOledAll = DemoWizardCatalog.ApplyToConfig(customState, cfg, displays);
+        Assert.True(simOledAll);
+        Assert.Equal(SaverBehaviorMode.Calm, cfg.BehaviorMode);
+        Assert.Equal("beyond", cfg.Preset);
+        Assert.True(cfg.UseCustomColor);
+        Assert.Equal(42.0, cfg.CustomHueDegrees);
+        Assert.Equal("coptic", cfg.FontOverride);
+        Assert.True(cfg.GlyphFlip);
+        Assert.Equal(30, cfg.BlankAfterMinutes);
+        Assert.Equal(MonitorPanelOverride.ForceOLED, cfg.MonitorOverrides["MON\\A"]);
+        Assert.Equal(MonitorPanelOverride.ForceOLED, cfg.MonitorOverrides["MON\\B"]);
+
+        // Summary rows & FromConfig round-trip
+        var summary = DemoWizardCatalog.BuildSummaryRows(customState, cfg);
+        Assert.Equal(6, summary.Count);
+        Assert.Contains(summary, r => r.Label == "Visual World" && r.Value.Contains("Beyond", StringComparison.Ordinal));
+        Assert.Contains(summary, r => r.Label == "Monitor Sleep Timer" && r.Value.Contains("30 min", StringComparison.Ordinal));
+
+        var recovered = DemoWizardState.FromConfig(cfg);
+        Assert.Equal("zen_stillness", recovered.PacingId);
+        Assert.Equal("beyond", recovered.PresetId);
+        Assert.Equal("amber_terminal", recovered.ColorId);
+        Assert.Equal(30, recovered.BlankMinutes);
+    }
 }

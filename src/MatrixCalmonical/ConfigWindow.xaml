@@ -213,6 +213,13 @@
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
+        <Style x:Key="AccentOutlineButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
+            <Setter Property="Background" Value="#143322" />
+            <Setter Property="Foreground" Value="#7CFFB9" />
+            <Setter Property="BorderBrush" Value="#00E676" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
         <Style x:Key="ModeToggleRadio" TargetType="RadioButton">
             <Setter Property="Foreground" Value="#E8F3EC" />
             <Setter Property="Background" Value="#16201B" />
@@ -278,7 +285,7 @@
 
         <Grid Grid.Row="0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="430" />
+                <ColumnDefinition x:Name="LeftPreviewColumn" Width="430" />
                 <ColumnDefinition Width="14" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -309,7 +316,7 @@
                                 Padding="7,2"
                                 VerticalAlignment="Center">
                             <TextBlock x:Name="VersionBadgeText"
-                                       Text="v1.3.0"
+                                       Text="v1.4.0"
                                        FontFamily="Consolas"
                                        FontSize="11"
                                        Foreground="#A8DBC0" />
@@ -351,6 +358,47 @@
 
                 <Border Grid.Row="2" Style="{StaticResource CardBorder}">
                     <StackPanel>
+                        <!-- Live Demo Showcase Banner (Active during Guided Demo & Setup Wizard) -->
+                        <Border x:Name="DemoShowcaseBanner"
+                                Background="#11291C"
+                                BorderBrush="#00E676"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="9,6"
+                                Margin="0,0,0,8"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <DockPanel LastChildFill="False">
+                                    <TextBlock DockPanel.Dock="Left"
+                                               x:Name="DemoShowcaseBadgeText"
+                                               Text="⟳ LIVE DEMO ROTATION"
+                                               FontSize="10"
+                                               FontWeight="Bold"
+                                               Foreground="#00E676" />
+                                    <TextBlock DockPanel.Dock="Right"
+                                               x:Name="DemoShowcaseStepHintText"
+                                               Text="Auto-cycling"
+                                               FontSize="10"
+                                               Foreground="#9BC2AC" />
+                                </DockPanel>
+                                <TextBlock x:Name="DemoShowcaseTitleText"
+                                           Text="Calm Ambient · The Matrix (1999) — Operator"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="#E8F3EC"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,2,0,5" />
+                                <ProgressBar x:Name="DemoCountdownBar"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Value="0"
+                                             Height="3"
+                                             Background="#1A3325"
+                                             Foreground="#00E676"
+                                             BorderThickness="0" />
+                            </StackPanel>
+                        </Border>
+
                         <TextBlock x:Name="PreviewStatusText"
                                    Text="Protection: LCD Canonical · 120 Hz · Gain 1.00"
                                    FontSize="12"
@@ -370,6 +418,12 @@
                                     Style="{StaticResource PrimaryButton}"
                                     ToolTip="Launch the real multi-monitor screensaver right now using pre-warmed displays. Press any key or move the mouse to return."
                                     Click="TestFullscreen_Click"
+                                    Margin="0,0,8,6" />
+                            <Button x:Name="LaunchWizardButton"
+                                    Content="✦ Demo &amp; Wizard"
+                                    Style="{StaticResource AccentOutlineButton}"
+                                    ToolTip="Open the non-mandatory Interactive Demo &amp; Setup Wizard: watch live options rotate automatically and dial in your ideal setup step by step."
+                                    Click="LaunchWizardButton_Click"
                                     Margin="0,0,8,6" />
                             <Button x:Name="InstallScreensaverButton"
                                     Content="Set as Screensaver"
@@ -435,15 +489,488 @@
                 </Border>
             </Grid>
 
-            <!-- Right Column: Scrollable Settings -->
-            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-                <StackPanel>
-                    <!-- Film Preset & Behavior Mode -->
-                    <Border Style="{StaticResource CardBorder}">
+            <!-- Right Column: Welcome Chooser, Interactive Demo Wizard, or Full Manual Settings -->
+            <Grid Grid.Column="2">
+                <!-- 1. First-Launch Optional Welcome Chooser -->
+                <Border x:Name="WelcomeChoicePanel"
+                        Style="{StaticResource CardBorder}"
+                        Margin="0"
+                        Padding="22"
+                        Visibility="Collapsed">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom"
+                                   Text="Completely optional: you can switch between the Guided Demo Wizard, Defaults, and Full Manual Sliders anytime."
+                                   FontSize="11"
+                                   Foreground="#759182"
+                                   TextWrapping="Wrap"
+                                   Margin="0,14,0,0" />
                         <StackPanel>
-                            <TextBlock Text="BEHAVIOR MODE, FILM PRESET &amp; RENDERER" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="Calm Ambient is selected by default for relaxed screensaver viewing. Switch to Canonical anytime for 1:1 authentic film speeds, density, and CRT glow."
-                                       Style="{StaticResource SectionHint}" />
+                            <Border Background="#132B1E"
+                                    BorderBrush="#00E676"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="8,3"
+                                    HorizontalAlignment="Left"
+                                    Margin="0,0,0,10">
+                                <TextBlock Text="WELCOME · CHOOSE HOW TO PROCEED"
+                                           FontSize="10.5"
+                                           FontWeight="Bold"
+                                           Foreground="#00E676" />
+                            </Border>
+
+                            <TextBlock Text="How would you like to set up MatrixCalmonical?"
+                                       FontSize="20"
+                                       FontWeight="Bold"
+                                       Foreground="#E8F3EC"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,6" />
+                            <TextBlock Text="Live GPU digital rain is already running on the left and your monitors have been probed automatically. Pick a guided live-rotating demo tour, keep peaceful factory defaults, or jump straight into manual controls."
+                                       FontSize="12"
+                                       Foreground="#9BC2AC"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,18" />
+
+                            <!-- Option 1: Interactive Demo & Setup Wizard -->
+                            <Button x:Name="WelcomeStartWizardButton"
+                                    Height="Auto"
+                                    Padding="16,14"
+                                    Margin="0,0,0,10"
+                                    HorizontalContentAlignment="Stretch"
+                                    Style="{StaticResource AccentOutlineButton}"
+                                    Click="WelcomeStartWizard_Click">
+                                <StackPanel HorizontalAlignment="Left">
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="✦ Launch Interactive Demo &amp; Setup Wizard"
+                                                   FontSize="14"
+                                                   FontWeight="Bold"
+                                                   Foreground="#00E676" />
+                                        <Border DockPanel.Dock="Right"
+                                                Background="#00C853"
+                                                CornerRadius="3"
+                                                Padding="6,1"
+                                                Margin="10,0,0,0">
+                                            <TextBlock Text="RECOMMENDED" FontSize="9.5" FontWeight="Bold" Foreground="#04140B" />
+                                        </Border>
+                                    </DockPanel>
+                                    <TextBlock Text="Automatically rotates through live GPU previews of pacing, all 16 Matrix &amp; Animatrix styles, glyph scales, CRT phosphor hues, and OLED/power options — click whatever catches your eye to dial everything in."
+                                               FontSize="11.5"
+                                               FontWeight="Normal"
+                                               Foreground="#D6ECE0"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Option 2: Full Default -->
+                            <Button x:Name="WelcomeUseDefaultsButton"
+                                    Height="Auto"
+                                    Padding="16,13"
+                                    Margin="0,0,0,10"
+                                    HorizontalContentAlignment="Stretch"
+                                    Style="{StaticResource DarkButton}"
+                                    Click="WelcomeUseDefaults_Click">
+                                <StackPanel HorizontalAlignment="Left">
+                                    <TextBlock Text="✓ Use Full Recommended Defaults (Calm Ambient Operator)"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#E8F3EC"
+                                               Margin="0,0,0,3" />
+                                    <TextBlock Text="Applies peaceful Calm Ambient 1999 Operator defaults with automatic per-monitor OLED burn-in protection and saves immediately — zero configuration needed."
+                                               FontSize="11.5"
+                                               Foreground="#8BA597"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Option 3: Full Manual -->
+                            <Button x:Name="WelcomeGoManualButton"
+                                    Height="Auto"
+                                    Padding="16,13"
+                                    HorizontalContentAlignment="Stretch"
+                                    Style="{StaticResource DarkButton}"
+                                    Click="WelcomeGoManual_Click">
+                                <StackPanel HorizontalAlignment="Left">
+                                    <TextBlock Text="⚙ Go Full Manual (Advanced Settings Studio)"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#E8F3EC"
+                                               Margin="0,0,0,3" />
+                                    <TextBlock Text="Dismiss this prompt and go straight to all 15 shader sliders, 1:1 Canonical toggle, custom HSL color wheels, and per-monitor overrides."
+                                               FontSize="11.5"
+                                               Foreground="#8BA597"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- 2. Interactive Auto-Rotating Demo & 6-Step Setup Wizard -->
+                <Border x:Name="InteractiveWizardPanel"
+                        Style="{StaticResource CardBorder}"
+                        Margin="0"
+                        Padding="14"
+                        Visibility="Collapsed">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Row 0: Step Breadcrumbs + Escape Actions (Defaults / Cancel to Manual) -->
+                        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Use Full Defaults"
+                                        Style="{StaticResource DarkButton}"
+                                        Height="28"
+                                        Padding="10,3"
+                                        FontSize="11.5"
+                                        ToolTip="Reset everything to recommended Calm Operator defaults and exit the wizard."
+                                        Click="WizardUseDefaults_Click"
+                                        Margin="0,0,6,0" />
+                                <Button Content="Cancel → Full Manual"
+                                        Style="{StaticResource DarkButton}"
+                                        Height="28"
+                                        Padding="10,3"
+                                        FontSize="11.5"
+                                        ToolTip="Exit the guided wizard and switch to the full manual Settings studio."
+                                        Click="WizardCancelToManual_Click" />
+                            </StackPanel>
+                            <WrapPanel x:Name="WizardStepTabsPanel" VerticalAlignment="Center">
+                                <Button x:Name="WizTab0" Content="1 · Pace" Tag="0" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab1" Content="2 · World" Tag="1" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab2" Content="3 · Scale" Tag="2" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab3" Content="4 · Color" Tag="3" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab4" Content="5 · OLED" Tag="4" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab5" Content="6 · Finish" Tag="5" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,0,2" Click="WizardStepTab_Click" />
+                            </WrapPanel>
+                        </DockPanel>
+
+                        <!-- Row 1: Auto-Rotate Turntable Controls -->
+                        <Border x:Name="WizardAutoRotateBar"
+                                Grid.Row="1"
+                                Background="#15251D"
+                                BorderBrush="#2A4A39"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="10,7"
+                                Margin="0,0,0,10">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="◀ Prev"
+                                            Style="{StaticResource DarkButton}"
+                                            Height="26"
+                                            Padding="9,2"
+                                            FontSize="11"
+                                            ToolTip="Preview the previous option on this step."
+                                            Click="WizardPrevOption_Click"
+                                            Margin="0,0,5,0" />
+                                    <Button Content="Next ▶"
+                                            Style="{StaticResource DarkButton}"
+                                            Height="26"
+                                            Padding="9,2"
+                                            FontSize="11"
+                                            ToolTip="Preview the next option on this step."
+                                            Click="WizardNextOption_Click" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="WizardAutoRotateButton"
+                                            Content="⟳ Auto-Rotate Demo: ON"
+                                            Style="{StaticResource AccentOutlineButton}"
+                                            Height="26"
+                                            Padding="10,2"
+                                            FontSize="11.5"
+                                            ToolTip="Toggle automatic live rotation through every option on the current step (3.6s per option)."
+                                            Click="WizardAutoRotateToggle_Click"
+                                            Margin="0,0,10,0" />
+                                    <TextBlock x:Name="WizardAutoRotateHintText"
+                                               Text="Cycling options live every 3.6s — click any card below to lock it in."
+                                               FontSize="11"
+                                               Foreground="#9BC2AC"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Row 2: Step Title & Subtitle -->
+                        <StackPanel Grid.Row="2" Margin="0,0,0,10">
+                            <TextBlock x:Name="WizardStepBadgeText"
+                                       Text="STEP 1 OF 6 · PACING &amp; ENERGY"
+                                       FontSize="11"
+                                       FontWeight="Bold"
+                                       Foreground="#00E676"
+                                       Margin="0,0,0,2" />
+                            <TextBlock x:Name="WizardStepTitleText"
+                                       Text="How calm or intense should the rain feel?"
+                                       FontSize="16"
+                                       FontWeight="Bold"
+                                       Foreground="#E8F3EC"
+                                       Margin="0,0,0,2" />
+                            <TextBlock x:Name="WizardStepSubtitleText"
+                                       Text="Watch each rhythm cycle live on the left, or click any card to lock in your preferred pace."
+                                       FontSize="11.5"
+                                       Foreground="#8BA597"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <!-- Row 3: Scrollable Step Content -->
+                        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                            <StackPanel>
+                                <!-- Preset Category Filter Pills (Step 2 only) -->
+                                <WrapPanel x:Name="WizardPresetFilterPanel" Margin="0,0,0,8" Visibility="Collapsed">
+                                    <Button x:Name="WizFilterAll" Content="All Worlds (16)" Tag="All" Style="{StaticResource AccentOutlineButton}" Height="26" Padding="10,2" FontSize="11" Margin="0,0,6,4" Click="WizardPresetFilter_Click" />
+                                    <Button x:Name="WizFilterFilms" Content="Matrix Films (5)" Tag="Films" Style="{StaticResource DarkButton}" Height="26" Padding="10,2" FontSize="11" Margin="0,0,6,4" Click="WizardPresetFilter_Click" />
+                                    <Button x:Name="WizFilterAnimatrix" Content="The Animatrix (3)" Tag="Animatrix" Style="{StaticResource DarkButton}" Height="26" Padding="10,2" FontSize="11" Margin="0,0,6,4" Click="WizardPresetFilter_Click" />
+                                    <Button x:Name="WizFilter3D" Content="3D Volumetric (4)" Tag="3D" Style="{StaticResource DarkButton}" Height="26" Padding="10,2" FontSize="11" Margin="0,0,6,4" Click="WizardPresetFilter_Click" />
+                                    <Button x:Name="WizFilterVariants" Content="Lore &amp; Variants (5)" Tag="Variants" Style="{StaticResource DarkButton}" Height="26" Padding="10,2" FontSize="11" Margin="0,0,0,4" Click="WizardPresetFilter_Click" />
+                                </WrapPanel>
+
+                                <!-- Choice Cards List (Steps 1–5) -->
+                                <ItemsControl x:Name="WizardCardsItemsControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Tag="{Binding Id}"
+                                                    Height="Auto"
+                                                    Padding="0"
+                                                    Margin="0,0,0,7"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Cursor="Hand"
+                                                    Click="WizardChoiceCard_Click">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <ContentPresenter />
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                                <Border Background="{Binding CardBg}"
+                                                        BorderBrush="{Binding CardBorder}"
+                                                        BorderThickness="{Binding CardBorderThickness}"
+                                                        CornerRadius="5"
+                                                        Padding="12,9">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="20" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding IndicatorGlyph}"
+                                                                   FontSize="13"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{Binding IndicatorBrush}"
+                                                                   VerticalAlignment="Center" />
+                                                        <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                                            <TextBlock Text="{Binding Title}"
+                                                                       FontSize="13"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#E8F3EC" />
+                                                            <TextBlock Text="{Binding Subtitle}"
+                                                                       FontSize="11"
+                                                                       Foreground="#94AEA0"
+                                                                       TextWrapping="Wrap"
+                                                                       Margin="0,2,0,0" />
+                                                        </StackPanel>
+                                                        <Border Grid.Column="2"
+                                                                Background="#1A3326"
+                                                                BorderBrush="#2E5440"
+                                                                BorderThickness="1"
+                                                                CornerRadius="3"
+                                                                Padding="6,2"
+                                                                VerticalAlignment="Top"
+                                                                Visibility="{Binding BadgeVisibility}">
+                                                            <TextBlock Text="{Binding Badge}"
+                                                                       FontSize="10"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#9CE6BE" />
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- Step 4 Typography Extras -->
+                                <Border x:Name="WizardTypographyExtrasPanel"
+                                        Background="#16211B"
+                                        BorderBrush="#263B2F"
+                                        BorderThickness="1"
+                                        CornerRadius="5"
+                                        Padding="11,9"
+                                        Margin="0,4,0,4"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="OPTIONAL TYPOGRAPHY MIX-AND-MATCH"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#00E676"
+                                                   Margin="0,0,0,6" />
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="165" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Glyph Alphabet Override" FontSize="12" />
+                                            <ComboBox Grid.Column="1"
+                                                      x:Name="WizardFontCombo"
+                                                      SelectedValuePath="Tag"
+                                                      SelectionChanged="WizardTypographyExtra_Changed">
+                                                <ComboBoxItem Content="Preset Default (Authentic film glyphs)" Tag="" />
+                                                <ComboBoxItem Content="Matrix Code — Classic 1999/2003 kana" Tag="matrixcode" />
+                                                <ComboBoxItem Content="Resurrections — 2021 sharp MSDF + glints" Tag="resurrections" />
+                                                <ComboBoxItem Content="Mega City — Revolutions skyline symbols" Tag="megacity" />
+                                                <ComboBoxItem Content="Coptic — Ancient Gnostic script" Tag="coptic" />
+                                                <ComboBoxItem Content="Gothic — Medieval runes" Tag="gothic" />
+                                                <ComboBoxItem Content="Huberfish A — Angular cipher" Tag="huberfishA" />
+                                                <ComboBoxItem Content="Huberfish D — Rounded alien cipher" Tag="huberfishD" />
+                                                <ComboBoxItem Content="NeoMatrixology — Minimalist blocks" Tag="neomatrixology" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <CheckBox x:Name="WizardMirrorCheck"
+                                                  Content="Mirror glyphs horizontally (authentic backwards katakana)"
+                                                  Checked="WizardTypographyExtra_Changed"
+                                                  Unchecked="WizardTypographyExtra_Changed" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Step 5 Auto Monitor Sleep (DPMS) Extras -->
+                                <Border x:Name="WizardSleepExtrasPanel"
+                                        Background="#16211B"
+                                        BorderBrush="#263B2F"
+                                        BorderThickness="1"
+                                        CornerRadius="5"
+                                        Padding="11,9"
+                                        Margin="0,4,0,4"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="AUTOMATIC MONITOR SLEEP TIMER (DPMS)"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#00E676"
+                                                   Margin="0,0,0,4" />
+                                        <TextBlock Text="Optionally put monitors into hardware standby after running the screensaver for a set time:"
+                                                   FontSize="11"
+                                                   Foreground="#8BA597"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,0,0,8" />
+                                        <WrapPanel>
+                                            <Button x:Name="WizSleep0" Content="Never (Continuous)" Tag="0" Style="{StaticResource AccentOutlineButton}" Height="28" Padding="11,3" FontSize="11.5" Margin="0,0,6,4" Click="WizardSleepPreset_Click" />
+                                            <Button x:Name="WizSleep15" Content="After 15 min" Tag="15" Style="{StaticResource DarkButton}" Height="28" Padding="11,3" FontSize="11.5" Margin="0,0,6,4" Click="WizardSleepPreset_Click" />
+                                            <Button x:Name="WizSleep30" Content="After 30 min" Tag="30" Style="{StaticResource DarkButton}" Height="28" Padding="11,3" FontSize="11.5" Margin="0,0,6,4" Click="WizardSleepPreset_Click" />
+                                            <Button x:Name="WizSleep60" Content="After 60 min" Tag="60" Style="{StaticResource DarkButton}" Height="28" Padding="11,3" FontSize="11.5" Margin="0,0,0,4" Click="WizardSleepPreset_Click" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Step 6 Final Summary & Activation -->
+                                <StackPanel x:Name="WizardSummaryPanel" Visibility="Collapsed">
+                                    <Border Background="#16211B"
+                                            BorderBrush="#2A4637"
+                                            BorderThickness="1"
+                                            CornerRadius="5"
+                                            Padding="14,10"
+                                            Margin="0,0,0,10">
+                                        <ItemsControl x:Name="WizardSummaryItemsControl">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="155" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding Label}"
+                                                                   FontSize="12"
+                                                                   Foreground="#8BA597" />
+                                                        <TextBlock Grid.Column="1"
+                                                                   Text="{Binding Value}"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#E8F3EC"
+                                                                   TextWrapping="Wrap" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Border>
+
+                                    <Border Background="#14291E"
+                                            BorderBrush="#00E676"
+                                            BorderThickness="1"
+                                            CornerRadius="5"
+                                            Padding="12,10"
+                                            Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <CheckBox x:Name="WizardRegisterScreensaverCheck"
+                                                      IsChecked="True"
+                                                      Content="Set MatrixCalmonical as my active Windows 11 Screensaver (zero UAC required)"
+                                                      FontWeight="SemiBold" />
+                                            <TextBlock Text="Registers per-user in HKCU\Control Panel\Desktop. You can unregister anytime via '--uninstall' or Windows Screen Saver Settings."
+                                                       Style="{StaticResource ControlHint}"
+                                                       Margin="22,2,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <WrapPanel>
+                                        <Button Content="Test Fullscreen Across All Monitors (/s)"
+                                                Style="{StaticResource AccentOutlineButton}"
+                                                Click="TestFullscreen_Click"
+                                                Margin="0,0,8,6" />
+                                        <Button Content="Keep Choices &amp; Open Full Manual Sliders"
+                                                Style="{StaticResource DarkButton}"
+                                                ToolTip="Keep everything you dialed in above and jump into the advanced slider studio for fine-grained adjustments."
+                                                Click="WizardOpenManualKeepChoices_Click"
+                                                Margin="0,0,0,6" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- Row 4: Wizard Step Footer -->
+                        <DockPanel Grid.Row="4" Margin="0,12,0,0">
+                            <Button x:Name="WizardPrevStepButton"
+                                    DockPanel.Dock="Left"
+                                    Content="← Previous Step"
+                                    Style="{StaticResource DarkButton}"
+                                    Click="WizardPrevStep_Click" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="WizardNextStepButton"
+                                        Content="Next Step →"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Click="WizardNextStep_Click" />
+                                <Button x:Name="WizardFinishButton"
+                                        Content="Save &amp; Finish ✓"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Visibility="Collapsed"
+                                        Click="WizardFinish_Click" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 3. Full Manual Settings Studio -->
+                <ScrollViewer x:Name="ManualSettingsScrollViewer" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                    <StackPanel>
+                        <!-- Film Preset & Behavior Mode -->
+                        <Border Style="{StaticResource CardBorder}">
+                            <StackPanel>
+                                <DockPanel LastChildFill="False" Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Left" Text="BEHAVIOR MODE, FILM PRESET &amp; RENDERER" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                                    <Button DockPanel.Dock="Right"
+                                            Content="✦ Guided Demo &amp; Setup Wizard"
+                                            Style="{StaticResource AccentOutlineButton}"
+                                            Height="26"
+                                            Padding="10,2"
+                                            FontSize="11"
+                                            ToolTip="Launch the interactive live-rotating Demo &amp; Setup Wizard to explore styles, speeds, colors, and OLED options."
+                                            Click="LaunchWizardButton_Click" />
+                                </DockPanel>
+                                <TextBlock Text="Calm Ambient is selected by default for relaxed screensaver viewing. Switch to Canonical anytime for 1:1 authentic film speeds, density, and CRT glow."
+                                           Style="{StaticResource SectionHint}" />
 
                             <!-- Prominent Calm vs Canonical Mode Selector -->
                             <Grid Margin="0,0,0,10">
@@ -855,10 +1382,11 @@
                     </Border>
                 </StackPanel>
             </ScrollViewer>
+            </Grid>
         </Grid>
 
-        <!-- Footer Bar -->
-        <DockPanel Grid.Row="1" Margin="0,12,0,0">
+        <!-- Footer Bar (Visible in Full Manual Studio) -->
+        <DockPanel x:Name="ManualFooterBar" Grid.Row="1" Margin="0,12,0,0">
             <TextBlock DockPanel.Dock="Left"
                        Text="Zero-daemon standalone .scr · Settings saved to %APPDATA%\MatrixCalmonical\config.json · Engine: Rezmason/matrix (MIT)"
                        FontSize="11"

@@ -4,8 +4,8 @@
 
 | Version | Supported | Target Platform |
 | :--- | :---: | :--- |
-| `1.3.x` | Yes | Windows 11 (`x64` & `ARM64`) |
-| `< 1.3.0` | Upgrade recommended | Windows 11 |
+| `1.4.x` | Yes | Windows 11 (`x64` & `ARM64`) |
+| `< 1.4.0` | Upgrade recommended | Windows 11 |
 
 ---
 

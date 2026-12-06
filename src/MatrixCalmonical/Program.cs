@@ -45,7 +45,7 @@ internal static class Program
             LaunchMode.Install => RunCliInstall(install: true),
             LaunchMode.Uninstall => RunCliInstall(install: false),
             LaunchMode.Version => RunCliVersion(),
-            _ => RunConfigWindow(parsed.TargetHwnd)
+            _ => RunConfigWindow(parsed.TargetHwnd, parsed.OpenWizard)
         };
 
         // Guarantee zero lingering background COM/WebView2/SystemEvents threads once the UI or CLI session completes.
@@ -63,7 +63,13 @@ internal static class Program
         Version
     }
 
-    internal sealed record ParsedArgs(LaunchMode Mode, IntPtr TargetHwnd, bool SelfTest, bool SimulateOled, string? CapturePreviewsDir);
+    internal sealed record ParsedArgs(
+        LaunchMode Mode,
+        IntPtr TargetHwnd,
+        bool SelfTest,
+        bool SimulateOled,
+        string? CapturePreviewsDir,
+        bool OpenWizard = false);
 
     internal static ParsedArgs ParseArguments(string[] args)
     {
@@ -71,6 +77,7 @@ internal static class Program
         IntPtr hwnd = IntPtr.Zero;
         bool selfTest = false;
         bool simulateOled = false;
+        bool openWizard = false;
         string? capturePreviewsDir = null;
 
         for (int i = 0; i < args.Length; i++)
@@ -81,6 +88,12 @@ internal static class Program
             if (lower == "--self-test")
             {
                 selfTest = true;
+                continue;
+            }
+            if (lower is "--wizard" or "--demo")
+            {
+                mode = LaunchMode.Config;
+                openWizard = true;
                 continue;
             }
             if (lower == "--capture-previews" && i + 1 < args.Length)
@@ -127,7 +140,7 @@ internal static class Program
             }
         }
 
-        return new ParsedArgs(mode, hwnd, selfTest, simulateOled, capturePreviewsDir);
+        return new ParsedArgs(mode, hwnd, selfTest, simulateOled, capturePreviewsDir, openWizard);
     }
 
     private static int RunCliVersion()
@@ -209,7 +222,7 @@ internal static class Program
         return IntPtr.Zero;
     }
 
-    private static int RunConfigWindow(IntPtr ownerHwnd)
+    private static int RunConfigWindow(IntPtr ownerHwnd, bool openWizard = false)
     {
         var wpfApp = System.Windows.Application.Current
             ?? new System.Windows.Application
@@ -229,7 +242,7 @@ internal static class Program
             }
             catch { }
         };
-        var window = new ConfigWindow(ownerHwnd);
+        var window = new ConfigWindow(ownerHwnd, enablePreload: true, forceWizardOnOpen: openWizard);
         return wpfApp.Run(window);
     }
 
@@ -391,6 +404,7 @@ internal static class Program
     private sealed record ConfigUiVerificationResult(
         bool Ok,
         int MonitorCardsRendered,
+        int WizardStepsVerified,
         string VersionBadge,
         string BuildStamp,
         string? Error);
@@ -421,6 +435,35 @@ internal static class Program
             int presetCount = win.PresetCombo.Items.Count;
             string versionBadge = win.VersionBadgeText.Text;
             string buildStamp = win.BuildStampText.Text;
+
+            // Verify First-Launch Welcome surface + 6-Step Interactive Demo Wizard surface switching
+            win.SwitchSurfaceMode(ConfigSurfaceMode.WelcomeChoice);
+            bool welcomeOk = win.WelcomeChoicePanel.Visibility == System.Windows.Visibility.Visible &&
+                             win.ManualSettingsScrollViewer.Visibility == System.Windows.Visibility.Collapsed;
+
+            win.EnterWizardMode(startAutoRotate: false);
+            int wizardStepsOk = 0;
+            for (int step = 0; step < DemoWizardCatalog.TotalSteps; step++)
+            {
+                if (step > 0)
+                {
+                    win.WizardState.CurrentStep = (WizardStepId)step;
+                    win.EnterWizardStepForVerification((WizardStepId)step);
+                }
+
+                bool stepValid = step < DemoWizardCatalog.TotalSteps - 1
+                    ? win.WizardCardsItemsControl.Items.Count > 0
+                    : win.WizardSummaryItemsControl.Items.Count == 6;
+                if (stepValid)
+                {
+                    wizardStepsOk++;
+                }
+            }
+
+            win.SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
+            bool manualRestoredOk = win.ManualSettingsScrollViewer.Visibility == System.Windows.Visibility.Visible &&
+                                    win.InteractiveWizardPanel.Visibility == System.Windows.Visibility.Collapsed;
+
             win.Close();
             win.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
@@ -428,16 +471,18 @@ internal static class Program
                            !string.IsNullOrWhiteSpace(buildStamp) &&
                            !buildStamp.Contains("unavailable", StringComparison.OrdinalIgnoreCase);
             bool presetsOk = presetCount == SaverConfig.CanonicalPresets.Count;
-            bool ok = cards > 0 && stampOk && presetsOk;
+            bool wizardOk = welcomeOk && wizardStepsOk == DemoWizardCatalog.TotalSteps && manualRestoredOk;
+            bool ok = cards > 0 && stampOk && presetsOk && wizardOk;
             string? err = cards <= 0
                 ? "No monitor cards rendered."
                 : (!stampOk ? $"Invalid build stamp: '{versionBadge}' / '{buildStamp}'"
-                : (!presetsOk ? $"PresetCombo count {presetCount} != {SaverConfig.CanonicalPresets.Count}" : null));
-            return new ConfigUiVerificationResult(ok, cards, versionBadge, buildStamp, err);
+                : (!presetsOk ? $"PresetCombo count {presetCount} != {SaverConfig.CanonicalPresets.Count}"
+                : (!wizardOk ? $"Wizard/Welcome surface check failed (welcome={welcomeOk}, steps={wizardStepsOk}/{DemoWizardCatalog.TotalSteps}, manual={manualRestoredOk})" : null)));
+            return new ConfigUiVerificationResult(ok, cards, wizardStepsOk, versionBadge, buildStamp, err);
         }
         catch (Exception ex)
         {
-            return new ConfigUiVerificationResult(false, 0, "", "", ex.ToString());
+            return new ConfigUiVerificationResult(false, 0, 0, "", "", ex.ToString());
         }
     }
 
