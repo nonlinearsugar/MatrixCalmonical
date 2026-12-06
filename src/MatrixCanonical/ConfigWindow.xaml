@@ -237,10 +237,34 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" Margin="0,0,0,2">
-                    <TextBlock Text="MATRIX CANONICAL"
-                               FontSize="18"
-                               FontWeight="Bold"
-                               Foreground="#00E676" />
+                    <DockPanel LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="MATRIX CANONICAL"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#00E676"
+                                   VerticalAlignment="Center" />
+                        <Border x:Name="VersionBadgeBorder"
+                                DockPanel.Dock="Right"
+                                Background="#132219"
+                                BorderBrush="#263B2F"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="7,2"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="VersionBadgeText"
+                                       Text="v1.1.6"
+                                       FontFamily="Consolas"
+                                       FontSize="11"
+                                       Foreground="#A8DBC0" />
+                        </Border>
+                    </DockPanel>
+                    <TextBlock x:Name="BuildStampText"
+                               Text="Build: —"
+                               FontFamily="Consolas"
+                               FontSize="11"
+                               Foreground="#9BC2AC"
+                               Margin="0,2,0,1" />
                     <TextBlock Text="Live GPU preview · adjustments apply instantly as you tune them"
                                FontSize="11"
                                Foreground="#8BA597" />

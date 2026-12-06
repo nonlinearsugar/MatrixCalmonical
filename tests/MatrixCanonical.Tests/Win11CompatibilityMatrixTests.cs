@@ -871,4 +871,30 @@ public sealed class Win11CompatibilityMatrixTests
         using var reacquired = ScreensaverRunner.TryAcquireActiveSaverMutex(scopedMutex);
         Assert.NotNull(reacquired);
     }
+
+    [Fact]
+    public void BuildInfo_EmbedsAndFormatsVersionBuildDateAndBuildTime()
+    {
+        var est = TimeZoneInfo.CreateCustomTimeZone("TestEST", TimeSpan.FromHours(-5), "TestEST", "TestEST");
+        var formatted = BuildInfo.FormatMetadata(
+            "1.1.6+0a93599abcdef",
+            new Version(1, 1, 6, 0),
+            "2026-12-06T20:30:45Z",
+            est);
+
+        Assert.Equal("1.1.6", formatted.Version);
+        Assert.Equal("0a93599", formatted.CommitShortSha);
+        Assert.Equal("2026-12-06", formatted.BuildDateLocal);
+        Assert.Equal("15:30:45", formatted.BuildTimeLocal);
+        Assert.Equal("-05:00", formatted.UtcOffsetText);
+        Assert.Equal("v1.1.6 (0a93599)", formatted.VersionBadgeText);
+        Assert.Equal("Build: 2026-12-06 · 15:30:45 (-05:00)", formatted.BuildStampLine);
+
+        // Verify the compiled MatrixCanonical assembly actually carries the MSBuild BuildTimestampUtc metadata
+        var live = BuildInfo.Current;
+        Assert.False(string.IsNullOrWhiteSpace(live.Version));
+        Assert.NotEqual("unknown", live.BuildDateLocal);
+        Assert.NotEqual("unknown", live.BuildTimeLocal);
+        Assert.DoesNotContain("unavailable", live.BuildStampLine, StringComparison.OrdinalIgnoreCase);
+    }
 }

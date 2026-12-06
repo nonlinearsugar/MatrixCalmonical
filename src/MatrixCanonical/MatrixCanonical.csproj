@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MatrixCanonical</AssemblyName>
     <RootNamespace>MatrixCanonical</RootNamespace>
-    <Version>1.1.5</Version>
+    <Version>1.1.6</Version>
     <Authors>nonlinearsugar</Authors>
     <Company>nonlinearsugar</Company>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -34,6 +34,18 @@
     <EmbeddedResource Include="Assets\EngineBundle.zip" LogicalName="MatrixCanonical.Assets.EngineBundle.zip" />
     <EmbeddedResource Include="Assets\EngineBundle.sha256" LogicalName="MatrixCanonical.Assets.EngineBundle.sha256" />
   </ItemGroup>
+
+  <Target Name="EmbedBuildTimestamp" BeforeTargets="CoreGenerateAssemblyInfo;GetAssemblyAttributes">
+    <PropertyGroup>
+      <_BuildTimestampUtc>$([System.DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))</_BuildTimestampUtc>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>BuildTimestampUtc</_Parameter1>
+        <_Parameter2>$(_BuildTimestampUtc)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 
   <Target Name="PackEngineBundle" BeforeTargets="BeforeBuild;PrepareResources">
     <PropertyGroup>

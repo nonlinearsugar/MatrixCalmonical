@@ -390,6 +390,8 @@ internal static class Program
     private sealed record ConfigUiVerificationResult(
         bool Ok,
         int MonitorCardsRendered,
+        string VersionBadge,
+        string BuildStamp,
         string? Error);
 
     private static ConfigUiVerificationResult RunOffscreenConfigUiCheck()
@@ -415,15 +417,23 @@ internal static class Program
             win.Show();
             win.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             int cards = win.MonitorsItemsControl.Items.Count;
+            string versionBadge = win.VersionBadgeText.Text;
+            string buildStamp = win.BuildStampText.Text;
             win.Close();
             win.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
-            bool ok = cards > 0;
-            return new ConfigUiVerificationResult(ok, cards, ok ? null : "No monitor cards rendered.");
+            bool stampOk = !string.IsNullOrWhiteSpace(versionBadge) &&
+                           !string.IsNullOrWhiteSpace(buildStamp) &&
+                           !buildStamp.Contains("unavailable", StringComparison.OrdinalIgnoreCase);
+            bool ok = cards > 0 && stampOk;
+            string? err = cards <= 0
+                ? "No monitor cards rendered."
+                : (!stampOk ? $"Invalid build stamp: '{versionBadge}' / '{buildStamp}'" : null);
+            return new ConfigUiVerificationResult(ok, cards, versionBadge, buildStamp, err);
         }
         catch (Exception ex)
         {
-            return new ConfigUiVerificationResult(false, 0, ex.ToString());
+            return new ConfigUiVerificationResult(false, 0, "", "", ex.ToString());
         }
     }
 

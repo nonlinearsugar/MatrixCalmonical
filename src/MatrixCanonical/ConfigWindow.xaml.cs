@@ -63,6 +63,13 @@ public partial class ConfigWindow : Window
         _suppressEvents = true;
         InitializeComponent();
 
+        var buildMeta = BuildInfo.Current;
+        Title = $"MatrixCanonical v{buildMeta.Version} — Screensaver Settings";
+        VersionBadgeText.Text = buildMeta.VersionBadgeText;
+        VersionBadgeBorder.ToolTip = buildMeta.FullTooltipText;
+        BuildStampText.Text = buildMeta.BuildStampLine;
+        BuildStampText.ToolTip = buildMeta.FullTooltipText;
+
         _workingConfig = SaverConfig.Load();
 
         if (_enablePreload)
