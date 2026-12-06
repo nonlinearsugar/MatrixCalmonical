@@ -1,0 +1,111 @@
+# Changelog
+
+All notable changes to **MatrixCanonical** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.1.6] - 2026-12-06
+
+### Added
+- **Settings UI Build Metadata Stamp:** Embedded exact UTC compile timestamps into assembly metadata (`[AssemblyMetadata("BuildTimestampUtc", ...)]`) via MSBuild so build dates and times survive `PublishSingleFile` bundling and file copies (`BuildInfo.cs`).
+- **Header Version Badge & Timestamp Line:** Added a monospace version/commit badge (`vX.Y.Z (shortSha)`), local build date/time with UTC offset (`Build: YYYY-MM-DD · HH:MM:SS (±HH:MM)`), full UTC/local hover tooltip, and versioned window title in `/c` Settings (`ConfigWindow.xaml`, `ConfigWindow.xaml.cs`).
+- **Automated Stamp Verification:** Extended `--self-test` (`ConfigUiVerificationResult`) and `Win11CompatibilityMatrixTests` (`106` total xUnit tests) to verify embedded build metadata and rendered UI stamp text in CI.
+
+---
+
+## [1.1.5] - 2026-12-06
+
+### Changed
+- **O(1) Frame Catch-Up & Shader Clamping (`PATCH_REV=9`):** Replaced linear `while` frame catch-up loops in WebGL (`js/regl/main.js`) and WebGPU (`js/webgpu/main.js`) with O(1) modular arithmetic to prevent post-sleep stalls; clamped sub-pixel canvas, FBO mip pyramids, and WebGPU `dispatchWorkgroups` counts to `>= 1`, and clamped WGSL `gridCoord` indices within storage buffer bounds.
+- **Strict Compiler Warning Gate:** Enabled `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` directly in `MatrixCanonical.csproj`, `release.yml`, and `Run-SemiannualRefresh.ps1`, and switched CI process runners to concurrent async `StandardOutput`/`StandardError` pipe draining before `WaitForExit()`.
+
+### Fixed
+- **Windows 11 Display, DXGI & Auto Color Management (ACM) Edge Cases:**
+  - Distinguished Windows 11 ACM (`WideColorEnforced` SDR) from true BT.2020 PQ HDR when DXGI output matching falls back (`PanelDetector.cs`).
+  - Handled Clone/Duplicate multi-target GDI topologies safely by applying OLED protection whenever any cloned target on the shared source is OLED.
+  - Deduplicated multi-adapter `HMONITOR` entries deterministically and sanitized `NaN`, `Infinity`, negative, or out-of-range luminance floats reported by buggy GPU/monitor firmware (`DxgiProbe.cs`).
+  - Filtered zero-area virtual/ghost monitors and truncated EDID `0xFC` monitor names cleanly at `\0`, `\r`, or `\n`.
+- **WebGL / WebGPU Context & Device Loss Recovery:**
+  - Fixed WebGPU background preloader paths (`bloomBlur.wgsl` and `bloomCombine.wgsl` instead of non-existent `bloomPass.wgsl`) and null-guarded `navigator.gpu`, `requestAdapter()`, `requestDevice()`, and `isRunningSwiftShader()`.
+  - Added `webglcontextlost`/`webglcontextrestored` and WebGPU `device.lost` recovery hooks paired with a 60-second sliding-window recovery budget (`TryConsumePreviewRecoveryBudget`) in `/c` and `/s`.
+- **Lifecycle, Concurrency & File-Lock Resilience:**
+  - Rewrote `ScreensaverRunner.TryAcquireActiveSaverMutex` (`ActiveSaverLease`) with an in-process non-reentrant dictionary + dedicated background mutex-owner thread so async continuations (`Test Fullscreen` and low-core ThreadPool work-stealing) never hit same-thread Win32 `Mutex` re-entrancy or cross-thread `ReleaseMutex` failures.
+  - Added monotonic generation guards across async WebView2 attach and warm-pool activation (`CanRevealAfterWarmActivation`), suppressed false exits on DPMS `SC_MONITORPOWER` `DisplaySettingsChanged` events, and hooked `PowerModes.Suspend` + `SessionEnding` for deterministic teardown.
+  - Added 24-file `CoreSentinelFiles` bundle integrity verification with Windows Defender directory-lock retries (`EngineExtractor.cs`), `NaN`-safe config clamping (`ClampFinite`), temp `UserDataFolder` fallback (`WebViewEnvironmentHost.cs`), and DPI-scaled glyph cells in `/p` (`MiniPreviewHost.cs`).
+
+### Added
+- **Windows 11 Compatibility Matrix Suite:** Added 51 simulated hardware/software compatibility and regression tests in `Win11CompatibilityMatrixTests.cs` (`105` total tests in `v1.1.5`).
+
+---
+
+## [1.1.4] - 2026-12-06
+
+### Changed
+- **Unified 2D OLED Protection Across All 2D Presets:** Updated `ShaderProfileBuilder` so all six 2D presets (`operator`, `classic`, `megacity`, `resurrections`, `nightmare`, `paradise`) preserve canonical 2D shader coordinates on OLED displays via irrational 2D Lissajous pixel-orbiting (`Oled2dLissajousOrbit`) plus SDR/HDR luminance and bloom caps, reserving 3D volumetric camera drift (`Oled3dVolumetricDrift`) exclusively for the `3d` preset. Mixed OLED + IPS/VA multi-monitor setups now always render matching preset geometry.
+
+### Fixed
+- **Paradise Polar & Nightmare Slanted Geometry on OLED:** Fixed an issue where forcing `volumetric=true` on OLED bypassed `isPolar` (`paradise` radial sunburst dome) and `slant` (`nightmare` 22.5° diagonal rain) in `rainPass.frag.glsl` / `rainPass.wgsl`, causing unexpected 3D zoom-in fly-through.
+- **EDID Prefix Collision on MSI Curved VA Monitors:** Replaced short substring OLED tokens (such as `"342C"` and `"AW2725"`, which false-positived on `MSI MAG 342CQR` / `MAG 342CQR E2` VA LCDs and `AW2725QF` IPS) with exact model codes (`"MEG 342C"`, `"AW2725DF"`, `"AW2725Q"`, etc.) enforced by alphanumeric token-boundary matching (`ContainsBoundedModelToken`), added explicit VA/IPS exclusions (`342CQR`, `342CQPV`, `AW2725QF`, `AW2725DM`), and tightened the DXGI HDR ABL heuristic (`MaxLuminance >= 450` nits and peak/full-frame ratio `>= 1.75x`).
+- **`desk.cpl` Cross-Process Owner Deadlock:** Removed cross-process `GWLP_HWNDPARENT` owner assignment in `ConfigWindow.OnSourceInitialized` when launched via `desk.cpl` (`/c:<HWND>`), centering over the launcher rectangle instead so closing Settings never deadlocks against `desk.cpl`'s blocked `WaitForSingleObject` UI thread; hardened `/p` child teardown (`WS_EX_NOPARENTNOTIFY` + `WM_CLOSE`/`WM_DESTROY` exit).
+
+---
+
+## [1.1.3] - 2026-12-06
+
+### Fixed
+- **Bounded WebView2 Crash-Recovery Budget:** Fixed `SaverForm.AttachWebViewAsync` resetting `_processRecoveryAttempts` on recovery re-attaches, enforcing a strict 2-recovery-per-60s budget (`ClassifyProcessFailure`: `Ignore` for utility/plugin exits, `Reload` for renderer/GPU resets, `RecreateWebView` for browser process exits).
+- **Settings Preview Browser Crash Recovery:** Replaced the dead WPF `WebView2` control (`RecreatePreviewWebView`) before re-initializing with a new `CoreWebView2Environment` after a browser process crash, and guarded `WebViewEnvironmentHost.InvalidateEnvironment` by instance reference so sibling screens cannot evict an already-recreated environment.
+- **Non-Committing Fullscreen Test (`/c`):** Changed **Test Fullscreen (/s)** to run against an in-memory `SaverConfig.Clone()` snapshot (`SaverForm.SessionConfig`) rather than saving to `config.json`, preserving **Cancel** semantics.
+- **Single Cancelable `requestAnimationFrame` Loops (`PATCH_REV=8`):** Replaced boolean flags with cancelable `requestAnimationFrame` handles in both the OLED Lissajous orbit script and WebGPU `renderLoop` so rapid pause/resume cycles can never fork duplicate render loops.
+- **Resilient Config, Installer & Extractor Operations:** Made config version migration saves best-effort, added transient sharing-violation retries in `SaverConfig.Save()`, added `ERROR_INSUFFICIENT_BUFFER` retry loops around `QueryDisplayConfig`, staged installer `.scr` copies atomically with rollback, ordered extractor stamp writes last, swept orphaned staging directories, and added silent cursor-restoring crash guards in `/s`.
+
+---
+
+## [1.1.2] - 2026-12-06
+
+### Added
+- **Zero-UAC Per-User Screensaver Installer (`ScreensaverInstaller.cs`):** Added `--install` and `--uninstall` CLI flags plus a **Set as Screensaver** button in `/c` Settings to copy and register `MatrixCanonical.scr` under `HKCU\Control Panel\Desktop` (with 8.3 short/long path resolution for `%USERPROFILE%` paths containing spaces) without requiring Administrator privileges.
+- **Version Flag & Unit Test Suite:** Added `--version` (`-v`) CLI output and introduced the `MatrixCanonical.Tests` xUnit test project (`CoreUnitTests.cs`), wired into GitHub Actions CI.
+
+### Fixed
+- **Crash, Sleep & Session Lifecycle Hardening:** Added `CoreWebView2.ProcessFailed` recovery, `SystemEvents.DisplaySettingsChanged` and `SessionSwitch` teardown hooks, WebView pause before `SC_MONITORPOWER` DPMS blanking, Evergreen WebView2 Runtime availability checks, and atomic single-fire `WH_KEYBOARD_LL`/`WH_MOUSE_LL` exit dispatch.
+- **GPU & GDI Resource Hygiene (`PATCH_REV=7`):** Halted `tickOrbit` `requestAnimationFrame` callbacks while standby/paused, evicted failed texture/shader promises from cache instead of poison-caching, reused `drawToScreen` across hot-swaps, cached GDI+ brushes/glyph strings in `/p` (`MiniPreviewHost`), added cross-process `Local\MatrixCanonical_EngineExtract` mutex + Zip-Slip path validation, and SHA-pinned third-party GitHub Actions.
+
+---
+
+## [1.1.1] - 2026-12-06
+
+### Security & Provenance
+- **SLSA Build Provenance Attestations:** Integrated `actions/attest@v4` into `.github/workflows/release.yml` (`id-token: write`, `attestations: write`) to generate cryptographic Sigstore/GitHub Artifact Attestations for both `MatrixCanonical-win-x64.scr` and `MatrixCanonical-win-arm64.scr`, verifiable offline/CLI via `gh attestation verify`.
+
+---
+
+## [1.1.0] - 2026-12-05
+
+### Changed
+- **.NET 10 LTS Runtime Upgrade:** Migrated target framework to `net10.0-windows` (`.NET 10 LTS`) and updated `Microsoft.Web.WebView2` to `1.0.4370.26`.
+
+### Added
+- **Automated Semiannual Maintenance Workflow:** Added `VENDOR_PIN.json`, `scripts/Run-SemiannualRefresh.ps1`, and `.github/workflows/semiannual-update.yml` to audit `.NET 10 SDK`, `Microsoft.Web.WebView2`, upstream `Rezmason/matrix`, and GitHub Actions drift twice yearly, run full `win-x64`/`win-arm64` builds and headless WebGL self-tests, and open a verified maintenance PR.
+
+---
+
+## [1.0.0] - 2026-12-05
+
+### Added
+- **Initial Release of MatrixCanonical:** Standalone, zero-daemon, 100% offline single-file Windows `.scr` screensaver (`win-x64` & `win-arm64`) powered by Jeremy Sachs' MIT-licensed [`Rezmason/matrix`](https://github.com/Rezmason/matrix) shader engine.
+- **120Hz+ Multi-Monitor VSync & PerMonitorV2 DPI Calibration:** Borderless physical-pixel WinForms WebView2 hosts sharing one GPU environment per power profile, unlocked against background frame throttling, with uniform physical glyph sizing across 16:9, 21:9, and 32:9 displays.
+- **Hardware-Probed Per-Monitor OLED Burn-In Protection:** 4-tier detection waterfall (User/CLI override -> DisplayID 2.x `Tag 0x21` -> EDID `0xFC` & DisplayConfig names with Mini-LED exclusions -> DXGI `IDXGIOutput6::GetDesc1` HDR ABL heuristic) applying irrational Lissajous pixel-orbiting, 3D volumetric drift, bloom caps, and calibrated SDR/HDR luminance limits.
+- **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
+- **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
+
+[1.1.6]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.5...v1.1.6
+[1.1.5]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.3...v1.1.4
+[1.1.3]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.2...v1.1.3
+[1.1.2]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/nonlinearsugar/MatrixCanonical/releases/tag/v1.0.0

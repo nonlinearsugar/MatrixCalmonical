@@ -98,6 +98,40 @@ $pin.lastMaintenanceDate = $todayUtc
 [System.IO.File]::WriteAllText($manifestPath, $manifestText, [System.Text.UTF8Encoding]::new($false))
 [System.IO.File]::WriteAllText($pinPath, (($pin | ConvertTo-Json -Depth 4) + "`n"), [System.Text.UTF8Encoding]::new($false))
 
+$changelogPath = Join-Path $repoRoot "CHANGELOG.md"
+if (Test-Path $changelogPath) {
+    $clText = [System.IO.File]::ReadAllText($changelogPath, [System.Text.Encoding]::UTF8) -replace "`r`n", "`n"
+    if ($clText -notmatch ("(?m)^## \[" + [regex]::Escape($nextVersion) + "\]")) {
+        $clBullets = [System.Collections.Generic.List[string]]::new()
+        $clBullets.Add("## [$nextVersion] - $todayUtc")
+        $clBullets.Add("")
+        $clBullets.Add("### Changed")
+        $clBullets.Add("- **Semiannual Dependency & SDK Refresh:** Verified single-file ``win-x64`` and ``win-arm64`` builds on ``.NET SDK $currentSdk``.")
+        if ($wv2Updated) {
+            $clBullets.Add("- **Microsoft.Web.WebView2:** Updated from ``$oldWv2`` to ``$latestWv2``.")
+        } else {
+            $clBullets.Add("- **Microsoft.Web.WebView2:** Confirmed latest stable ``$latestWv2``.")
+        }
+        if ($rezmasonUpdated) {
+            $clBullets.Add("- **Rezmason/matrix Upstream Sync:** Updated pinned commit from ``$($oldPin.Substring(0,7))`` to ``$($latestUpstreamSha.Substring(0,7))`` ($latestUpstreamDate).")
+        }
+        $clBullets.Add("")
+        $clBullets.Add("---")
+        $clBullets.Add("")
+        $newSection = ($clBullets -join "`n")
+        $firstHeadingIdx = $clText.IndexOf("`n## [")
+        if ($firstHeadingIdx -ge 0) {
+            $clText = $clText.Substring(0, $firstHeadingIdx + 1) + $newSection + $clText.Substring($firstHeadingIdx + 1)
+        }
+        $compareLink = "[$nextVersion]: https://github.com/nonlinearsugar/MatrixCanonical/compare/v$oldVersion...v$nextVersion`n"
+        $firstLinkMatch = [regex]::Match($clText, "(?m)^\[\d+\.\d+\.\d+\]:\s*https://")
+        if ($firstLinkMatch.Success) {
+            $clText = $clText.Substring(0, $firstLinkMatch.Index) + $compareLink + $clText.Substring($firstLinkMatch.Index)
+        }
+        [System.IO.File]::WriteAllText($changelogPath, $clText, [System.Text.UTF8Encoding]::new($false))
+    }
+}
+
 # 4. Check GitHub Actions major version drift across workflows
 $actionRefs = @{}
 foreach ($wf in (Get-ChildItem -Path (Join-Path $repoRoot ".github\workflows") -Filter "*.yml" -File)) {
