@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows.Forms;
@@ -39,20 +40,26 @@ internal static class Program
         {
             LaunchMode.Screensaver => ScreensaverRunner.Run(parsed.SimulateOled),
             LaunchMode.Preview => MiniPreviewHost.Run(parsed.TargetHwnd),
+            LaunchMode.Install => RunCliInstall(install: true),
+            LaunchMode.Uninstall => RunCliInstall(install: false),
+            LaunchMode.Version => RunCliVersion(),
             _ => RunConfigWindow(parsed.TargetHwnd)
         };
     }
 
-    private enum LaunchMode
+    internal enum LaunchMode
     {
         Config,
         Screensaver,
-        Preview
+        Preview,
+        Install,
+        Uninstall,
+        Version
     }
 
-    private sealed record ParsedArgs(LaunchMode Mode, IntPtr TargetHwnd, bool SelfTest, bool SimulateOled, string? CapturePreviewsDir);
+    internal sealed record ParsedArgs(LaunchMode Mode, IntPtr TargetHwnd, bool SelfTest, bool SimulateOled, string? CapturePreviewsDir);
 
-    private static ParsedArgs ParseArguments(string[] args)
+    internal static ParsedArgs ParseArguments(string[] args)
     {
         LaunchMode mode = LaunchMode.Config;
         IntPtr hwnd = IntPtr.Zero;
@@ -80,6 +87,21 @@ internal static class Program
                 simulateOled = true;
                 continue;
             }
+            if (lower == "--install")
+            {
+                mode = LaunchMode.Install;
+                continue;
+            }
+            if (lower == "--uninstall")
+            {
+                mode = LaunchMode.Uninstall;
+                continue;
+            }
+            if (lower is "--version" or "-v")
+            {
+                mode = LaunchMode.Version;
+                continue;
+            }
             if (lower is "/s" or "-s")
             {
                 mode = LaunchMode.Screensaver;
@@ -100,6 +122,36 @@ internal static class Program
         }
 
         return new ParsedArgs(mode, hwnd, selfTest, simulateOled, capturePreviewsDir);
+    }
+
+    private static int RunCliVersion()
+    {
+        if (!Console.IsOutputRedirected)
+        {
+            NativeWin32.AttachConsole(NativeWin32.ATTACH_PARENT_PROCESS);
+        }
+
+        var asm = typeof(Program).Assembly;
+        string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        string ver = !string.IsNullOrWhiteSpace(infoVer)
+            ? infoVer.Split('+')[0]
+            : (asm.GetName().Version?.ToString(3) ?? "1.1.1");
+        Console.WriteLine($"MatrixCanonical {ver}");
+        return 0;
+    }
+
+    private static int RunCliInstall(bool install)
+    {
+        if (!Console.IsOutputRedirected)
+        {
+            NativeWin32.AttachConsole(NativeWin32.ATTACH_PARENT_PROCESS);
+        }
+
+        var res = install
+            ? ScreensaverInstaller.InstallCurrentUser()
+            : ScreensaverInstaller.UninstallCurrentUser();
+        Console.WriteLine(res.Message);
+        return res.Success ? 0 : 1;
     }
 
     private static IntPtr ParseTrailingHwnd(string arg, string[] allArgs, ref int index)

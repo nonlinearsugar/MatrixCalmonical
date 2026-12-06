@@ -6,13 +6,15 @@ namespace MatrixCanonical;
 public sealed class MiniPreviewHost : Form
 {
     private const string GlyphSet = "ﾊﾐﾋｰｳｼﾅﾓﾆｻﾜﾂｵﾘｱﾎﾃﾏｹﾒｴｶｷﾑﾕﾗｾﾈｽﾀﾇﾍ012345789Z";
+    private const int TrailLen = 9;
+    private static readonly string[] GlyphStrings = [.. GlyphSet.Select(static c => c.ToString())];
 
     private readonly IntPtr _parentHwnd;
     private readonly System.Windows.Forms.Timer _renderTimer;
     private readonly System.Windows.Forms.Timer _parentWatchTimer;
     private readonly Random _rng = new();
-    private readonly Color _headColor;
-    private readonly Color _tailColor;
+    private readonly Font _glyphFont;
+    private readonly SolidBrush[] _trailBrushes;
 
     private float[] _drops = [];
     private float[] _speeds = [];
@@ -21,8 +23,13 @@ public sealed class MiniPreviewHost : Form
     private MiniPreviewHost(IntPtr parentHwnd, Color headColor, Color tailColor)
     {
         _parentHwnd = parentHwnd;
-        _headColor = headColor;
-        _tailColor = tailColor;
+        _glyphFont = new Font("Consolas", 7f, FontStyle.Bold);
+        _trailBrushes = new SolidBrush[TrailLen];
+        _trailBrushes[0] = new SolidBrush(headColor);
+        for (int t = 1; t < TrailLen; t++)
+        {
+            _trailBrushes[t] = new SolidBrush(Color.FromArgb(Math.Max(20, 235 - t * 24), tailColor));
+        }
 
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -126,16 +133,15 @@ public sealed class MiniPreviewHost : Form
             return;
         }
 
-        using var font = new Font("Consolas", 7f, FontStyle.Bold);
         const int colWidth = 8;
         const int rowHeight = 9;
-        const int trailLen = 9;
+        int tickBucket = Environment.TickCount / 280;
 
         for (int col = 0; col < _colCount; col++)
         {
             int headRow = (int)_drops[col];
             int x = col * colWidth;
-            for (int t = 0; t < trailLen; t++)
+            for (int t = 0; t < TrailLen; t++)
             {
                 int row = headRow - t;
                 int y = row * rowHeight;
@@ -144,13 +150,8 @@ public sealed class MiniPreviewHost : Form
                     continue;
                 }
 
-                char ch = GlyphSet[(col * 31 + row * 17 + Environment.TickCount / 280) & 0x1F];
-                Color c = t == 0
-                    ? _headColor
-                    : Color.FromArgb(Math.Max(20, 235 - t * 24), _tailColor);
-
-                using var brush = new SolidBrush(c);
-                e.Graphics.DrawString(ch.ToString(), font, brush, x, y);
+                string ch = GlyphStrings[(col * 31 + row * 17 + tickBucket) & 0x1F];
+                e.Graphics.DrawString(ch, _glyphFont, _trailBrushes[t], x, y);
             }
         }
     }
@@ -161,6 +162,11 @@ public sealed class MiniPreviewHost : Form
         {
             _renderTimer.Dispose();
             _parentWatchTimer.Dispose();
+            _glyphFont.Dispose();
+            foreach (var brush in _trailBrushes)
+            {
+                brush.Dispose();
+            }
         }
         base.Dispose(disposing);
     }

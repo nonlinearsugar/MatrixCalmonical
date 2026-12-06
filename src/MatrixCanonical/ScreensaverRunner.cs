@@ -7,10 +7,52 @@ public static class ScreensaverRunner
 {
     private const string MutexName = @"Local\MatrixCanonical_ActiveSaver";
 
+    private sealed class ActiveSaverLease(Mutex mutex) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+            try { mutex.ReleaseMutex(); } catch { }
+            mutex.Dispose();
+        }
+    }
+
+    internal static IDisposable? TryAcquireActiveSaverMutex()
+    {
+        var mutex = new Mutex(initiallyOwned: false, name: MutexName);
+        bool acquired;
+        try
+        {
+            acquired = mutex.WaitOne(0);
+        }
+        catch (AbandonedMutexException)
+        {
+            acquired = true;
+        }
+        catch
+        {
+            mutex.Dispose();
+            return null;
+        }
+
+        if (!acquired)
+        {
+            mutex.Dispose();
+            return null;
+        }
+
+        return new ActiveSaverLease(mutex);
+    }
+
     public static int Run(bool simulateOled)
     {
-        using var singleInstance = new Mutex(initiallyOwned: true, name: MutexName, createdNew: out bool acquired);
-        if (!acquired)
+        using var singleInstance = TryAcquireActiveSaverMutex();
+        if (singleInstance is null)
         {
             return 0;
         }
@@ -61,26 +103,40 @@ public static class ScreensaverRunner
             return Task.CompletedTask;
         }
 
+        var uiContext = SynchronizationContext.Current;
         var forms = pool.Forms.ToList();
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var exitHook = new InputExitHook();
         System.Windows.Forms.Timer? blankTimer = null;
 
-        bool exiting = false;
+        int exitingFlag = 0;
         bool cursorHidden = false;
+        bool eventsHooked = false;
 
         Action? inputHandler = null;
+        EventHandler? displayChangedHandler = null;
+        SessionSwitchEventHandler? sessionSwitchHandler = null;
 
         void Shutdown()
         {
-            if (exiting)
+            if (Interlocked.Exchange(ref exitingFlag, 1) != 0)
             {
                 return;
             }
-            exiting = true;
 
             try { blankTimer?.Stop(); blankTimer?.Dispose(); } catch { }
             try { exitHook.Dispose(); } catch { }
+
+            if (eventsHooked)
+            {
+                try
+                {
+                    if (displayChangedHandler is not null) SystemEvents.DisplaySettingsChanged -= displayChangedHandler;
+                    if (sessionSwitchHandler is not null) SystemEvents.SessionSwitch -= sessionSwitchHandler;
+                }
+                catch { }
+                eventsHooked = false;
+            }
 
             foreach (var f in forms)
             {
@@ -106,18 +162,25 @@ public static class ScreensaverRunner
 
         inputHandler = () =>
         {
-            if (exiting)
+            if (Volatile.Read(ref exitingFlag) != 0)
             {
+                return;
+            }
+            if (uiContext is not null)
+            {
+                uiContext.Post(_ => Shutdown(), null);
                 return;
             }
             if (forms.Count > 0 && !forms[0].IsDisposed && forms[0].IsHandleCreated)
             {
-                try { forms[0].BeginInvoke(new Action(Shutdown)); } catch { }
+                try
+                {
+                    forms[0].BeginInvoke(new Action(Shutdown));
+                    return;
+                }
+                catch { }
             }
-            else
-            {
-                Shutdown();
-            }
+            Shutdown();
         };
 
         foreach (var f in forms)
@@ -131,6 +194,22 @@ public static class ScreensaverRunner
         exitHook.ExitRequested += inputHandler;
         exitHook.Install();
 
+        displayChangedHandler = (_, _) => inputHandler();
+        sessionSwitchHandler = (_, args) =>
+        {
+            if (args.Reason is SessionSwitchReason.SessionLock
+                or SessionSwitchReason.SessionUnlock
+                or SessionSwitchReason.ConsoleDisconnect
+                or SessionSwitchReason.RemoteDisconnect
+                or SessionSwitchReason.SessionLogoff)
+            {
+                inputHandler();
+            }
+        };
+        SystemEvents.DisplaySettingsChanged += displayChangedHandler;
+        SystemEvents.SessionSwitch += sessionSwitchHandler;
+        eventsHooked = true;
+
         if (config.BlankAfterMinutes > 0)
         {
             blankTimer = new System.Windows.Forms.Timer
@@ -140,9 +219,14 @@ public static class ScreensaverRunner
             blankTimer.Tick += (_, _) =>
             {
                 blankTimer.Stop();
-                if (exiting)
+                if (Volatile.Read(ref exitingFlag) != 0)
                 {
                     return;
+                }
+
+                foreach (var f in forms)
+                {
+                    f.PauseForDisplaySleep();
                 }
 
                 if (forms.Count > 0 && !forms[0].IsDisposed && forms[0].IsHandleCreated)
@@ -173,22 +257,26 @@ public static class ScreensaverRunner
         IReadOnlyList<DisplayDescriptor> displays,
         Action onSessionEnded)
     {
+        var uiContext = SynchronizationContext.Current;
         var currentPower = ShaderProfileBuilder.ResolvePowerProfile(config);
         var forms = new List<SaverForm>(displays.Count);
         var exitHook = new InputExitHook();
         System.Windows.Forms.Timer? blankTimer = null;
 
-        bool exiting = false;
+        int exitingFlag = 0;
         bool cursorHidden = false;
         bool powerHooked = false;
+        bool displayEventsHooked = false;
+
+        EventHandler? displayChangedHandler = null;
+        SessionSwitchEventHandler? sessionSwitchHandler = null;
 
         void Shutdown()
         {
-            if (exiting)
+            if (Interlocked.Exchange(ref exitingFlag, 1) != 0)
             {
                 return;
             }
-            exiting = true;
 
             try { blankTimer?.Stop(); blankTimer?.Dispose(); } catch { }
             try { exitHook.Dispose(); } catch { }
@@ -197,6 +285,17 @@ public static class ScreensaverRunner
             {
                 try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
                 powerHooked = false;
+            }
+
+            if (displayEventsHooked)
+            {
+                try
+                {
+                    if (displayChangedHandler is not null) SystemEvents.DisplaySettingsChanged -= displayChangedHandler;
+                    if (sessionSwitchHandler is not null) SystemEvents.SessionSwitch -= sessionSwitchHandler;
+                }
+                catch { }
+                displayEventsHooked = false;
             }
 
             foreach (var f in forms)
@@ -227,7 +326,7 @@ public static class ScreensaverRunner
             try
             {
                 var sharedEnv = await WebViewEnvironmentHost.GetSharedEnvironmentAsync(power);
-                if (exiting)
+                if (Volatile.Read(ref exitingFlag) != 0)
                 {
                     return;
                 }
@@ -235,7 +334,7 @@ public static class ScreensaverRunner
                 var attachTasks = new List<Task>(forms.Count);
                 foreach (var form in forms)
                 {
-                    if (exiting || form.IsDisposed)
+                    if (Volatile.Read(ref exitingFlag) != 0 || form.IsDisposed)
                     {
                         return;
                     }
@@ -254,7 +353,7 @@ public static class ScreensaverRunner
 
         void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
         {
-            if (exiting || config.PowerMode != PowerProfileMode.Auto || e.Mode != PowerModes.StatusChange)
+            if (Volatile.Read(ref exitingFlag) != 0 || config.PowerMode != PowerProfileMode.Auto || e.Mode != PowerModes.StatusChange)
             {
                 return;
             }
@@ -273,21 +372,34 @@ public static class ScreensaverRunner
             catch { }
         }
 
+        Action requestExit = () =>
+        {
+            if (Volatile.Read(ref exitingFlag) != 0)
+            {
+                return;
+            }
+            if (uiContext is not null)
+            {
+                uiContext.Post(_ => Shutdown(), null);
+                return;
+            }
+            if (forms.Count > 0 && !forms[0].IsDisposed && forms[0].IsHandleCreated)
+            {
+                try
+                {
+                    forms[0].BeginInvoke(new Action(Shutdown));
+                    return;
+                }
+                catch { }
+            }
+            Shutdown();
+        };
+
         foreach (var display in displays)
         {
             var initialProfile = ShaderProfileBuilder.Build(config, display, currentPower);
             var form = new SaverForm(engineDir, initialProfile);
-            form.UserInputDetected += () =>
-            {
-                if (!exiting && forms.Count > 0 && !forms[0].IsDisposed && forms[0].IsHandleCreated)
-                {
-                    try { forms[0].BeginInvoke(new Action(Shutdown)); } catch { }
-                }
-                else
-                {
-                    Shutdown();
-                }
-            };
+            form.UserInputDetected += requestExit;
             forms.Add(form);
             form.Show();
         }
@@ -295,22 +407,24 @@ public static class ScreensaverRunner
         Cursor.Hide();
         cursorHidden = true;
 
-        exitHook.ExitRequested += () =>
+        exitHook.ExitRequested += requestExit;
+        exitHook.Install();
+
+        displayChangedHandler = (_, _) => requestExit();
+        sessionSwitchHandler = (_, args) =>
         {
-            if (exiting)
+            if (args.Reason is SessionSwitchReason.SessionLock
+                or SessionSwitchReason.SessionUnlock
+                or SessionSwitchReason.ConsoleDisconnect
+                or SessionSwitchReason.RemoteDisconnect
+                or SessionSwitchReason.SessionLogoff)
             {
-                return;
-            }
-            if (forms.Count > 0 && !forms[0].IsDisposed && forms[0].IsHandleCreated)
-            {
-                try { forms[0].BeginInvoke(new Action(Shutdown)); } catch { }
-            }
-            else
-            {
-                Shutdown();
+                requestExit();
             }
         };
-        exitHook.Install();
+        SystemEvents.DisplaySettingsChanged += displayChangedHandler;
+        SystemEvents.SessionSwitch += sessionSwitchHandler;
+        displayEventsHooked = true;
 
         if (config.PowerMode == PowerProfileMode.Auto)
         {
@@ -327,7 +441,7 @@ public static class ScreensaverRunner
             blankTimer.Tick += (_, _) =>
             {
                 blankTimer.Stop();
-                if (exiting)
+                if (Volatile.Read(ref exitingFlag) != 0)
                 {
                     return;
                 }

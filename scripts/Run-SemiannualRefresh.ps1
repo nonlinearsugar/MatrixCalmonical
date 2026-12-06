@@ -102,9 +102,9 @@ $pin.lastMaintenanceDate = $todayUtc
 $actionRefs = @{}
 foreach ($wf in (Get-ChildItem -Path (Join-Path $repoRoot ".github\workflows") -Filter "*.yml" -File)) {
     $wfText = Get-Content $wf.FullName -Raw
-    foreach ($m in [regex]::Matches($wfText, 'uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@(v\d+)')) {
+    foreach ($m in [regex]::Matches($wfText, 'uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@(?:(v\d+)|[0-9a-f]{40}\s*#\s*(v\d+))')) {
         $actionName = $m.Groups[1].Value
-        $usedTag = $m.Groups[2].Value
+        $usedTag = if ($m.Groups[2].Success) { $m.Groups[2].Value } else { $m.Groups[3].Value }
         $actionRefs[$actionName] = $usedTag
     }
 }
@@ -142,6 +142,14 @@ if (Test-Path (Join-Path $vendorDir ".git")) {
     -VendorDir $vendorDir `
     -NoticesPath $noticesPath `
     -OutputZip (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.zip")
+
+$testProj = Join-Path $repoRoot "tests\MatrixCanonical.Tests\MatrixCanonical.Tests.csproj"
+if (Test-Path $testProj) {
+    dotnet test $testProj -c Release
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unit tests failed with exit code $LASTEXITCODE"
+    }
+}
 
 New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot "dist") | Out-Null
 
@@ -196,6 +204,8 @@ foreach ($cleanupPath in @(
     (Join-Path $repoRoot "dist"),
     (Join-Path $repoRoot "src\MatrixCanonical\bin"),
     (Join-Path $repoRoot "src\MatrixCanonical\obj"),
+    (Join-Path $repoRoot "tests\MatrixCanonical.Tests\bin"),
+    (Join-Path $repoRoot "tests\MatrixCanonical.Tests\obj"),
     (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.zip"),
     (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.zip.stamp"),
     (Join-Path $repoRoot "src\MatrixCanonical\Assets\EngineBundle.sha256")

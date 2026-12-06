@@ -36,14 +36,20 @@ public static unsafe class PanelDetector
     private static readonly string[] MiniLedExclusionTokens =
     [
         "NEO G7", "NEO G8", "NEO G9", "G95NC", "G85NB", "G75NB",
-        "MINILED", "MINI-LED", "PA32UCG", "PG32UQX"
+        "MINILED", "MINI-LED", "PA32UCG", "PG32UQX", "XV275K", "INZONE M9", "GP27U"
     ];
 
     private static readonly string[] OledSignatureTokens =
     [
-        "OLED", "QD-OLED", "AW3423", "AW3225", "AW2725",
-        "PG32UCDM", "PG27AQDM", "XG27AQDMG", "FO32U2",
-        "321URX", "27GS95QE", "32GS95UE", "G80SD"
+        "OLED", "QD-OLED",
+        "AW3423", "AW3225", "AW2725",
+        "PG32UCDM", "PG32UCDP", "PG27AQDM", "PG27AQDP", "PG27UCDM",
+        "PG34WCDM", "PG39WCDM", "PG42UQ", "PG48UQ", "XG27AQDMG", "XG27ACDNG",
+        "321URX", "321UPX", "321UP", "271QRX", "271QPX", "341CQP", "342C",
+        "FO32U2", "FO27Q", "MO34WQC", "CO49DQ",
+        "27GS95QE", "27GR95QE", "32GS95UE", "34GS95QE", "39GS95QE", "45GS95QE", "45GR95QE", "48GQ900", "LG TV SSCR",
+        "G80SD", "G60SD", "G85SD", "G93SC", "G95SC",
+        "27QHD240", "45WQHD240", "TRANSCEND 32", "INZONE M10S"
     ];
 
     private sealed record DisplayConfigPathDetail(
@@ -231,6 +237,10 @@ public static unsafe class PanelDetector
                 byte tag = edid[pos];
                 byte payloadLen = edid[pos + 2];
                 if (tag == 0 && payloadLen == 0)
+                {
+                    break;
+                }
+                if (pos + 3 + payloadLen > dataEnd)
                 {
                     break;
                 }

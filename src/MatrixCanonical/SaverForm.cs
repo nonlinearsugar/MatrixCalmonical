@@ -8,14 +8,18 @@ namespace MatrixCanonical;
 
 public sealed class SaverForm : Form
 {
+    private const int MaxProcessRecoveryAttempts = 2;
+
     private readonly string _engineDir;
     private readonly Panel _cloakPanel;
     private readonly System.Windows.Forms.Timer _revealFallbackTimer;
 
     private WinFormsWebView2? _webView;
+    private CoreWebView2Environment? _sharedEnvironment;
     private RenderProfile _profile;
     private string? _protectionScriptId;
     private bool _webGpuFallbackAttempted;
+    private int _processRecoveryAttempts;
     private bool _revealed;
     private bool _disposed;
     private bool _isStandbyMode;
@@ -73,9 +77,11 @@ public sealed class SaverForm : Form
 
         _isStandbyMode = true;
         IsWarmReady = false;
+        _sharedEnvironment = sharedEnvironment;
         _profile = warmupProfile;
         _revealed = false;
         _webGpuFallbackAttempted = false;
+        _processRecoveryAttempts = 0;
         _revealFallbackTimer.Stop();
         _cloakPanel.Visible = true;
         _cloakPanel.BringToFront();
@@ -118,6 +124,7 @@ public sealed class SaverForm : Form
 
             core.WebMessageReceived += OnWebMessageReceived;
             core.NavigationCompleted += OnNavigationCompleted;
+            core.ProcessFailed += OnProcessFailed;
 
             _protectionScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 ShaderProfileBuilder.BuildProtectionScript(_profile, hideCursor: true));
@@ -163,6 +170,8 @@ public sealed class SaverForm : Form
             return;
         }
 
+        _isStandbyMode = false;
+        _processRecoveryAttempts = 0;
         _profile = profile;
         _webGpuFallbackAttempted = false;
         _revealed = false;
@@ -210,6 +219,7 @@ public sealed class SaverForm : Form
 
     public void DeactivateToStandby()
     {
+        _isStandbyMode = true;
         _revealFallbackTimer.Stop();
         _revealed = false;
         if (_webView?.CoreWebView2 is not null)
@@ -236,9 +246,11 @@ public sealed class SaverForm : Form
         _isStandbyMode = false;
         IsWarmReady = false;
 
+        _sharedEnvironment = sharedEnvironment;
         _profile = profile;
         _revealed = false;
         _webGpuFallbackAttempted = false;
+        _processRecoveryAttempts = 0;
         _revealFallbackTimer.Stop();
         _cloakPanel.Visible = true;
         _cloakPanel.BringToFront();
@@ -275,6 +287,7 @@ public sealed class SaverForm : Form
 
             core.WebMessageReceived += OnWebMessageReceived;
             core.NavigationCompleted += OnNavigationCompleted;
+            core.ProcessFailed += OnProcessFailed;
 
             _protectionScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
                 ShaderProfileBuilder.BuildProtectionScript(_profile, hideCursor: true));
@@ -305,6 +318,7 @@ public sealed class SaverForm : Form
                 {
                     old.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
                     old.CoreWebView2.NavigationCompleted -= OnNavigationCompleted;
+                    old.CoreWebView2.ProcessFailed -= OnProcessFailed;
                 }
             }
             catch { }
@@ -355,6 +369,7 @@ public sealed class SaverForm : Form
             string? msgType = typeProp.GetString();
             if (msgType == "firstFrame")
             {
+                _processRecoveryAttempts = 0;
                 _revealFallbackTimer.Stop();
                 RevealWebView();
             }
@@ -367,13 +382,13 @@ public sealed class SaverForm : Form
                      string.Equals(_profile.Renderer, "webgpu", StringComparison.OrdinalIgnoreCase))
             {
                 _webGpuFallbackAttempted = true;
-                BeginInvoke(new Action(FallbackToRegl));
+                BeginInvoke(new Action(() => _ = FallbackToReglAsync()));
             }
         }
         catch { }
     }
 
-    private async void FallbackToRegl()
+    private async Task FallbackToReglAsync()
     {
         if (_disposed || IsDisposed || _webView?.CoreWebView2 is null)
         {
@@ -393,6 +408,99 @@ public sealed class SaverForm : Form
             _webView.CoreWebView2.Navigate(_profile.EngineUrl);
         }
         catch { }
+    }
+
+    public void PauseForDisplaySleep()
+    {
+        _revealFallbackTimer.Stop();
+        _revealed = false;
+        if (_webView?.CoreWebView2 is not null)
+        {
+            try { _ = _webView.CoreWebView2.ExecuteScriptAsync("if (window.__mcSetPaused) window.__mcSetPaused(true);"); } catch { }
+        }
+        if (!_disposed && !IsDisposed)
+        {
+            _cloakPanel.Visible = true;
+            _cloakPanel.BringToFront();
+        }
+    }
+
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        if (_disposed || IsDisposed)
+        {
+            return;
+        }
+
+        _revealFallbackTimer.Stop();
+        _revealed = false;
+        _cloakPanel.Visible = true;
+        _cloakPanel.BringToFront();
+
+        if (_isStandbyMode)
+        {
+            IsWarmReady = false;
+            DisposeWebViewOnly();
+            return;
+        }
+
+        if (_processRecoveryAttempts >= MaxProcessRecoveryAttempts)
+        {
+            return;
+        }
+
+        _processRecoveryAttempts++;
+        var kind = e.ProcessFailedKind;
+        if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            WebViewEnvironmentHost.InvalidateEnvironment(_profile.PowerProfile);
+        }
+
+        try
+        {
+            BeginInvoke(new Action(() => _ = RecoverProcessAsync(kind)));
+        }
+        catch { }
+    }
+
+    private async Task RecoverProcessAsync(CoreWebView2ProcessFailedKind kind)
+    {
+        if (_disposed || IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(kind == CoreWebView2ProcessFailedKind.BrowserProcessExited ? 500 : 400);
+            if (_disposed || IsDisposed)
+            {
+                return;
+            }
+
+            if (kind != CoreWebView2ProcessFailedKind.BrowserProcessExited &&
+                kind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.FrameRenderProcessExited &&
+                _webView?.CoreWebView2 is not null)
+            {
+                _webView.CoreWebView2.Reload();
+                return;
+            }
+
+            var env = _sharedEnvironment;
+            if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited || env is null)
+            {
+                env = await WebViewEnvironmentHost.GetSharedEnvironmentAsync(_profile.PowerProfile);
+            }
+
+            if (!_disposed && !IsDisposed)
+            {
+                await AttachWebViewAsync(env, _profile);
+            }
+        }
+        catch
+        {
+            // Keep form cleanly black-cloaked if recovery throws
+        }
     }
 
     private void RevealWebView()

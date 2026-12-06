@@ -259,6 +259,9 @@
                                 Visibility="Collapsed">
                             <TextBlock x:Name="PreviewFallbackText"
                                        Text="Initializing GPU Preview..."
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       Margin="16"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
                                        Foreground="#8BA597" />
@@ -282,17 +285,24 @@
                         <TextBlock Text="Previews OLED orbit/drift motion and luminance caps even if you're on an IPS/VA monitor."
                                    Style="{StaticResource ControlHint}"
                                    Margin="20,0,0,4" />
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <WrapPanel Margin="0,8,0,0">
                             <Button Content="Test Fullscreen (/s)"
                                     Style="{StaticResource PrimaryButton}"
                                     ToolTip="Launch the real multi-monitor screensaver right now using pre-warmed displays. Press any key or move the mouse to return."
                                     Click="TestFullscreen_Click"
-                                    Margin="0,0,8,0" />
+                                    Margin="0,0,8,6" />
+                            <Button x:Name="InstallScreensaverButton"
+                                    Content="Set as Screensaver"
+                                    Style="{StaticResource DarkButton}"
+                                    ToolTip="Register MatrixCanonical in your Windows Screen Saver settings (HKCU, zero UAC required)."
+                                    Click="InstallScreensaver_Click"
+                                    Margin="0,0,8,6" />
                             <Button Content="MIT Credits"
                                     Style="{StaticResource DarkButton}"
                                     ToolTip="View MIT license details and credits for Jeremy Sachs (Rezmason/matrix), regl, and gl-matrix."
-                                    Click="CreditsButton_Click" />
-                        </StackPanel>
+                                    Click="CreditsButton_Click"
+                                    Margin="0,0,0,6" />
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
 

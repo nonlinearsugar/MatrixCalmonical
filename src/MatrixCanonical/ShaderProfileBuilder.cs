@@ -489,8 +489,13 @@ public static class ShaderProfileBuilder
   };
 
   let orbitRunning = false;
+  let orbitPaused = new URLSearchParams(window.location.search).get('paused') === 'true';
   const orbitStart = performance.now();
   const tickOrbit = (now) => {
+    if (orbitPaused) {
+      orbitRunning = false;
+      return;
+    }
     const canvas = document.querySelector('canvas');
     if (canvas) {
       if (state.mode === 'LcdCanonical') {
@@ -517,7 +522,7 @@ public static class ShaderProfileBuilder
         }
       }
     }
-    if (orbitRunning) {
+    if (orbitRunning && !orbitPaused) {
       requestAnimationFrame(tickOrbit);
     }
   };
@@ -529,9 +534,22 @@ public static class ShaderProfileBuilder
       orbitRunning = false;
       return;
     }
+    if (orbitPaused) {
+      orbitRunning = false;
+      return;
+    }
     if (!orbitRunning) {
       orbitRunning = true;
       requestAnimationFrame(tickOrbit);
+    }
+  };
+
+  window.__mcNotifyPaused = (p) => {
+    orbitPaused = !!p;
+    if (orbitPaused) {
+      orbitRunning = false;
+    } else {
+      ensureOrbit();
     }
   };
 

@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 
 namespace MatrixCanonical;
 
@@ -29,12 +30,15 @@ public partial class ConfigWindow : Window
     private readonly FullscreenTestPool? _testPool;
 
     private IReadOnlyList<DisplayDescriptor> _displays = [];
+    private CoreWebView2? _previewCore;
     private string? _protectionScriptId;
     private string? _lastStructuralKey;
     private string? _lastRenderer;
     private string? _lastPipelineKey;
     private string? _lastColorKey;
     private string? _lastCardSignature;
+    private string? _installNote;
+    private int _previewRecoveryAttempts;
     private bool _suppressEvents;
     private bool _previewReady;
     private bool _previewLoaded;
@@ -42,6 +46,8 @@ public partial class ConfigWindow : Window
     private bool _poolWarmed;
     private bool _hotSwapInFlight;
     private bool _testingFullscreen;
+    private bool _pendingPoolRewarm;
+    private bool _displayEventsHooked;
 
     public ConfigWindow(IntPtr ownerHwnd = default, bool enablePreload = true)
     {
@@ -107,18 +113,109 @@ public partial class ConfigWindow : Window
     {
         SyncControlsFromConfig();
         RefreshMonitorCards(redetectDisplays: true);
+        UpdateInstallButtonState();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        _displayEventsHooked = true;
         await InitializePreviewWebViewAsync();
     }
 
     private void ConfigWindow_Closed(object? sender, EventArgs e)
     {
         _previewDebounceTimer.Stop();
+        if (_displayEventsHooked)
+        {
+            try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+            _displayEventsHooked = false;
+        }
+        DetachPreviewCoreHandlers();
         try { _testPool?.Dispose(); } catch { }
         try { PreviewWebView.Dispose(); } catch { }
     }
 
+    private void DetachPreviewCoreHandlers()
+    {
+        if (_previewCore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _previewCore.ProcessFailed -= OnPreviewProcessFailed;
+            _previewCore.WebMessageReceived -= OnPreviewWebMessageReceived;
+            _previewCore.NavigationCompleted -= OnPreviewNavigationCompleted;
+        }
+        catch { }
+        _previewCore = null;
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!IsLoaded)
+            {
+                return;
+            }
+            RefreshMonitorCards(redetectDisplays: true);
+            if (_enablePreload && _testPool is not null && _displays.Count > 0)
+            {
+                _poolWarmed = false;
+                if (_testingFullscreen)
+                {
+                    _pendingPoolRewarm = true;
+                }
+                else
+                {
+                    _ = _testPool.WarmInBackgroundAsync(_displays, _engineDir, forceRewarm: true);
+                }
+            }
+            if (!_testingFullscreen)
+            {
+                SchedulePreviewRefresh(redetectDisplays: false, immediate: true);
+            }
+        }));
+    }
+
+    private void OnPreviewWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs msgArgs)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(msgArgs.WebMessageAsJson);
+            if (doc.RootElement.TryGetProperty("type", out var tp) &&
+                tp.GetString() == "preloadComplete")
+            {
+                _assetsPreloaded = true;
+                UpdateStatusLine();
+                if (_enablePreload && _testPool is not null && _displays.Count > 0)
+                {
+                    _ = _testPool.WarmInBackgroundAsync(_displays, _engineDir);
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void OnPreviewNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs navArgs)
+    {
+        _previewLoaded = navArgs.IsSuccess;
+        if (navArgs.IsSuccess)
+        {
+            _previewRecoveryAttempts = 0;
+            PreviewFallbackOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private async Task InitializePreviewWebViewAsync()
     {
+        if (!WebViewEnvironmentHost.IsWebView2RuntimeAvailable(out _))
+        {
+            PreviewFallbackText.Text =
+                "Microsoft Edge WebView2 Runtime is not installed. Install the Evergreen WebView2 Runtime from Microsoft to enable GPU rendering.";
+            PreviewFallbackOverlay.Visibility = Visibility.Visible;
+            return;
+        }
+
         try
         {
             var env = await WebViewEnvironmentHost.GetSharedEnvironmentAsync(
@@ -126,6 +223,8 @@ public partial class ConfigWindow : Window
 
             await PreviewWebView.EnsureCoreWebView2Async(env);
             var core = PreviewWebView.CoreWebView2;
+            DetachPreviewCoreHandlers();
+            _previewCore = core;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
@@ -135,29 +234,9 @@ public partial class ConfigWindow : Window
                 _engineDir,
                 CoreWebView2HostResourceAccessKind.Allow);
 
-            core.WebMessageReceived += (_, msgArgs) =>
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(msgArgs.WebMessageAsJson);
-                    if (doc.RootElement.TryGetProperty("type", out var tp) &&
-                        tp.GetString() == "preloadComplete")
-                    {
-                        _assetsPreloaded = true;
-                        UpdateStatusLine();
-                        if (_enablePreload && _testPool is not null && _displays.Count > 0)
-                        {
-                            _ = _testPool.WarmInBackgroundAsync(_displays, _engineDir);
-                        }
-                    }
-                }
-                catch { }
-            };
-
-            core.NavigationCompleted += (_, navArgs) =>
-            {
-                _previewLoaded = navArgs.IsSuccess;
-            };
+            core.ProcessFailed += OnPreviewProcessFailed;
+            core.WebMessageReceived += OnPreviewWebMessageReceived;
+            core.NavigationCompleted += OnPreviewNavigationCompleted;
 
             _previewReady = true;
             NavigatePreview();
@@ -172,6 +251,56 @@ public partial class ConfigWindow : Window
             PreviewFallbackText.Text = $"Preview unavailable: {ex.Message}";
             PreviewFallbackOverlay.Visibility = Visibility.Visible;
         }
+    }
+
+    private void OnPreviewProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        var kind = e.ProcessFailedKind;
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                if (!IsLoaded)
+                {
+                    return;
+                }
+
+                _previewLoaded = false;
+                PreviewFallbackText.Text = "Preview renderer restarted after GPU reset...";
+                PreviewFallbackOverlay.Visibility = Visibility.Visible;
+
+                if (_previewRecoveryAttempts >= 2)
+                {
+                    PreviewFallbackText.Text = "Preview unavailable after repeated renderer failures. Settings still save cleanly.";
+                    return;
+                }
+
+                _previewRecoveryAttempts++;
+                if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                {
+                    _previewReady = false;
+                    WebViewEnvironmentHost.InvalidateEnvironment(EffectivePowerProfile.HighPerf);
+                    await Task.Delay(400);
+                    if (IsLoaded)
+                    {
+                        await InitializePreviewWebViewAsync();
+                    }
+                    return;
+                }
+
+                await Task.Delay(300);
+                if (IsLoaded && PreviewWebView.CoreWebView2 is not null)
+                {
+                    NavigatePreview();
+                }
+            }
+            catch { }
+        });
     }
 
     private void SyncControlsFromConfig()
@@ -353,7 +482,8 @@ public partial class ConfigWindow : Window
 
         var p = ShaderProfileBuilder.Build(_workingConfig, _displays[0]);
         string warmupSuffix = (_assetsPreloaded ? " · Assets Preloaded" : "") +
-                              (_poolWarmed ? " · Fast Test Ready" : "");
+                              (_poolWarmed ? " · Fast Test Ready" : "") +
+                              (!string.IsNullOrWhiteSpace(_installNote) ? $" · {_installNote}" : "");
         PreviewStatusText.Text =
             $"Preview ({_displays[0].FriendlyName}): {p.ProtectionMode} · {p.EffectiveColumns} cols @ {p.SymbolSizeDip:0.0}px · " +
             $"{p.TargetFps:0.#} Hz · Res {p.ResolutionScale:0.00}x · Gain {p.BrightnessGain:0.00}{warmupSuffix}";
@@ -459,11 +589,6 @@ public partial class ConfigWindow : Window
         try
         {
             var core = PreviewWebView.CoreWebView2;
-            _lastRenderer = profile.Renderer;
-            _lastPipelineKey = profile.PipelineKey;
-            _lastColorKey = profile.ColorKey;
-            _lastStructuralKey = profile.StructuralKey;
-
             string queryJson = JsonSerializer.Serialize(profile.QueryString);
             string startRes = await core.ExecuteScriptAsync(
                 $"window.__mcBeginHotSwap ? window.__mcBeginHotSwap({queryJson}) : 0");
@@ -491,8 +616,23 @@ public partial class ConfigWindow : Window
                 return;
             }
 
-            await core.ExecuteScriptAsync(
-                $"if (window.__mcUpdateProtection) window.__mcUpdateProtection({profile.LiveProtectionJson});");
+            var latest = BuildPreviewProfile() ?? profile;
+            _lastRenderer = profile.Renderer;
+            _lastPipelineKey = profile.PipelineKey;
+            _lastColorKey = latest.ColorKey;
+            _lastStructuralKey = latest.StructuralKey;
+
+            string syncScript =
+                $"if (window.__mcUpdatePaletteFromQuery) window.__mcUpdatePaletteFromQuery({JsonSerializer.Serialize(latest.QueryString)}); " +
+                $"if (window.__mcUpdateLive) window.__mcUpdateLive({latest.LiveUniformsJson}); " +
+                $"if (window.__mcUpdateProtection) window.__mcUpdateProtection({latest.LiveProtectionJson});";
+            await core.ExecuteScriptAsync(syncScript);
+
+            if (!string.Equals(latest.PipelineKey, profile.PipelineKey, StringComparison.Ordinal))
+            {
+                _previewDebounceTimer.Stop();
+                _previewDebounceTimer.Start();
+            }
         }
         catch
         {
@@ -633,6 +773,12 @@ public partial class ConfigWindow : Window
             return;
         }
 
+        using var activeLease = ScreensaverRunner.TryAcquireActiveSaverMutex();
+        if (activeLease is null)
+        {
+            return;
+        }
+
         _testingFullscreen = true;
         SyncConfigFromControls();
         _workingConfig.Save();
@@ -670,6 +816,15 @@ public partial class ConfigWindow : Window
             {
                 Show();
                 Activate();
+                if (_pendingPoolRewarm && _enablePreload && _testPool is not null)
+                {
+                    _pendingPoolRewarm = false;
+                    RefreshMonitorCards(redetectDisplays: true);
+                    if (_displays.Count > 0)
+                    {
+                        _ = _testPool.WarmInBackgroundAsync(_displays, _engineDir, forceRewarm: true);
+                    }
+                }
                 if (_previewReady && PreviewWebView.CoreWebView2 is not null && _previewLoaded)
                 {
                     try { _ = PreviewWebView.CoreWebView2.ExecuteScriptAsync("if (window.__mcSetPaused) window.__mcSetPaused(false);"); }
@@ -687,6 +842,24 @@ public partial class ConfigWindow : Window
     {
         var credits = new CreditsWindow { Owner = this };
         credits.ShowDialog();
+    }
+
+    private void UpdateInstallButtonState()
+    {
+        InstallScreensaverButton.Content = ScreensaverInstaller.IsInstalledForCurrentUser()
+            ? "Active Screensaver ✓"
+            : "Set as Screensaver";
+    }
+
+    private void InstallScreensaver_Click(object sender, RoutedEventArgs e)
+    {
+        SyncConfigFromControls();
+        _workingConfig.Save();
+
+        var result = ScreensaverInstaller.InstallCurrentUser();
+        _installNote = result.Success ? "Registered in Windows Screen Saver Settings" : result.Message;
+        UpdateInstallButtonState();
+        UpdateStatusLine();
     }
 
     private void ResetDefaults_Click(object sender, RoutedEventArgs e)

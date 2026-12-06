@@ -11,6 +11,7 @@ public static class EngineExtractor
     private const string ResourceName = "MatrixCanonical.Assets.EngineBundle.zip";
     private const string HashResourceName = "MatrixCanonical.Assets.EngineBundle.sha256";
     private const string StampFileName = ".bundle.sha256";
+    private const string ExtractMutexName = @"Local\MatrixCanonical_EngineExtract";
 
     public static string EngineDirectory =>
         Path.Combine(
@@ -76,60 +77,92 @@ public static class EngineExtractor
         string parentDir = Path.GetDirectoryName(targetDir)!;
         Directory.CreateDirectory(parentDir);
 
-        string stagingDir = Path.Combine(parentDir, $"engine.staging.{Environment.ProcessId}");
-        if (Directory.Exists(stagingDir))
+        using var extractMutex = new Mutex(initiallyOwned: false, name: ExtractMutexName);
+        bool mutexAcquired = false;
+        try
         {
-            Directory.Delete(stagingDir, recursive: true);
-        }
-        Directory.CreateDirectory(stagingDir);
-
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
-        {
-            foreach (var entry in archive.Entries)
-            {
-                if (string.IsNullOrEmpty(entry.Name))
-                {
-                    continue;
-                }
-
-                string relativePath = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
-                string destPath = Path.GetFullPath(Path.Combine(stagingDir, relativePath));
-                if (!destPath.StartsWith(Path.GetFullPath(stagingDir), StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidDataException($"Unsafe zip entry path: {entry.FullName}");
-                }
-
-                Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                entry.ExtractToFile(destPath, overwrite: true);
-            }
-        }
-
-        File.WriteAllText(Path.Combine(stagingDir, StampFileName), bundleSha, Encoding.ASCII);
-
-        if (Directory.Exists(targetDir))
-        {
-            string backupDir = Path.Combine(parentDir, $"engine.old.{Environment.ProcessId}");
-            if (Directory.Exists(backupDir))
-            {
-                try { Directory.Delete(backupDir, recursive: true); } catch { }
-            }
-
             try
             {
-                Directory.Move(targetDir, backupDir);
-                Directory.Move(stagingDir, targetDir);
-                try { Directory.Delete(backupDir, recursive: true); } catch { }
+                mutexAcquired = extractMutex.WaitOne(TimeSpan.FromSeconds(15));
             }
-            catch
+            catch (AbandonedMutexException)
             {
-                // Fallback if targetDir is locked by another process: copy files in-place
-                CopyDirectoryOverwrite(stagingDir, targetDir);
-                try { Directory.Delete(stagingDir, recursive: true); } catch { }
+                mutexAcquired = true;
+            }
+
+            // Re-check inside lock in case another process just completed extraction
+            if (Directory.Exists(targetDir) &&
+                File.Exists(stampPath) &&
+                File.Exists(indexPath) &&
+                File.Exists(noticesPath))
+            {
+                string existing = File.ReadAllText(stampPath, Encoding.ASCII).Trim();
+                if (string.Equals(existing, bundleSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    return targetDir;
+                }
+            }
+
+            string stagingDir = Path.Combine(parentDir, $"engine.staging.{Environment.ProcessId}");
+            if (Directory.Exists(stagingDir))
+            {
+                Directory.Delete(stagingDir, recursive: true);
+            }
+            Directory.CreateDirectory(stagingDir);
+
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name))
+                    {
+                        continue;
+                    }
+
+                    if (!IsSafeExtractionPath(stagingDir, entry.FullName, out string destPath))
+                    {
+                        throw new InvalidDataException($"Unsafe zip entry path: {entry.FullName}");
+                    }
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+                    entry.ExtractToFile(destPath, overwrite: true);
+                }
+            }
+
+            File.WriteAllText(Path.Combine(stagingDir, StampFileName), bundleSha, Encoding.ASCII);
+
+            if (Directory.Exists(targetDir))
+            {
+                string backupDir = Path.Combine(parentDir, $"engine.old.{Environment.ProcessId}");
+                if (Directory.Exists(backupDir))
+                {
+                    try { Directory.Delete(backupDir, recursive: true); } catch { }
+                }
+
+                try
+                {
+                    Directory.Move(targetDir, backupDir);
+                    Directory.Move(stagingDir, targetDir);
+                    try { Directory.Delete(backupDir, recursive: true); } catch { }
+                }
+                catch
+                {
+                    // Fallback if targetDir is locked by another process: copy files in-place
+                    CopyDirectoryOverwrite(stagingDir, targetDir);
+                    try { Directory.Delete(stagingDir, recursive: true); } catch { }
+                }
+            }
+            else
+            {
+                Directory.Move(stagingDir, targetDir);
             }
         }
-        else
+        finally
         {
-            Directory.Move(stagingDir, targetDir);
+            if (mutexAcquired)
+            {
+                try { extractMutex.ReleaseMutex(); } catch { }
+            }
         }
 
         if (!File.Exists(indexPath))
@@ -172,6 +205,16 @@ public static class EngineExtractor
 
         using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
         return reader.ReadToEnd();
+    }
+
+    internal static bool IsSafeExtractionPath(string stagingDir, string entryFullName, out string destPath)
+    {
+        string stagingFull = Path.GetFullPath(stagingDir)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        string relativePath = entryFullName.Replace('/', Path.DirectorySeparatorChar);
+        destPath = Path.GetFullPath(Path.Combine(stagingDir, relativePath));
+        return destPath.StartsWith(stagingFull, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void CopyDirectoryOverwrite(string sourceDir, string destDir)

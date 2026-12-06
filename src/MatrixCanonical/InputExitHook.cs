@@ -18,7 +18,7 @@ public sealed class InputExitHook : IDisposable
     private IntPtr _mouseHook = IntPtr.Zero;
     private bool _hasAnchor;
     private NativeWin32.POINT _anchor;
-    private volatile bool _triggered;
+    private int _triggeredFlag;
     private volatile bool _disposed;
 
     public event Action? ExitRequested;
@@ -81,7 +81,7 @@ public sealed class InputExitHook : IDisposable
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && !_triggered)
+        if (nCode >= 0 && Volatile.Read(ref _triggeredFlag) == 0)
         {
             int msg = wParam.ToInt32();
             if (msg == NativeWin32.WM_KEYDOWN || msg == NativeWin32.WM_SYSKEYDOWN)
@@ -99,7 +99,7 @@ public sealed class InputExitHook : IDisposable
 
     private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && !_triggered && _uptime.ElapsedMilliseconds >= GracePeriodMs)
+        if (nCode >= 0 && Volatile.Read(ref _triggeredFlag) == 0 && _uptime.ElapsedMilliseconds >= GracePeriodMs)
         {
             int msg = wParam.ToInt32();
             var info = Marshal.PtrToStructure<NativeWin32.MSLLHOOKSTRUCT>(lParam);
@@ -140,12 +140,19 @@ public sealed class InputExitHook : IDisposable
 
     private void TriggerExit()
     {
-        if (_triggered)
+        if (Interlocked.Exchange(ref _triggeredFlag, 1) != 0)
         {
             return;
         }
-        _triggered = true;
-        ExitRequested?.Invoke();
+
+        var handler = ExitRequested;
+        if (handler is not null)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { handler(); } catch { }
+            });
+        }
     }
 
     public void Dispose()

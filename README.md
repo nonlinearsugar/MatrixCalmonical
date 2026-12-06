@@ -79,6 +79,9 @@ Also included: `classic` (*Reloaded* 2D), `megacity` (*Revolutions*), and `night
 - `MatrixCanonical.scr /c` *(or double-click)* — Opens the Configuration & Live Preview UI.
 - `MatrixCanonical.scr /s` — Launches multi-monitor fullscreen screensaver mode (`--simulate-oled` supported).
 - `MatrixCanonical.scr /p <HWND>` — Renders lightweight GDI+ preview inside Windows Screen Saver Settings (`desk.cpl`).
+- `MatrixCanonical.scr --install` — Registers the `.scr` in `HKCU\Control Panel\Desktop` without UAC/Admin rights (ideal after `winget install`).
+- `MatrixCanonical.scr --uninstall` — Unregisters current-user Screen Saver integration.
+- `MatrixCanonical.scr --version` *(or `-v`)* — Prints the binary version and exits.
 - `MatrixCanonical.scr --self-test [--simulate-oled]` — Headless JSON diagnostics verifying asset extraction, display probing, `--capture-previews` / WebGL frame pixel readback, live uniform hot-swap, and WPF UI rendering.
 
 ---

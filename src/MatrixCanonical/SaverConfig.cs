@@ -188,10 +188,20 @@ public sealed class SaverConfig
         string dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
 
-        string tempPath = path + ".tmp";
+        string tempPath = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         string json = JsonSerializer.Serialize(this, JsonOptions);
-        File.WriteAllText(tempPath, json, Encoding.UTF8);
-        File.Move(tempPath, path, overwrite: true);
+        try
+        {
+            File.WriteAllText(tempPath, json, Encoding.UTF8);
+            File.Move(tempPath, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
+        }
     }
 
     public SaverConfig Clone()

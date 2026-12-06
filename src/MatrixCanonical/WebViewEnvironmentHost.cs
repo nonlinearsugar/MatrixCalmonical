@@ -29,6 +29,37 @@ public static class WebViewEnvironmentHost
         }
     }
 
+    public static void InvalidateEnvironment(EffectivePowerProfile powerProfile, string? explicitScope = null)
+    {
+        string key = string.IsNullOrWhiteSpace(explicitScope)
+            ? powerProfile.ToString()
+            : explicitScope;
+
+        lock (SyncLock)
+        {
+            Cache.Remove(key);
+        }
+    }
+
+    public static bool IsWebView2RuntimeAvailable(out string? version)
+    {
+        try
+        {
+            version = CoreWebView2Environment.GetAvailableBrowserVersionString();
+            return !string.IsNullOrWhiteSpace(version);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            version = null;
+            return false;
+        }
+        catch
+        {
+            version = null;
+            return false;
+        }
+    }
+
     private static async Task<CoreWebView2Environment> CreateEnvironmentAsync(
         string key,
         EffectivePowerProfile powerProfile)
