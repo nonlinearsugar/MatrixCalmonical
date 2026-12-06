@@ -1,127 +1,210 @@
 # MatrixCanonical
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00E676.svg)](LICENSE)
-[![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64%20%2F%20ARM64)-0078D6.svg)](https://github.com/nonlinearsugar/MatrixCanonical/releases)
+[![Windows 11](https://img.shields.io/badge/Windows%2011-x64%20%7C%20ARM64-0078D6.svg)](https://github.com/nonlinearsugar/MatrixCanonical/releases/latest)
 [![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCanonical/MatrixCanonical.csproj)
-[![100% Offline](https://img.shields.io/badge/Network-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](#zero-telemetry--100-offline)
-[![Changelog](https://img.shields.io/badge/Changelog-Keep%20a%20Changelog-2E7D32.svg)](CHANGELOG.md)
+[![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
+[![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.2.0-00C853.svg)](CHANGELOG.md)
 
-Zero-daemon, 100% offline, standalone single-file Windows 10/11 GPU screensaver powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) shader & digital-rain engine — engineered with 120Hz+ multi-monitor VSync locking, DisplayID/EDID/DXGI per-monitor OLED burn-in protection, DPI-calibrated symbol sizing, and an instant-hot-swap dark Settings UI.
+A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, a one-click **Calm Ambient vs. 1:1 Canonical** behavior toggle, and **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants.
 
-![MatrixCanonical Settings UI](docs/images/settings-ui.png)
+![MatrixCanonical Live Digital Rain](docs/images/hero-operator.webp)
+
+> **60fps Full-Resolution Video:** Watch the [**15-second 60fps H.264 Showcase Clip (`docs/video/matrixcanonical-showcase-60fps.mp4`)**](docs/video/matrixcanonical-showcase-60fps.mp4).
 
 ---
 
 ## Why MatrixCanonical?
 
-Most desktop Matrix screensavers are either abandoned 32-bit GDI ports that stutter above 60Hz, Electron/wallpaper daemons burning background RAM, or overly bright WebGL loops that risk burning static lines into modern QD-OLED and WOLED monitors.
+Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter above 60Hz, heavy wallpaper daemons burning RAM and GPU in the background while you work or game, or static WebGL loops that risk uneven subpixel wear on QD-OLED and WOLED monitors.
 
-**MatrixCanonical** packages the faithful `Rezmason/matrix` GLSL/WebGPU shader pipeline directly inside **one portable `.scr` executable**:
-- **Zero background service:** Only runs while the screensaver or `/c` settings dialog is open.
-- **Built for 120Hz+ & mixed-DPI ultrawides:** One physical-pixel `PerMonitorV2` WinForms WebView2 surface per display (`AutoScaleMode.None`), keeping secondary displays unlocked (`--disable-renderer-backgrounding`, `--disable-background-timer-throttling`, `--disable-backgrounding-occluded-windows`).
-- **True per-monitor OLED protection:** Automatically distinguishes Mini-LED/IPS/VA LCDs from OLED panels via DisplayID 2.x, EDID, and DXGI HDR ABL probing — keeping preset geometry identical across mixed OLED + LCD setups while applying irrational 2D Lissajous pixel-orbiting on 2D presets, 3D volumetric drift on `3d`, and calibrated SDR/HDR luminance caps.
-- **Zero telemetry & 100% air-gapped:** All 194 shaders, MSDF font atlases, and JS libraries are embedded inside `.scr`, extracted once by SHA-256 stamp to `%LOCALAPPDATA%\MatrixCanonical\engine`, and served over a local virtual host with `--no-proxy-server --disable-background-networking --disable-component-update --disable-sync`.
+- **Zero background daemon:** Packaged as a single portable `.scr` file. Nothing runs in the system tray or background when the screensaver or Settings window is closed.
+- **Calm by default, 1:1 Canonical on demand:** Ships in **Calm Ambient** mode for peaceful everyday screensaver viewing, with a prominent toggle at the top of Settings to switch instantly to **Canonical (1:1 Film / Upstream)** speeds, density, and CRT bloom.
+- **Automatic per-monitor OLED protection:** Reads DisplayID 2.x, EDID, and DXGI HDR hardware telemetry on every display — keeping Mini-LED/IPS/VA monitors at full brightness while applying irrational Lissajous pixel-orbiting (2D), volumetric camera drift (3D), and calibrated SDR/HDR luminance caps on OLED panels.
+- **Built for 120Hz+ & mixed-DPI ultrawides:** Locks every display to its native refresh rate without secondary-monitor frame throttling, calibrating glyph sizes uniformly across 16:9 laptops, 21:9 ultrawides, and 32:9 super-ultrawides.
+- **100% offline & zero telemetry:** Every shader, MSDF font atlas, texture, and JS library is embedded inside the `.scr` binary with Chromium network subsystems disabled.
 
 ---
 
-## Canonical Presets Gallery
+## 30-Second Quick Start (Windows 11)
 
-| *The Matrix* (1999) — `operator` | *Reloaded* (2003) — `3d` |
+1. **Download:** Grab **`MatrixCanonical-win-x64.scr`** (or `MatrixCanonical-win-arm64.scr` on Snapdragon/ARM64 PCs) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCanonical/releases/latest).
+2. **Open Settings:** Double-click `MatrixCanonical-win-x64.scr`.
+   - *First-run note:* Because this is a free, indie MIT open-source binary without a commercial EV certificate, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** (or [verify the cryptographic GitHub SLSA attestation](SECURITY.md#verifying-release-binary-authenticity) first).
+3. **Activate:** Click **Set as Screensaver** right inside the Settings window (registers per-user in Windows Screen Saver Settings — **no Admin / UAC prompt required**), pick your favorite preset, and click **Save & Close**.
+
+Prefer the terminal? Register or unregister silently from PowerShell:
+```powershell
+.\MatrixCanonical-win-x64.scr --install
+```
+
+---
+
+## Live GPU Settings & Calm vs. Canonical Toggle
+
+Double-clicking the `.scr` file (or clicking **Settings...** in Windows Screen Saver Settings) opens the dark live-preview configuration studio:
+
+![MatrixCanonical Settings UI](docs/images/settings-ui.png)
+
+- **Calm Ambient (Default):** Tuned for relaxed ambient viewing — gentler fall and glyph-mutation speeds, ~50% stream sparsity, softer bloom, and smooth `sin²` wave ripples.
+- **Canonical (1:1 Film / Upstream):** One click restores exact `Rezmason/matrix` film pacing, full `1.0` rain density, crisp `0.75` step ripples, and authentic CRT phosphor bloom (while still keeping OLED luminance/orbit protection active on OLED monitors).
+- **Instant Live Tuning:** Uniforms, custom HSL color tinting, and OLED orbit sliders update in `0 ms` on the GPU; switching presets or glyph fonts hot-swaps the WebGL pipeline in `~20 ms` with zero page reload.
+
+---
+
+## Visual Presets Gallery (16 Included)
+
+### Core Film Trilogy & *Resurrections*
+
+| *The Matrix* (1999) — `operator` | *The Matrix Reloaded* (2003) — `classic` |
 | :---: | :---: |
-| ![Operator 1999](docs/images/preview-operator.png) | ![Reloaded 3D](docs/images/preview-3d.png) |
-| ***Resurrections* (2021) — `resurrections`** | **Lore Extra — `paradise`** |
-| ![Resurrections 2021](docs/images/preview-resurrections.png) | ![Paradise](docs/images/preview-paradise.png) |
+| ![Operator 1999](docs/images/preview-operator.png) | ![Reloaded Classic](docs/images/preview-classic.png) |
+| ***The Matrix Reloaded* (2003) — `3d`** | ***The Matrix Revolutions* (2003) — `megacity`** |
+| ![Reloaded 3D](docs/images/preview-3d.png) | ![Revolutions Megacity](docs/images/preview-megacity.png) |
+| ***The Matrix Resurrections* (2021) — `resurrections`** | **Older Matrix Lore — `paradise`** |
+| ![Resurrections 2021](docs/images/preview-resurrections.png) | ![Paradise Matrix](docs/images/preview-paradise.png) |
 
-Also included: `classic` (*Reloaded* 2D), `megacity` (*Revolutions*), and `nightmare` (Gothic lightning).
+### *The Animatrix* (2003) & Architect's Lore Collection
+
+| *The Second Renaissance* — `second_renaissance` | *Beyond* (Haunted Glitch) — `beyond` |
+| :---: | :---: |
+| ![Second Renaissance](docs/images/preview-second_renaissance.png) | ![Beyond](docs/images/preview-beyond.png) |
+| ***A Detective Story* — `detective_noir`** | **Older Matrix Lore — `nightmare`** |
+| ![Detective Noir](docs/images/preview-detective_noir.png) | ![Nightmare Matrix](docs/images/preview-nightmare.png) |
+
+<details>
+<summary><strong>View 6 Additional Upstream &amp; 3D Character Variants (<code>trinity</code>, <code>morpheus</code>, <code>bugs</code>, <code>palimpsest</code>, <code>twilight</code>, <code>neomatrixology</code>)</strong></summary>
+
+<br>
+
+| *Resurrections* 3D — `trinity` | *Resurrections* 3D — `morpheus` |
+| :---: | :---: |
+| ![Trinity 3D](docs/images/preview-trinity.png) | ![Morpheus 3D](docs/images/preview-morpheus.png) |
+| ***Resurrections* 3D — `bugs`** | **Upstream Variant — `palimpsest` (*Furious Angels*)** |
+| ![Bugs 3D](docs/images/preview-bugs.png) | ![Palimpsest](docs/images/preview-palimpsest.png) |
+| **Upstream Variant — `twilight`** | **Upstream Variant — `neomatrixology`** |
+| ![Twilight](docs/images/preview-twilight.png) | ![NeoMatrixology](docs/images/preview-neomatrixology.png) |
+
+</details>
 
 ---
 
-## Key Capabilities
+## Frequently Asked Questions
 
-- **Calm, Ambient Defaults & DPI-Calibrated Grid:** Tuned for peaceful screensaver viewing out of the box (`operator` default: `9.0 px` symbol size, `0.30` fall speed, `0.005` cycle speed, `sin^2` organic ripple envelopes, and `rainDensity` duty-cycle sparsity). Physical glyph size tracks `max(dipW, dipH) / SymbolSizeDip` in 2D (and height-proportional with an O(N²) quad budget guard in 3D) so characters look uniform across 16:9 laptops, 21:9 ultrawides, and 32:9 super-ultrawides.
-- **3-Tier Live Settings Preview (`/c`):**
-  - **Tier 1 (0 ms):** Uniforms, bloom strength, speed, dither, custom HSL palette (`__mcUpdatePaletteFromQuery`), and OLED orbit sliders update live on GPU without rebuilding shaders.
-  - **Tier 2 (~20 ms):** Preset switches, font overrides, and bloom radius/symbol size changes perform in-place WebGL pipeline hot-swaps (`__mcBeginHotSwap`) against pre-cached MSDF textures and GLSL shaders.
-  - **Pre-Warmed Fullscreen Test:** Clicking **Test Fullscreen (/s)** activates standby pre-warmed monitor surfaces cleanly without tearing down WebView2 GPU state.
-- **Power Profile & DPMS Sleep Integration:** `Auto` tracks Win32 AC/Battery state via `SystemEvents.PowerModeChanged`; `Performance` enforces `--force_high_performance_gpu`, native monitor Hz, and `1.0x` scale; `Efficiency` enforces `--force_low_power_gpu`, `min(45, Hz)` FPS, and `0.60x` scale; optional `BlankAfterMinutes` disposes GPU contexts and triggers hardware DPMS sleep (`SC_MONITORPOWER = 2`).
-- **Low-Latency Wake Hooks:** Uses in-process `WH_KEYBOARD_LL` + `WH_MOUSE_LL` Win32 hooks after a `1500 ms` grace period, exiting cleanly on key press, click, scroll wheel, or `> 18 px` cursor delta.
+<details>
+<summary><strong>How do I uninstall MatrixCanonical completely?</strong></summary>
 
-### Automatic Per-Monitor Panel Protection Waterfall (`PanelDetector`)
+Run `.\MatrixCanonical-win-x64.scr --uninstall` in PowerShell (or pick **None** / another screensaver in Windows Screen Saver Settings). Because there is no background service or system driver, deleting the `.scr` file plus optional user folders `%APPDATA%\MatrixCanonical` (settings) and `%LOCALAPPDATA%\MatrixCanonical` (cached shader bundle & WebView2 profile) leaves zero trace on your PC.
+</details>
 
-1. **CLI / User Override:** `--simulate-oled` or per-monitor `Auto` / `Force OLED` / `Force IPS-VA` saved in `%APPDATA%\MatrixCanonical\config.json`.
-2. **DisplayID 2.x Hardware Field:** Extension block `0x70` -> Data Block Tag `0x21` -> payload byte 27 bits `[6:4]`.
-3. **EDID `0xFC` & DisplayConfig Name:** Evaluates Mini-LED VA/IPS exclusions (`NEO G7/G8/G9`, `G95NC`, `MINILED`, `PA32UCG`, `PG32UQX`, etc.) before OLED signatures (`OLED`, `QD-OLED`, `AW3423`, `PG32UCDM`, `321URX`, `G80SD`, etc.).
-4. **DXGI `IDXGIOutput6::GetDesc1` HDR ABL Fallback:** Only when HDR is active (`MinLuminance <= 0.0005`, `MaxLuminance >= 450`, `MaxFullFrameLuminance <= 310`, `MaxLuminance / MaxFullFrameLuminance >= 1.75`).
+<details>
+<summary><strong>What happens on a mixed multi-monitor setup (e.g., one OLED + two IPS/VA/Mini-LED displays)?</strong></summary>
 
-| Detected Panel | Preset | Geometry & Motion | Luminance & Glow |
+`MatrixCanonical` probes every connected monitor independently. Your LCD and Mini-LED displays run at full uncapped brightness (`LcdCanonical`), while your OLED display simultaneously runs pixel-orbiting (on 2D presets) or volumetric camera drift (on 3D presets) with calibrated SDR/HDR luminance and bloom caps. Every monitor can also be manually set to `Auto (Hardware)`, `Force OLED`, or `Force IPS-VA` in Settings.
+</details>
+
+<details>
+<summary><strong>Why does Windows SmartScreen appear, and how do I verify the download is genuine?</strong></summary>
+
+Commercial Extended Validation (EV) code-signing certificates cost hundreds of dollars annually for free hobbyist open-source software. Instead, every official release binary is compiled directly from public source on GitHub-hosted runners with SHA-256 checksums and cryptographic **GitHub Artifact Attestations (SLSA provenance)** — see [Cryptographic Verification](#cryptographic-verification--security) below and [SECURITY.md](SECURITY.md).
+</details>
+
+<details>
+<summary><strong>Does MatrixCanonical need .NET or anything else installed?</strong></summary>
+
+No `.NET` installation is needed — the `.scr` binary is 100% self-contained. It uses Windows 11's built-in **Microsoft Edge WebView2 Runtime** for Chromium D3D11/ANGLE GPU shader execution (pre-installed on Windows 11).
+</details>
+
+---
+
+## Technical Architecture & Reference
+
+### 1. Per-Monitor Hardware Panel Detection Waterfall (`PanelDetector`)
+
+Each active `HMONITOR` is correlated across `EnumDisplayMonitors`, `QueryDisplayConfig` (`DISPLAYCONFIG_SDR_WHITE_LEVEL` + Windows 11 ACM `WideColorEnforced` disambiguation + Clone/Duplicate target aggregation), raw registry `EDID`, and `IDXGIOutput6::GetDesc1`:
+
+1. **CLI / User Override:** `--simulate-oled` or per-monitor `Auto` / `Force OLED` / `Force IPS-VA` stored in `%APPDATA%\MatrixCanonical\config.json`.
+2. **DisplayID 2.x Hardware Technology Byte:** Extension block `0x70` → Data Block Tag `0x21` → payload byte 27 bits `[6:4]`.
+3. **Bounded EDID `0xFC` & DisplayConfig Model Matching:** Evaluates Mini-LED/VA/IPS exclusions (`NEO G7/G8/G9`, `G95NC`, `342CQR`, `MINILED`, `PA32UCG`, `PG32UQX`, etc.) before bounded OLED model tokens (`OLED`, `QD-OLED`, `AW3423`, `PG32UCDM`, `321URX`, `G80SD`, `MEG 342C`, etc.).
+4. **DXGI `IDXGIOutput6::GetDesc1` HDR ABL Heuristic:** Evaluated when true HDR is active (`MinLuminance <= 0.0005`, `MaxLuminance >= 450`, `MaxFullFrameLuminance <= 310`, `MaxLuminance / MaxFullFrameLuminance >= 1.75`).
+
+| Detected Panel | Active Preset Type | Geometry & Motion | Luminance & Glow Safeguards |
 | :--- | :--- | :--- | :--- |
-| **LCD / IPS / VA / Mini-LED** | Canonical (`operator`, `classic`, `megacity`, `resurrections`, `nightmare`, `paradise`) / `3d` | Canonical 2D grid (or 3D if `3d` chosen) | Uncapped brightness, `ditherMagnitude >= 0.08` anti-banding |
-| **OLED** | `operator` (1999) | Canonical 2D grid + square ripples + Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `75`-nit HDR cap (or `0.52` sRGB gain), `bloomStrength <= 0.22` |
-| **OLED** | Other 2D presets (`classic`, `megacity`, `resurrections`, `nightmare`, `paradise`) | Preserves canonical 2D / polar / slanted geometry + Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
-| **OLED** | `3d` | 3D volumetric camera drift (`±2.4%` over `240s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
+| **LCD / IPS / VA / Mini-LED** | Any 2D or 3D preset | Canonical 2D/polar/slanted grid or 3D perspective | Uncapped brightness (`Gain 1.00`), anti-banding dither |
+| **OLED** | `operator` (1999) | Canonical 2D grid + square ripples + irrational Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `75`-nit HDR cap (or `0.52` sRGB gain), `bloomStrength <= 0.22` |
+| **OLED** | Other 2D / Polar presets (`classic`, `megacity`, `resurrections`, *Animatrix*, `nightmare`, `paradise`, etc.) | Canonical 2D / polar / slanted geometry + Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
+| **OLED** | 3D Volumetric presets (`3d`, `trinity`, `morpheus`, `bugs`) | 3D volumetric perspective + irrational camera drift (`±2.4%` over `240s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
 
----
+### 2. Power Profiles, Multi-Monitor VSync & DPMS Sleep
 
-## Installation & Usage
+- **Shared Per-Profile GPU Environment:** All monitor surfaces share a single `CoreWebView2Environment` with `--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows` so Windows/Chromium never throttles secondary 120Hz–240Hz monitors.
+- **AC / Battery Power Modes:** `Auto` tracks `SystemEvents.PowerModeChanged` live (`Performance` on AC = high-perf dGPU, native Hz, `1.0x` scale; `Efficiency` on Battery = low-power iGPU, `min(45, Hz)` FPS cap, `0.60x` scale).
+- **Hardware DPMS Timer:** Optional `BlankAfterMinutes` disposes active GPU contexts and sends `SC_MONITORPOWER = 2` so monitors enter hardware sleep cleanly.
 
-1. Download **`MatrixCanonical-win-x64.scr`** (or `MatrixCanonical-win-arm64.scr`) and its `.sha256` checksum from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCanonical/releases).
-2. Verify the SHA-256 checksum before installing:
-   ```powershell
-   Get-FileHash .\MatrixCanonical-win-x64.scr -Algorithm SHA256
-   Get-Content .\MatrixCanonical-win-x64.scr.sha256
+### 3. Command-Line Switches
 
-   # Optional: verify GitHub Artifact Attestation (SLSA build provenance, v1.1.1+ / CI builds)
-   gh attestation verify .\MatrixCanonical-win-x64.scr --repo nonlinearsugar/MatrixCanonical
-   ```
-3. Right-click the `.scr` file -> **Install** (or copy it to `C:\Windows\System32\MatrixCanonical.scr` and choose **MatrixCanonical** in Windows Screen Saver Settings).
+| Command | Description |
+| :--- | :--- |
+| `MatrixCanonical.scr /c` *(or double-click)* | Opens the live GPU Configuration & Preview studio |
+| `MatrixCanonical.scr /s [--simulate-oled]` | Launches fullscreen multi-monitor screensaver mode |
+| `MatrixCanonical.scr /p <HWND>` | Embeds lightweight DPI-aware GDI+ preview inside `desk.cpl` |
+| `MatrixCanonical.scr --install` | Registers `.scr` in `HKCU\Control Panel\Desktop` (zero UAC) |
+| `MatrixCanonical.scr --uninstall` | Unregisters current-user Windows screensaver integration |
+| `MatrixCanonical.scr --version` *(or `-v`)* | Prints version string and exits (`0`) |
+| `MatrixCanonical.scr --self-test [--simulate-oled]` | Runs headless JSON diagnostics (bundle integrity, display probing, offscreen WebGL pixel readback, hot-swap & WPF UI checks) |
 
-> **Windows SmartScreen Note:** `MatrixCanonical.scr` is an unsigned open-source binary compiled directly from this repository in [GitHub Actions](.github/workflows/release.yml) with reproducible `.sha256` checksums. On first launch Windows SmartScreen may show *"Windows protected your PC"* — click **More info** -> **Run anyway**, or verify the hash and build from source below.
+### 4. Cryptographic Verification & Security
 
-### Command-Line Modes
-- `MatrixCanonical.scr /c` *(or double-click)* — Opens the Configuration & Live Preview UI.
-- `MatrixCanonical.scr /s` — Launches multi-monitor fullscreen screensaver mode (`--simulate-oled` supported).
-- `MatrixCanonical.scr /p <HWND>` — Renders lightweight GDI+ preview inside Windows Screen Saver Settings (`desk.cpl`).
-- `MatrixCanonical.scr --install` — Registers the `.scr` in `HKCU\Control Panel\Desktop` without UAC/Admin rights (ideal after `winget install`).
-- `MatrixCanonical.scr --uninstall` — Unregisters current-user Screen Saver integration.
-- `MatrixCanonical.scr --version` *(or `-v`)* — Prints the binary version and exits.
-- `MatrixCanonical.scr --self-test [--simulate-oled]` — Headless JSON diagnostics verifying asset extraction, display probing, `--capture-previews` / WebGL frame pixel readback, live uniform hot-swap, and WPF UI rendering.
+See [**SECURITY.md**](SECURITY.md) for the full offline threat model and vulnerability reporting policy. Verify any release binary in PowerShell:
+
+```powershell
+# 1. Verify SHA-256 checksum
+Get-FileHash .\MatrixCanonical-win-x64.scr -Algorithm SHA256
+Get-Content .\MatrixCanonical-win-x64.scr.sha256
+
+# 2. Verify GitHub Actions SLSA build provenance (GitHub CLI)
+gh attestation verify .\MatrixCanonical-win-x64.scr --repo nonlinearsugar/MatrixCanonical
+```
 
 ---
 
 ## Building from Source
 
-Requires the **.NET 10 SDK** (`net10.0-windows`) on Windows:
+Requires the **.NET 10 SDK** (`net10.0-windows`) on Windows 11:
 
 ```powershell
-# Clone Rezmason/matrix at pinned audited commit
+# 1. Clone Rezmason/matrix at the pinned audited commit
 git clone https://github.com/Rezmason/matrix.git vendor/rezmason-matrix
 git -C vendor/rezmason-matrix checkout 5ba90490453ceceb6812d6b1bc658a99a92411d0
 
-# Publish standalone single-file .scr
+# 2. Run unit & Windows 11 compatibility test suite
+dotnet test tests/MatrixCanonical.Tests/MatrixCanonical.Tests.csproj -c Release
+
+# 3. Publish standalone single-file .scr
 dotnet publish src/MatrixCanonical/MatrixCanonical.csproj `
   -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true `
-  -p:DebugType=none `
-  -p:DebugSymbols=false `
+  -p:DebugType=none -p:DebugSymbols=false `
   -o publish-win-x64
 
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-Move-Item publish-win-x64\MatrixCanonical.exe dist\MatrixCanonical.scr -Force
+Copy-Item publish-win-x64\MatrixCanonical.exe dist\MatrixCanonical.scr -Force
 
-# Verify headlessly (returns ExitCode 0 + pixel readback telemetry)
-.\dist\MatrixCanonical.scr --self-test
-.\dist\MatrixCanonical.scr --self-test --simulate-oled
+# 4. Run headless WebGL pixel-readback & UI self-tests
+$p = Start-Process .\dist\MatrixCanonical.scr -ArgumentList '--self-test' -NoNewWindow -Wait -PassThru -RedirectStandardOutput self-test.json
+Get-Content self-test.json
 ```
 
 ---
 
 ## License & Upstream Attribution
 
-`MatrixCanonical` is released under the [MIT License](LICENSE).
+`MatrixCanonical` is released under the [MIT License](LICENSE). See [CHANGELOG.md](CHANGELOG.md) for version history.
 
-This project bundles and attributes the following MIT-licensed upstream software (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)):
+This project gratefully bundles and attributes the following MIT-licensed upstream software (full license texts in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and inside Settings → **MIT Credits**):
 - [**Rezmason/matrix**](https://github.com/Rezmason/matrix) — Jeremy Sachs (`Copyright (c) 2018 Rezmason`, MIT)
 - [**regl**](https://github.com/regl-project/regl) — Mikola Lysenko & contributors (MIT)
 - [**gl-matrix**](https://github.com/toji/gl-matrix) — Brandon Jones & Colin MacKenzie IV (MIT)
