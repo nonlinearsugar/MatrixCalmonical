@@ -6,9 +6,9 @@
 [![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
 [![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
 [![120fps AV1 Showcase](https://img.shields.io/badge/Interactive%20Gallery-64s%20120fps%20AV1%20%2B%2015s%20Hover%20Video-00E676.svg)](https://nonlinearsugar.github.io/MatrixCalmonical/)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.5.0-00C853.svg)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.6.0-00C853.svg)](CHANGELOG.md)
 
-A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants, and an optional **Windows Core Audio & Official *Matrix* Soundtrack layer** (off by default).
+A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants, and an optional **100% local Windows Core Audio & Tag-Indexed Music Library layer** (off by default, with immediate audio/GPU cutoff on OS monitor sleep).
 
 [![Click to Play Full-Resolution 64-Second 120fps AV1 Showcase (All 16 Modes)](docs/images/hero-operator.webp)](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase)
 
@@ -24,8 +24,8 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 - **Zero background daemon:** Packaged as a single portable `.scr` file. Nothing runs in the system tray or background when the screensaver or Settings window is closed.
 - **Calm by default, 1:1 Canonical on demand:** Ships in **Calm Ambient** mode for peaceful everyday screensaver viewing, with a prominent toggle at the top of Settings to switch instantly to **Canonical (1:1 Film / Upstream)** speeds, density, and CRT bloom.
-- **Guided 7-Step Interactive Demo & Setup Wizard:** First launch asks how you want to start — launch a **7-step auto-rotating live GPU showcase** to dial in pacing, film/*Animatrix* world, scale/glow, color/alphabet, OLED/sleep policy, and mode-matched official *Matrix* music effortlessly, apply **Full Recommended Defaults** in one click, or jump straight to **Full Manual** sliders (and re-open `✦ Demo & Wizard` anytime).
-- **Mode-Matched Official *Matrix* & *Animatrix* Soundtracks (Off by Default):** Silent out of the box, primary monitor only, and backed by Windows Core Audio so it never interrupts existing audio. Opt in to pair every mode automatically with its official release on **Spotify** or **YouTube Music** (with per-mode custom overrides), a **5-track `CC0 1.0` offline suite**, a **`0 KB` procedural mainframe synth**, **local BYOA `.flac`/`.mp3` folders**, and **OLED-safe `WASAPI Loopback` beat-reactive rain**.
+- **Guided 7-Step Interactive Demo & Setup Wizard:** First launch asks how you want to start — launch a **7-step auto-rotating live GPU showcase** to dial in pacing, film/*Animatrix* world, scale/glow, color/alphabet, OLED/sleep policy, and 100% local mode-matched audio effortlessly, apply **Full Recommended Defaults** in one click, or jump straight to **Full Manual** sliders (and re-open `✦ Demo & Wizard` anytime).
+- **100% Local Audio & Tag-Indexed Music Collection (Off by Default):** Silent out of the box, primary monitor only, stops immediately when Windows puts your monitors to sleep (`GUID_CONSOLE_DISPLAY_STATE`), and stays silent via Windows Core Audio if another app is already playing sound. Opt in to index your local **FLAC / MP3 / M4A / OGG / Opus / WAV / WMA / M3U8** collection with automatic tag-based *Matrix*/*Animatrix* mode pairing (plus per-mode Album, Artist, Genre, and Playlist overrides), a **5-track `CC0 1.0` built-in suite**, a **`0 KB` procedural mainframe synth**, and **OLED-safe `WASAPI Loopback` beat-reactive rain**.
 - **Automatic per-monitor OLED protection:** Reads DisplayID 2.x, EDID, and DXGI HDR hardware telemetry on every display — keeping Mini-LED/IPS/VA monitors at full brightness while applying irrational Lissajous pixel-orbiting (2D), volumetric camera drift (3D), and calibrated SDR/HDR luminance caps on OLED panels.
 - **Built for 120Hz+ & mixed-DPI ultrawides:** Locks every display to its native refresh rate without secondary-monitor frame throttling, calibrating glyph sizes uniformly across 16:9 laptops, 21:9 ultrawides, and 32:9 super-ultrawides.
 - **100% offline & zero telemetry:** Every shader, MSDF font atlas, texture, CC0 audio stem, and JS library is embedded inside the `.scr` binary with Chromium network subsystems disabled.
@@ -53,9 +53,9 @@ On first launch — or anytime via the prominent **`✦ Demo & Wizard`** buttons
 ![MatrixCalmonical Interactive Demo & Setup Wizard](docs/images/wizard-demo.png)
 
 - **First-Launch Choice (Non-Mandatory):** Asks how you want to proceed on day one — launch the **Guided Demo & Setup Wizard**, apply **Full Recommended Defaults** immediately, or jump straight to **Full Manual** controls. Inside the wizard, **Use Full Defaults** and **Cancel → Full Manual** remain one click away at the top of every step.
-- **7-Step Live GPU Turntable:** Automatically cycles options every `3.6s` on the live GPU preview (`1 · Pacing & Energy` → `2 · Film & Animatrix World` → `3 · Scale, Density & Glow` → `4 · Color Signature & Alphabet` → `5 · OLED Protection, Power & Sleep` → `6 · Audio, Official Soundtracks & Beat-Sync` → `7 · Summary & Registration`). Clicking any option card locks your choice on that step while keeping previous steps composed live.
+- **7-Step Live GPU Turntable:** Automatically cycles options every `3.6s` on the live GPU preview (`1 · Pacing & Energy` → `2 · Film & Animatrix World` → `3 · Scale, Density & Glow` → `4 · Color Signature & Alphabet` → `5 · OLED Protection, Power & Sleep` → `6 · Local Audio, Library Tags & Beat-Sync` → `7 · Summary & Registration`). Clicking any option card locks your choice on that step while keeping previous steps composed live.
 
-Prefer full granular control? The **Full Manual Settings Studio** gives you instant sliders, per-mode official soundtrack overrides, live `🔊 Audition`, per-monitor panel controls, and the top-level **Calm vs. Canonical** switch:
+Prefer full granular control? The **Full Manual Settings Studio** gives you instant sliders, per-mode local library Album/Artist/Genre/Playlist overrides, live `🔊 Audition`, per-monitor panel controls, and the top-level **Calm vs. Canonical** switch:
 
 ![MatrixCalmonical Settings UI](docs/images/settings-ui.png)
 
@@ -65,17 +65,18 @@ Prefer full granular control? The **Full Manual Settings Studio** gives you inst
 
 ---
 
-## Audio, Official *Matrix* Soundtracks & Beat-Reactive Rain (`v1.5.0`)
+## 100% Local Audio, Tag-Indexed Music Library & Beat-Reactive Rain (`v1.6.0`)
 
-Audio is **Off (Muted) by default**, runs **only on your primary monitor** (`CoreWebView2.IsMuted = true` across all secondary monitors), and uses **Windows Core Audio (`mmdevapi.dll`)** to check `IAudioMeterInformation` before launch — staying completely silent if another app, call, or media player is already playing audio.
+Audio is **Off (Muted) by default**, runs **only on your primary monitor** (`CoreWebView2.IsMuted = true` across all secondary monitors), **stops immediately alongside GPU rendering whenever Windows puts your screens to sleep** (`RegisterPowerSettingNotification` → `GUID_CONSOLE_DISPLAY_STATE` / `GUID_SESSION_DISPLAY_STATUS`), and uses **Windows Core Audio (`mmdevapi.dll`)** (`IAudioMeterInformation`) to stay completely silent if another app, call, or media player is already outputting sound.
 
-- **Official *Matrix* & *Animatrix* Soundtracks (Spotify & YouTube Music):** Hooks verified official soundtrack releases out of the box using your own signed-in **Spotify Desktop** client or **YouTube Music** browser session (launched in a lowered background `--app` window and closed cleanly via `HWND` tracking + Windows `SMTC` pause on wake — zero OAuth keys or bundled copyrighted tracks).
-- **Per-Mode Music Pairing + User Override:** Every one of the **16 visual modes** targets its own signature *Matrix* or *Animatrix* cue by default (*Clubbed to Death* / *Spybreak!* on `operator`, *Session* on `classic`, *Mona Lisa Overdrive* on `3d`, *Navras* on `megacity`, *Supermoves* on `second_renaissance`, *Masters of the Universe* on `beyond`, *Hands Around My Throat* on `detective_noir`, *Chateau* on `nightmare`, *Furious Angels* on `palimpsest`, *Neodämmerung* on `twilight`, etc.), with per-mode dropdown/URL overrides and automatic `4.0s` offline fallback (`Local BYOA` → `Mode-Matched CC0 Stem`).
-- **Offline Audio Layers Included:**
+- **Fast Header-Only Local Music Library Indexer (`LocalMusicLibraryIndexer`):**
+  - Parses embedded metadata headers (`Title`, `Artist`, `AlbumArtist`, `Album`, `Composer`, `Genre`, `Year`, `TrackNumber`, `DiscNumber`, `Duration`) while skipping multi-MB cover-art blocks and audio payloads across **`.flac`**, **`.mp3`** (`ID3v2.2`/`2.3`/`2.4` + `ID3v1`), **`.m4a`/`.mp4`/`.aac`** (`ALAC` & `AAC` `ilst` atoms), **`.ogg`/`.opus`**, **`.wav`** (`RIFF INFO` + `ID3`), **`.wma`** (`ASF`), and **`.m3u`/`.m3u8`** playlists.
+  - Maintains an incremental `(Path, FileLength, LastWriteUtcTicks)` cache in `%LOCALAPPDATA%\MatrixCalmonical\music-index-v1.json` so warm screensaver launches validate `10,000+` tracks in milliseconds without re-reading unchanged files.
+  - **Automatic Per-Mode Pairing + Library Overrides:** Multi-field tag scoring automatically discovers *Matrix* and *Animatrix* soundtrack tracks in your collection (even on files named `01.flac`) and pairs them to each of the **16 visual modes** (or falls back to mood-matched genres in non-soundtrack libraries), with per-mode **Album**, **Artist / Composer**, **Genre**, and **`.m3u8` Playlist / Folder** overrides in Settings.
+- **Built-In Zero-Setup Offline Layers:**
   - **Bundled 5-Track `CC0 1.0` Matrix Suite:** Five gapless stereo Ogg loops (*1999 Lobby Big-Beat*, *Reloaded Cyber-Techno*, *Dark Symphonic Brass & Timpani*, *Animatrix Floating Ambient*, and *Watanabe Cyber-Noir Trip-Hop*) matched automatically to each mode.
   - **Procedural Matrix Mainframe Synth (`0 KB`):** Real-time Web Audio generative CRT hum, E-Phrygian drone, data-stream ticks, and *Nightmare* procedural thunder.
-  - **Bring-Your-Own Local Folder / File (`BYOA`):** Plays local `.flac`, `.mp3`, `.wav`, `.ogg`, `.m4a`, or `.wma` libraries with smooth cosine fade-in and mode-matched filename prioritization.
-- **OLED-Safe `WASAPI Loopback` Beat-Sync & Orbiting CRT HUD:** Optional 30 Hz `AUDCLNT_STREAMFLAGS_LOOPBACK` envelope pulses `rippleIntensity`, `bloomStrength` (clamped to `<= 0.22` / `<= 0.30` on OLED displays), and `cycleSpeed` to any playing music, alongside an optional Lissajous-orbiting `"NOW PLAYING"` terminal ticker and hardware Volume/Media key passthrough.
+- **OLED-Safe `WASAPI Loopback` Beat-Sync & Orbiting CRT HUD:** Optional 30 Hz `AUDCLNT_STREAMFLAGS_LOOPBACK` envelope pulses `rippleIntensity`, `bloomStrength` (clamped to `<= 0.22` / `<= 0.30` on OLED displays), and `cycleSpeed` to local or already-playing desktop music, alongside an optional Lissajous-orbiting `"NOW PLAYING"` tag ticker (strictly read-only SMTC for external players) and hardware Volume/Media key passthrough.
 
 ---
 
@@ -118,9 +119,9 @@ Run `.\MatrixCalmonical-win-x64.scr --uninstall` in PowerShell (or pick **None**
 </details>
 
 <details>
-<summary><strong>How does Official Matrix Soundtrack playback work without bundled copyrighted tracks or API keys?</strong></summary>
+<summary><strong>How does local music collection indexing work on large FLAC/MP3/M4A libraries?</strong></summary>
 
-When you opt into **Official Matrix Soundtracks** in Settings (or Step 6 of the Wizard), `MatrixCalmonical` pairs each of the 16 modes with its official release on **Spotify** (`spotify:album:` / `spotify:track:`) or **YouTube Music** (`https://music.youtube.com/watch?...`) and delegates playback directly to your own signed-in Spotify Desktop app or browser (`--app` window, closed automatically when the screensaver exits). If you're offline or signed out, it falls back automatically within `4.0s` to your local BYOA folder or the mode-matched `CC0 1.0` stem.
+`LocalMusicLibraryIndexer` reads only the binary tag headers (`FLAC` Vorbis Comments, `ID3v2.2`/`2.3`/`2.4`, `M4A`/`ALAC` `ilst` atoms, `OGG`/`Opus`, `WAV` `RIFF INFO`, `WMA` `ASF`, and `.m3u8` playlists), skipping cover-art blocks and audio frames via `Seek`, and caches file `(Length, LastWriteTimeUtc)` fingerprints in `%LOCALAPPDATA%\MatrixCalmonical\music-index-v1.json`. Subsequent launches validate `10,000+` tracks in single-digit milliseconds without re-reading unchanged files, and audio + GPU shaders shut off automatically the moment Windows puts your monitors to sleep.
 </details>
 
 <details>

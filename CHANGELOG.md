@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.6.0] - 2026-12-07
+
+### Added
+- **OS Display-Sleep Win32 Power Notification Hooks (`SaverForm.cs`, `ScreensaverRunner.cs`, `AudioSessionCoordinator.cs`, `NativeWin32.cs`):**
+  - Subscribed active screensaver windows to Win32 `RegisterPowerSettingNotification` for `GUID_CONSOLE_DISPLAY_STATE`, `GUID_SESSION_DISPLAY_STATUS`, and `GUID_MONITOR_POWER_ON` (`WM_POWERBROADCAST` / `PBT_POWERSETTINGCHANGE`) plus `WM_SYSCOMMAND` (`SC_MONITORPOWER`).
+  - The instant Windows or hardware DPMS powers down the monitors (`PowerMonitorOff == 0`), `MatrixCalmonical` immediately stops and mutes all screensaver audio, halts WASAPI loopback timers, and disposes WebView2 GPU contexts (`0` audio output and `0%` GPU load while screens sleep), exiting cleanly when displays wake back up.
+- **High-Throughput Header-Only Local Music Metadata Indexer & Incremental Cache (`LocalMusicLibraryIndexer.cs`, `OfficialSoundtrackCatalog.cs`, `LocalByoaPlayer.cs`):**
+  - Extracts embedded tags (`Title`, `Artist`, `AlbumArtist`, `Album`, `Composer`, `Genre`, `Year`, `TrackNumber`, `DiscNumber`, and `DurationSeconds`) directly from file headers while `Seek`-skipping multi-MB cover-art blocks and audio frames across **`.flac`**, **`.mp3`** (`ID3v2.2`/`2.3`/`2.4` + `ID3v1.1`), **`.m4a`/`.mp4`/`.aac`** (`ISO ilst`), **`.ogg`/`.opus`** (`Vorbis`/`OpusTags`), **`.wav`** (`RIFF INFO` + `ID3`), **`.wma`** (`ASF` descriptors), and **`.m3u`/`.m3u8`** playlists.
+  - Persists an incremental `(FilePath, FileLength, LastWriteUtcTicks)` fingerprint cache at `%LOCALAPPDATA%\MatrixCalmonical\music-index-v1.json` for sub-20ms warm library validation across multi-thousand-track collections.
+  - Multi-field tag scoring automatically recognizes *Matrix* and *Animatrix* albums/tracks (even on files named `01.flac`) and pairs them per visual mode, with per-mode **Album**, **Artist / Composer**, **Genre**, and **`.m3u8` Playlist / Folder** overrides in Settings (`/c`) and tag-formatted `Artist — Title [Album]` readouts on the OLED-orbiting CRT `"NOW PLAYING"` HUD.
+
+### Changed
+- **100% Local-Only Audio Architecture (`SmtcMediaBridge.cs`, `SaverConfig.cs`, `DemoWizardCatalog.cs`, `ConfigWindow`):**
+  - Removed active cloud browser `--app` launching, Spotify/YouTube protocol handoff, and `SMTC TryPlayAsync()` calls so `MatrixCalmonical` remains strictly 100% offline and can never unpause pre-existing browser tabs.
+  - Kept Windows `SMTC` strictly read-only (`TryReadNowPlayingLineAsync`) alongside passive `WASAPI Loopback` beat-reactivity when external desktop audio is already playing, and migrated legacy `v1.5.0` `config.json` audio enums transparently without losing saved visual settings.
+- **Seamless Calm README Hero Preview & 120fps 10-Bit `SVT-AV1` Showcase (`docs/`):**
+  - Re-rendered `docs/images/hero-operator.webp` as a seamless 40fps (`25 ms`/frame) crossfade-looped Calm Ambient preview (`DitherMagnitude = 0.0`, zero jump cuts) and upgraded `docs/video/matrixcalmonical-showcase-120fps-av1.mp4` (`64.0s`) and all 16 `docs/video/presets/preset-*.mp4` (`15.0s`) hover videos to `120.00 fps` 10-bit `yuv420p10le` `SVT-AV1` (`-preset 4`).
+
+---
+
 ## [1.5.0] - 2026-12-07
 
 ### Added
@@ -154,6 +174,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.6.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.2.0...v1.3.0

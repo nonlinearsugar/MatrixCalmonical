@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -39,10 +40,14 @@ public sealed class SaverForm : Form
     private bool _isStandbyMode;
     private bool _desiredMuted = true;
     private string? _pendingWebAudioConfigJson;
+    private readonly List<IntPtr> _powerNotificationHandles = new(3);
+    private bool _osDisplayCurrentlyOff;
 
     public bool IsWarmReady { get; private set; }
     public DisplayDescriptor Display => _profile.Display;
     public event Action? UserInputDetected;
+    public event Action? DisplayPowerOffDetected;
+    public event Action? DisplayPowerWakeDetected;
 
     [System.ComponentModel.Browsable(false)]
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -147,6 +152,166 @@ public sealed class SaverForm : Form
         // Keep physical pixel bounds exact across mixed-DPI monitors
         var b = _profile.Display.PhysicalBounds;
         base.SetBoundsCore(b.X, b.Y, b.Width, b.Height, BoundsSpecified.All);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        RegisterDisplayPowerNotifications();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        UnregisterDisplayPowerNotifications();
+        base.OnHandleDestroyed(e);
+    }
+
+    private void RegisterDisplayPowerNotifications()
+    {
+        UnregisterDisplayPowerNotifications();
+        if (!IsHandleCreated || _disposed)
+        {
+            return;
+        }
+
+        Guid[] guids =
+        [
+            NativeWin32.GUID_CONSOLE_DISPLAY_STATE,
+            NativeWin32.GUID_SESSION_DISPLAY_STATUS,
+            NativeWin32.GUID_MONITOR_POWER_ON
+        ];
+
+        for (int i = 0; i < guids.Length; i++)
+        {
+            try
+            {
+                Guid g = guids[i];
+                IntPtr h = NativeWin32.RegisterPowerSettingNotification(
+                    Handle,
+                    ref g,
+                    NativeWin32.DEVICE_NOTIFY_WINDOW_HANDLE);
+                if (h != IntPtr.Zero)
+                {
+                    _powerNotificationHandles.Add(h);
+                }
+            }
+            catch { }
+        }
+    }
+
+    private void UnregisterDisplayPowerNotifications()
+    {
+        for (int i = 0; i < _powerNotificationHandles.Count; i++)
+        {
+            IntPtr h = _powerNotificationHandles[i];
+            if (h != IntPtr.Zero)
+            {
+                try { NativeWin32.UnregisterPowerSettingNotification(h); } catch { }
+            }
+        }
+        _powerNotificationHandles.Clear();
+    }
+
+    /// <summary>
+    /// Inspects Win32 WM_POWERBROADCAST (GUID_CONSOLE_DISPLAY_STATE / GUID_SESSION_DISPLAY_STATUS / GUID_MONITOR_POWER_ON /
+    /// PBT_APMSUSPEND) and WM_SYSCOMMAND (SC_MONITORPOWER) messages to detect OS-driven monitor sleep and wake transitions.
+    /// </summary>
+    internal static bool TryParseDisplayPowerStateMessage(
+        int msg,
+        IntPtr wParam,
+        IntPtr lParam,
+        out bool isDisplayOff)
+    {
+        isDisplayOff = false;
+
+        if (msg == NativeWin32.WM_SYSCOMMAND)
+        {
+            long cmd = wParam.ToInt64() & 0xFFF0L;
+            if (cmd == NativeWin32.SC_MONITORPOWER)
+            {
+                long level = lParam.ToInt64();
+                if (level is 1L or 2L)
+                {
+                    isDisplayOff = true;
+                    return true;
+                }
+                if (level == -1L)
+                {
+                    isDisplayOff = false;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (msg != NativeWin32.WM_POWERBROADCAST)
+        {
+            return false;
+        }
+
+        int pbt = unchecked((int)wParam.ToInt64());
+        if (pbt == NativeWin32.PBT_APMSUSPEND)
+        {
+            isDisplayOff = true;
+            return true;
+        }
+
+        if (pbt != NativeWin32.PBT_POWERSETTINGCHANGE || lParam == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        // POWERBROADCAST_SETTING: [0..15] Guid PowerSetting, [16..19] uint DataLength, [20..] Data
+        Guid setting = Marshal.PtrToStructure<Guid>(lParam);
+        if (setting != NativeWin32.GUID_CONSOLE_DISPLAY_STATE &&
+            setting != NativeWin32.GUID_SESSION_DISPLAY_STATUS &&
+            setting != NativeWin32.GUID_MONITOR_POWER_ON)
+        {
+            return false;
+        }
+
+        int dataLen = Marshal.ReadInt32(lParam, 16);
+        if (dataLen <= 0)
+        {
+            return false;
+        }
+
+        int state = dataLen >= 4 ? Marshal.ReadInt32(lParam, 20) : Marshal.ReadByte(lParam, 20);
+        // 0 = PowerMonitorOff, 1 = PowerMonitorOn, 2 = PowerMonitorDim (dimming is still visible; only 0 is powered off)
+        if (state == 0)
+        {
+            isDisplayOff = true;
+            return true;
+        }
+        if (state == 1)
+        {
+            isDisplayOff = false;
+            return true;
+        }
+
+        return false;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (!_disposed && TryParseDisplayPowerStateMessage(m.Msg, m.WParam, m.LParam, out bool isOff))
+        {
+            if (isOff)
+            {
+                if (!_osDisplayCurrentlyOff)
+                {
+                    _osDisplayCurrentlyOff = true;
+                    DisplayPowerOffDetected?.Invoke();
+                }
+            }
+            else if (_osDisplayCurrentlyOff)
+            {
+                _osDisplayCurrentlyOff = false;
+                DisplayPowerWakeDetected?.Invoke();
+            }
+        }
+
+        base.WndProc(ref m);
     }
 
     public async Task WarmStandbyAsync(CoreWebView2Environment sharedEnvironment, RenderProfile warmupProfile)
@@ -280,6 +445,7 @@ public sealed class SaverForm : Form
 
         long activationGen = Interlocked.Increment(ref _activationGeneration);
         _sessionTimer.Restart();
+        _osDisplayCurrentlyOff = false;
         _isStandbyMode = false;
         _processRecoveryAttempts = 0;
         _profile = profile;
@@ -1043,6 +1209,7 @@ public sealed class SaverForm : Form
                 _cloakPanel.Dispose();
             }
         }
+        UnregisterDisplayPowerNotifications();
         base.Dispose(disposing);
     }
 }

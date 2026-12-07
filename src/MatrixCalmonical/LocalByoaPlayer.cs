@@ -1,24 +1,18 @@
-using System.IO;
 using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace MatrixCalmonical;
 
 /// <summary>
-/// Bring-Your-Own-Audio (BYOA) local soundtrack player running on the primary UI dispatcher with cosine fade-in and
-/// preset-matched track prioritization (zero bundled copyrighted audio).
+/// 100% local, tag-aware Bring-Your-Own-Audio (BYOA) soundtrack player running on the primary UI dispatcher with
+/// cosine fade-in and tag-formatted CRT HUD labels.
 /// </summary>
 internal sealed class LocalByoaPlayer : IDisposable
 {
-    private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".wma"
-    };
-
     private readonly Dispatcher _dispatcher;
     private MediaPlayer? _player;
     private DispatcherTimer? _fadeTimer;
-    private IReadOnlyList<string> _playlist = [];
+    private IReadOnlyList<IndexedAudioTrack> _playlist = [];
     private int _currentIndex;
     private double _targetVolume = 0.55;
     private int _fadeStep;
@@ -32,50 +26,17 @@ internal sealed class LocalByoaPlayer : IDisposable
         _dispatcher = dispatcher ?? Dispatcher.CurrentDispatcher;
     }
 
-    public static IReadOnlyList<string> DiscoverAudioFiles(string? path)
+    public bool TryStart(SaverConfig cfg, LibraryIndexSnapshot? preloadedLibrary = null)
     {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return [];
-        }
-
-        try
-        {
-            string trimmed = path.Trim().Trim('"');
-            if (File.Exists(trimmed))
-            {
-                return SupportedExtensions.Contains(Path.GetExtension(trimmed))
-                    ? [Path.GetFullPath(trimmed)]
-                    : [];
-            }
-
-            if (Directory.Exists(trimmed))
-            {
-                return Directory.EnumerateFiles(trimmed, "*.*", SearchOption.AllDirectories)
-                    .Where(f => SupportedExtensions.Contains(Path.GetExtension(f)))
-                    .Take(1000)
-                    .ToList();
-            }
-        }
-        catch { }
-
-        return [];
-    }
-
-    public bool TryStart(ResolvedModeMusic resolved, double volume, bool shuffle)
-    {
-        var rawFiles = DiscoverAudioFiles(resolved.EffectiveLocalPath);
-        if (rawFiles.Count == 0)
+        var resolvedPlaylist = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, preloadedLibrary);
+        if (resolvedPlaylist.OrderedTracks.Count == 0)
         {
             return false;
         }
 
-        _playlist = OfficialSoundtrackCatalog.OrderLocalTracksForPreset(
-            rawFiles,
-            resolved.OfficialEntry,
-            shuffleRemainder: shuffle);
+        _playlist = resolvedPlaylist.OrderedTracks;
         _currentIndex = 0;
-        _targetVolume = Math.Clamp(volume, 0.0, 1.0);
+        _targetVolume = Math.Clamp(cfg.AudioVolume, 0.0, 1.0);
 
         InvokeOnDispatcher(() => StartCurrentTrackCore(fadeIn: true));
         return true;
@@ -126,7 +87,7 @@ internal sealed class LocalByoaPlayer : IDisposable
             return;
         }
 
-        string file = _playlist[_currentIndex % _playlist.Count];
+        var track = _playlist[_currentIndex % _playlist.Count];
         try
         {
             if (_player is null)
@@ -136,11 +97,11 @@ internal sealed class LocalByoaPlayer : IDisposable
                 _player.MediaFailed += OnMediaFailed;
             }
 
-            _player.Open(new Uri(file, UriKind.Absolute));
+            _player.Open(new Uri(track.FilePath, UriKind.Absolute));
             _player.Volume = fadeIn ? 0.0 : _targetVolume;
             _player.Play();
             IsPlaying = true;
-            CurrentTrackLabel = $"> LOCAL // {Path.GetFileNameWithoutExtension(file)}";
+            CurrentTrackLabel = track.FormatNowPlayingHud();
 
             if (fadeIn)
             {

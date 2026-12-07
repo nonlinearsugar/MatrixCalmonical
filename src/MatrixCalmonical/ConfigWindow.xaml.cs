@@ -59,6 +59,8 @@ public partial class ConfigWindow : Window
     private readonly FullscreenTestPool? _testPool;
     private readonly LocalByoaPlayer _auditionByoaPlayer = new();
     private bool _auditionPreviewAudio;
+    private LibraryIndexSnapshot _cachedLibrarySnapshot = LibraryIndexSnapshot.Empty;
+    private long _libraryScanGeneration;
 
     private ConfigSurfaceMode _surfaceMode = ConfigSurfaceMode.ManualStudio;
     private DemoWizardState _wizardState = new();
@@ -295,6 +297,10 @@ public partial class ConfigWindow : Window
         SyncControlsFromConfig();
         RefreshMonitorCards(redetectDisplays: true);
         UpdateInstallButtonState();
+        if (!string.IsNullOrWhiteSpace(_workingConfig.LocalAudioPath))
+        {
+            _ = RefreshLocalLibraryIndexAsync(_workingConfig.LocalAudioPath);
+        }
 
         if (_forceWizardOnOpen)
         {
@@ -762,7 +768,6 @@ public partial class ConfigWindow : Window
             OrbitPeriodSlider.Value = _workingConfig.OledOrbitPeriodSec;
 
             AudioModeCombo.SelectedValue = _workingConfig.AudioMode.ToString();
-            CloudProviderCombo.SelectedValue = _workingConfig.CloudProvider.ToString();
             LockGlobalMusicCheck.IsChecked = _workingConfig.LockGlobalMusicSelection;
             LocalAudioPathBox.Text = _workingConfig.LocalAudioPath ?? "";
             ShuffleLocalAudioCheck.IsChecked = _workingConfig.ShuffleLocalAudio;
@@ -837,11 +842,6 @@ public partial class ConfigWindow : Window
         {
             _workingConfig.AudioMode = am;
         }
-        if (CloudProviderCombo.SelectedValue is string cpStr &&
-            Enum.TryParse<CloudMusicProvider>(cpStr, out var cp))
-        {
-            _workingConfig.CloudProvider = cp;
-        }
         _workingConfig.LockGlobalMusicSelection = LockGlobalMusicCheck.IsChecked == true;
         _workingConfig.LocalAudioPath = (LocalAudioPathBox.Text ?? "").Trim();
         _workingConfig.ShuffleLocalAudio = ShuffleLocalAudioCheck.IsChecked == true;
@@ -851,7 +851,7 @@ public partial class ConfigWindow : Window
         _workingConfig.AudioReactiveRain = AudioReactiveRainCheck.IsChecked == true;
         _workingConfig.ShowNowPlayingHud = ShowNowPlayingHudCheck.IsChecked == true;
 
-        CommitCustomUrlBoxesToWorkingConfig();
+        CommitModeCustomPathBoxToWorkingConfig();
         _workingConfig.Sanitize();
     }
 
@@ -1858,8 +1858,14 @@ public partial class ConfigWindow : Window
         SyncControlsFromConfig();
         var resolvedWizardMusic = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
         string wizPresetName = DemoWizardCatalog.PresetOptions.FirstOrDefault(p => p.Id == _wizardState.PresetId)?.Title ?? _workingConfig.Preset;
+        string folderStatus = _cachedLibrarySnapshot.Tracks.Count > 0
+            ? $" · Indexed Library: {_cachedLibrarySnapshot.Tracks.Count} tracks ({_cachedLibrarySnapshot.Albums.Count} albums)"
+            : (!string.IsNullOrWhiteSpace(_workingConfig.LocalAudioPath) ? $" · Folder: {_workingConfig.LocalAudioPath}" : "");
         WizardMatchedSoundtrackText.Text =
-            $"Matched for {wizPresetName}: {resolvedWizardMusic.OfficialEntry.Title} ({resolvedWizardMusic.OfficialEntry.ReleaseAlbum}) · Offline CC0: {resolvedWizardMusic.EffectiveCc0Stem.DisplayName}";
+            $"Mode Profile for {wizPresetName}: {resolvedWizardMusic.OfficialEntry.Title} · Built-In CC0: {resolvedWizardMusic.EffectiveCc0Stem.DisplayName}{folderStatus}";
+        WizardBrowseMusicFolderButton.Visibility = _wizardState.AudioChoiceId == "local_library"
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         var (stepNum, title, subtitle) = DemoWizardCatalog.GetStepHeader(_wizardState.CurrentStep);
         WizardStepBadgeText.Text = stepNum;
@@ -1951,7 +1957,7 @@ public partial class ConfigWindow : Window
     }
 
     // -------------------------------------------------------------------------
-    // Audio, Official Matrix Soundtracks & Per-Mode Pairing Handlers
+    // 100% Local Audio, Tag-Indexed Music Library & Per-Mode Pairing Handlers
     // -------------------------------------------------------------------------
 
     private void PopulateAudioOverrideCombos()
@@ -1959,7 +1965,7 @@ public partial class ConfigWindow : Window
         ModeCatalogOverrideCombo.Items.Clear();
         ModeCatalogOverrideCombo.Items.Add(new ComboBoxItem
         {
-            Content = "Auto — Mode's Default Official Matrix / Animatrix Release",
+            Content = "Auto — Mode's Default Matrix / Animatrix Tag Profile",
             Tag = "auto"
         });
         foreach (var entry in OfficialSoundtrackCatalog.Entries)
@@ -1984,6 +1990,66 @@ public partial class ConfigWindow : Window
                 Content = stem.DisplayName,
                 Tag = stem.Id
             });
+        }
+    }
+
+    private async Task RefreshLocalLibraryIndexAsync(string? rawPath)
+    {
+        string trimmed = (rawPath ?? "").Trim();
+        long scanGen = Interlocked.Increment(ref _libraryScanGeneration);
+
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            _cachedLibrarySnapshot = LibraryIndexSnapshot.Empty;
+            LocalIndexStatusText.Text =
+                "Point to your local music folder above to index FLAC, MP3, M4A/ALAC, OGG/Opus, WAV, WMA & M3U8 tags locally.";
+            _suppressEvents = true;
+            try { SyncModeMusicOverrideControlsCore(); }
+            finally { _suppressEvents = false; }
+            return;
+        }
+
+        LocalIndexStatusText.Text = "Scanning & validating incremental local audio tag index...";
+        var snapshot = await LocalMusicLibraryIndexer.ScanLibraryAsync(trimmed);
+        if (_isClosed || Volatile.Read(ref _libraryScanGeneration) != scanGen)
+        {
+            return;
+        }
+
+        _cachedLibrarySnapshot = snapshot;
+        if (snapshot.Tracks.Count == 0)
+        {
+            LocalIndexStatusText.Text =
+                $"No supported audio files found in '{trimmed}' (.flac, .mp3, .m4a, .aac, .ogg, .opus, .wav, .wma, .m3u8).";
+        }
+        else
+        {
+            int matrixMatches = OfficialSoundtrackCatalog.CountMatrixUniverseTracks(snapshot.Tracks);
+            string matchSuffix = matrixMatches > 0
+                ? $" · {matrixMatches} Matrix/Animatrix soundtrack track(s) auto-recognized"
+                : "";
+            LocalIndexStatusText.Text =
+                $"Indexed {snapshot.Tracks.Count:N0} track(s) across {snapshot.Albums.Count:N0} album(s), {snapshot.Artists.Count:N0} artist(s) & {snapshot.Genres.Count:N0} genre(s) in {snapshot.ScanElapsedMs} ms " +
+                $"({snapshot.CacheHits:N0} cached, {snapshot.ParsedHeaders:N0} parsed){matchSuffix}.";
+        }
+
+        _suppressEvents = true;
+        try
+        {
+            SyncModeMusicOverrideControlsCore();
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+
+        if (_surfaceMode == ConfigSurfaceMode.InteractiveWizard)
+        {
+            ApplyWizardStateAndRefreshUi(redetectDisplays: false, immediatePreview: false);
+        }
+        else if (_auditionPreviewAudio)
+        {
+            SyncPreviewAuditionState();
         }
     }
 
@@ -2018,6 +2084,48 @@ public partial class ConfigWindow : Window
         }
     }
 
+    private void PopulateFacetComboForKind(LocalModeFilterKind kind, string currentValue)
+    {
+        ModeFacetValueCombo.Items.Clear();
+        IReadOnlyList<LibraryFacetItem> facets = kind switch
+        {
+            LocalModeFilterKind.Album => _cachedLibrarySnapshot.Albums,
+            LocalModeFilterKind.Artist => _cachedLibrarySnapshot.Artists,
+            LocalModeFilterKind.Genre => _cachedLibrarySnapshot.Genres,
+            _ => []
+        };
+
+        foreach (var f in facets)
+        {
+            ModeFacetValueCombo.Items.Add(new ComboBoxItem
+            {
+                Content = f.DisplayLabel,
+                Tag = f.Value
+            });
+        }
+
+        if (!string.IsNullOrEmpty(currentValue) &&
+            !facets.Any(f => string.Equals(f.Value, currentValue, StringComparison.OrdinalIgnoreCase)))
+        {
+            ModeFacetValueCombo.Items.Insert(0, new ComboBoxItem
+            {
+                Content = currentValue,
+                Tag = currentValue
+            });
+        }
+
+        if (!string.IsNullOrEmpty(currentValue))
+        {
+            ModeFacetValueCombo.SelectedValue = facets
+                .FirstOrDefault(f => string.Equals(f.Value, currentValue, StringComparison.OrdinalIgnoreCase))?.Value
+                ?? currentValue;
+        }
+        else if (ModeFacetValueCombo.Items.Count > 0)
+        {
+            ModeFacetValueCombo.SelectedIndex = 0;
+        }
+    }
+
     private void SyncModeMusicOverrideControlsCore()
     {
         string key = (_workingConfig.Preset ?? "operator").Trim().ToLowerInvariant();
@@ -2025,8 +2133,19 @@ public partial class ConfigWindow : Window
             ? _workingConfig.GlobalMusicOverride
             : (_workingConfig.PresetMusicOverrides.TryGetValue(key, out var pm) ? pm : null);
 
+        var filterKind = activeOv?.FilterKind ?? LocalModeFilterKind.AutoSoundtrackMatch;
+        string filterValue = activeOv?.FilterValue ?? "";
+        string customLocalPath = !string.IsNullOrWhiteSpace(activeOv?.LocalPathOverride)
+            ? activeOv!.LocalPathOverride
+            : filterValue;
         string catTag = string.IsNullOrWhiteSpace(activeOv?.CatalogEntryId) ? "auto" : activeOv!.CatalogEntryId;
         string stemTag = string.IsNullOrWhiteSpace(activeOv?.Cc0StemId) ? "auto" : activeOv!.Cc0StemId;
+
+        ModeLocalFilterKindCombo.SelectedValue = filterKind.ToString();
+        if (ModeLocalFilterKindCombo.SelectedValue is null)
+        {
+            ModeLocalFilterKindCombo.SelectedValue = LocalModeFilterKind.AutoSoundtrackMatch.ToString();
+        }
 
         ModeCatalogOverrideCombo.SelectedValue = catTag;
         if (ModeCatalogOverrideCombo.SelectedValue is null)
@@ -2040,8 +2159,47 @@ public partial class ConfigWindow : Window
             ModeCc0OverrideCombo.SelectedValue = "auto";
         }
 
-        CustomSpotifyUriBox.Text = activeOv?.CustomSpotifyUri ?? "";
-        CustomYouTubeUrlBox.Text = activeOv?.CustomYouTubeUrl ?? "";
+        ModeCatalogOverrideCombo.Visibility = filterKind == LocalModeFilterKind.AutoSoundtrackMatch
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ModeFacetValueCombo.Visibility = filterKind is LocalModeFilterKind.Album or LocalModeFilterKind.Artist or LocalModeFilterKind.Genre
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ModeCustomPathPanel.Visibility = filterKind == LocalModeFilterKind.PlaylistOrPath
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        switch (filterKind)
+        {
+            case LocalModeFilterKind.Album:
+                ModeFilterDetailLabel.Text = "Indexed Album for Mode";
+                ModeFilterDetailHint.Text = "Populated from FLAC/ID3/M4A/Vorbis Album tags";
+                PopulateFacetComboForKind(filterKind, filterValue);
+                break;
+            case LocalModeFilterKind.Artist:
+                ModeFilterDetailLabel.Text = "Indexed Artist / Composer";
+                ModeFilterDetailHint.Text = "Populated from Artist, AlbumArtist & Composer tags";
+                PopulateFacetComboForKind(filterKind, filterValue);
+                break;
+            case LocalModeFilterKind.Genre:
+                ModeFilterDetailLabel.Text = "Indexed Genre for Mode";
+                ModeFilterDetailHint.Text = "Populated from embedded Genre tags";
+                PopulateFacetComboForKind(filterKind, filterValue);
+                break;
+            case LocalModeFilterKind.PlaylistOrPath:
+                ModeFilterDetailLabel.Text = "Mode Folder / File / .m3u8";
+                ModeFilterDetailHint.Text = "Dedicated playlist or folder for this mode";
+                ModeCustomPathBox.Text = customLocalPath;
+                break;
+            case LocalModeFilterKind.AllLibraryTracks:
+                ModeFilterDetailLabel.Text = "Library Scope";
+                ModeFilterDetailHint.Text = "All indexed tracks in your music folder";
+                break;
+            default:
+                ModeFilterDetailLabel.Text = "Soundtrack Tag Profile";
+                ModeFilterDetailHint.Text = "Auto-matches Title, Album, Artist, Composer & Mood";
+                break;
+        }
 
         var resolved = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
         string presetTitle = DemoWizardCatalog.PresetOptions.FirstOrDefault(p => p.Id == key)?.Title ?? key.ToUpperInvariant();
@@ -2049,43 +2207,42 @@ public partial class ConfigWindow : Window
             ? "GLOBAL LOCK"
             : (resolved.IsOverridden ? "CUSTOM OVERRIDE" : "DEFAULT MODE PAIRING");
         ModeMusicHeaderText.Text = $"ACTIVE MODE MUSIC · {presetTitle.ToUpperInvariant()} [{scopeBadge}]";
+
+        string localResolutionNote = "";
+        if (_cachedLibrarySnapshot.Tracks.Count > 0)
+        {
+            var pl = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(_workingConfig, _cachedLibrarySnapshot, deterministicSeed: 1);
+            localResolutionNote = $" · Local Library: {pl.MatchSummary}";
+        }
         ModeMusicResolvedText.Text =
-            $"Official Cue: {resolved.OfficialEntry.Title} · Offline CC0: {resolved.EffectiveCc0Stem.DisplayName}";
+            $"Target Profile: {resolved.OfficialEntry.Title} · Built-In CC0: {resolved.EffectiveCc0Stem.DisplayName}{localResolutionNote}";
         ResetModeMusicButton.IsEnabled = resolved.IsOverridden || _workingConfig.LockGlobalMusicSelection;
     }
 
     private void UpdateAudioSubPanelVisibility()
     {
-        CloudMusicSubPanel.Visibility = _workingConfig.AudioMode == AudioSourceMode.OfficialCloudSoundtrack
+        LocalByoaSubPanel.Visibility = _workingConfig.AudioMode == AudioSourceMode.LocalMusicLibrary
             ? Visibility.Visible
             : Visibility.Collapsed;
         Cc0MusicSubPanel.Visibility = _workingConfig.AudioMode == AudioSourceMode.BundledCc0Stems
             ? Visibility.Visible
             : Visibility.Collapsed;
-        LocalByoaSubPanel.Visibility = _workingConfig.AudioMode == AudioSourceMode.LocalByoa
-            ? Visibility.Visible
-            : Visibility.Collapsed;
     }
 
-    private void CommitCustomUrlBoxesToWorkingConfig()
+    private void CommitModeCustomPathBoxToWorkingConfig()
     {
-        string rawSpot = (CustomSpotifyUriBox.Text ?? "").Trim();
-        string rawYt = (CustomYouTubeUrlBox.Text ?? "").Trim();
-
-        string key = (_workingConfig.Preset ?? "operator").Trim().ToLowerInvariant();
-        bool hasExistingSlot = _workingConfig.LockGlobalMusicSelection || _workingConfig.PresetMusicOverrides.ContainsKey(key);
-        if (!hasExistingSlot && string.IsNullOrEmpty(rawSpot) && string.IsNullOrEmpty(rawYt))
+        if (ModeLocalFilterKindCombo.SelectedValue is not string kindStr ||
+            !Enum.TryParse<LocalModeFilterKind>(kindStr, out var kind) ||
+            kind != LocalModeFilterKind.PlaylistOrPath)
         {
             return;
         }
 
+        string pathVal = (ModeCustomPathBox.Text ?? "").Trim();
         var slot = GetOrCreateEditableOverrideSlot();
-        slot.CustomSpotifyUri = string.IsNullOrEmpty(rawSpot) || OfficialSoundtrackCatalog.IsAllowedSpotifyUri(rawSpot)
-            ? rawSpot
-            : "";
-        slot.CustomYouTubeUrl = string.IsNullOrEmpty(rawYt) || OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(rawYt)
-            ? rawYt
-            : "";
+        slot.FilterKind = LocalModeFilterKind.PlaylistOrPath;
+        slot.FilterValue = pathVal;
+        slot.LocalPathOverride = pathVal;
         PruneEditableOverrideIfDefault();
     }
 
@@ -2107,6 +2264,12 @@ public partial class ConfigWindow : Window
         {
             _suppressEvents = false;
         }
+        if (_workingConfig.AudioMode == AudioSourceMode.LocalMusicLibrary &&
+            !string.IsNullOrWhiteSpace(_workingConfig.LocalAudioPath) &&
+            !string.Equals(_cachedLibrarySnapshot.RootPath, _workingConfig.LocalAudioPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _ = RefreshLocalLibraryIndexAsync(_workingConfig.LocalAudioPath);
+        }
         SyncPreviewAuditionState();
     }
 
@@ -2121,6 +2284,71 @@ public partial class ConfigWindow : Window
         UpdateValueLabels();
         if (_auditionPreviewAudio)
         {
+            SyncPreviewAuditionState();
+        }
+    }
+
+    private void OnModeLocalFilterKindChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        if (ModeLocalFilterKindCombo.SelectedValue is not string kindStr ||
+            !Enum.TryParse<LocalModeFilterKind>(kindStr, out var kind))
+        {
+            return;
+        }
+
+        var slot = GetOrCreateEditableOverrideSlot();
+        slot.FilterKind = kind;
+        slot.LocalPathOverride = "";
+        if (kind is LocalModeFilterKind.Album or LocalModeFilterKind.Artist or LocalModeFilterKind.Genre)
+        {
+            IReadOnlyList<LibraryFacetItem> facets = kind switch
+            {
+                LocalModeFilterKind.Album => _cachedLibrarySnapshot.Albums,
+                LocalModeFilterKind.Artist => _cachedLibrarySnapshot.Artists,
+                _ => _cachedLibrarySnapshot.Genres
+            };
+            slot.FilterValue = facets.Count > 0 ? facets[0].Value : "";
+        }
+        else if (kind != LocalModeFilterKind.PlaylistOrPath)
+        {
+            slot.FilterValue = "";
+        }
+
+        PruneEditableOverrideIfDefault();
+        _suppressEvents = true;
+        try
+        {
+            SyncModeMusicOverrideControlsCore();
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+        SyncPreviewAuditionState();
+    }
+
+    private void OnModeFacetValueChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        if (ModeFacetValueCombo.SelectedValue is string val)
+        {
+            var slot = GetOrCreateEditableOverrideSlot();
+            slot.FilterValue = val;
+            PruneEditableOverrideIfDefault();
+            _workingConfig.Sanitize();
+
+            _suppressEvents = true;
+            try { SyncModeMusicOverrideControlsCore(); }
+            finally { _suppressEvents = false; }
             SyncPreviewAuditionState();
         }
     }
@@ -2156,23 +2384,40 @@ public partial class ConfigWindow : Window
         SyncPreviewAuditionState();
     }
 
-    private void OnModeCustomUrlBoxChanged(object sender, RoutedEventArgs e)
+    private void OnModeCustomPathBoxChanged(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || _suppressEvents || _isClosed)
         {
             return;
         }
 
-        CommitCustomUrlBoxesToWorkingConfig();
+        CommitModeCustomPathBoxToWorkingConfig();
         _workingConfig.Sanitize();
         _suppressEvents = true;
-        try
+        try { SyncModeMusicOverrideControlsCore(); }
+        finally { _suppressEvents = false; }
+        SyncPreviewAuditionState();
+    }
+
+    private void BrowseModeCustomPath_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            SyncModeMusicOverrideControlsCore();
-        }
-        finally
+            Title = "Select Mode Playlist (.m3u/.m3u8) or Audio Track",
+            Filter = "Playlists & Audio (*.m3u8;*.m3u;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wav;*.wma)|*.m3u8;*.m3u;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wav;*.wma|All Files (*.*)|*.*"
+        };
+        if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
         {
-            _suppressEvents = false;
+            var slot = GetOrCreateEditableOverrideSlot();
+            slot.FilterKind = LocalModeFilterKind.PlaylistOrPath;
+            slot.FilterValue = dlg.FileName;
+            slot.LocalPathOverride = dlg.FileName;
+            ModeCustomPathBox.Text = dlg.FileName;
+
+            _suppressEvents = true;
+            try { SyncModeMusicOverrideControlsCore(); }
+            finally { _suppressEvents = false; }
+            SyncPreviewAuditionState();
         }
     }
 
@@ -2201,14 +2446,21 @@ public partial class ConfigWindow : Window
         }
 
         _workingConfig.LocalAudioPath = (LocalAudioPathBox.Text ?? "").Trim();
+        _ = RefreshLocalLibraryIndexAsync(_workingConfig.LocalAudioPath);
         SyncPreviewAuditionState();
+    }
+
+    private void RescanLocalLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        _workingConfig.LocalAudioPath = (LocalAudioPathBox.Text ?? "").Trim();
+        _ = RefreshLocalLibraryIndexAsync(_workingConfig.LocalAudioPath);
     }
 
     private void BrowseLocalAudioFolder_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFolderDialog
         {
-            Title = "Select Local Matrix Soundtrack Folder"
+            Title = "Select Local Music Library Folder"
         };
         if (!string.IsNullOrWhiteSpace(_workingConfig.LocalAudioPath) && Directory.Exists(_workingConfig.LocalAudioPath))
         {
@@ -2218,6 +2470,7 @@ public partial class ConfigWindow : Window
         {
             _workingConfig.LocalAudioPath = dlg.FolderName;
             LocalAudioPathBox.Text = dlg.FolderName;
+            _ = RefreshLocalLibraryIndexAsync(dlg.FolderName);
             SyncPreviewAuditionState();
         }
     }
@@ -2226,69 +2479,16 @@ public partial class ConfigWindow : Window
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Select Local Audio Track",
-            Filter = "Audio Files (*.flac;*.mp3;*.wav;*.ogg;*.m4a;*.aac;*.wma)|*.flac;*.mp3;*.wav;*.ogg;*.m4a;*.aac;*.wma|All Files (*.*)|*.*"
+            Title = "Select Local Playlist (.m3u8/.m3u) or Audio Track",
+            Filter = "Audio & Playlists (*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wav;*.wma;*.m3u8;*.m3u)|*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.opus;*.wav;*.wma;*.m3u8;*.m3u|All Files (*.*)|*.*"
         };
         if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
         {
             _workingConfig.LocalAudioPath = dlg.FileName;
             LocalAudioPathBox.Text = dlg.FileName;
+            _ = RefreshLocalLibraryIndexAsync(dlg.FileName);
             SyncPreviewAuditionState();
         }
-    }
-
-    private void TestSpotifyLink_Click(object sender, RoutedEventArgs e)
-    {
-        CommitCustomUrlBoxesToWorkingConfig();
-        var resolved = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
-        if (!OfficialSoundtrackCatalog.IsAllowedSpotifyUri(resolved.EffectiveSpotifyUri))
-        {
-            return;
-        }
-
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = resolved.EffectiveSpotifyUri,
-                UseShellExecute = true
-            });
-        }
-        catch
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = resolved.OfficialEntry.SpotifyWebUrl,
-                    UseShellExecute = true
-                });
-            }
-            catch { }
-        }
-    }
-
-    private void TestYouTubeLink_Click(object sender, RoutedEventArgs e)
-    {
-        CommitCustomUrlBoxesToWorkingConfig();
-        var resolved = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
-        string url = _workingConfig.CloudProvider == CloudMusicProvider.YouTube
-            ? resolved.EffectiveYouTubeUrl
-            : resolved.EffectiveYouTubeMusicUrl;
-        if (!OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(url))
-        {
-            return;
-        }
-
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true
-            });
-        }
-        catch { }
     }
 
     private void AuditionAudioButton_Click(object sender, RoutedEventArgs e)
@@ -2311,16 +2511,18 @@ public partial class ConfigWindow : Window
             {
                 string hudLine = _workingConfig.AudioMode switch
                 {
+                    AudioSourceMode.LocalMusicLibrary when _auditionByoaPlayer.IsPlaying && !string.IsNullOrWhiteSpace(_auditionByoaPlayer.CurrentTrackLabel)
+                        => _auditionByoaPlayer.CurrentTrackLabel!,
                     AudioSourceMode.BundledCc0Stems => $"> CC0 SUITE // {resolved.EffectiveCc0Stem.DisplayName}",
                     AudioSourceMode.ProceduralSynth => $"> SYNTH // MATRIX MAINFRAME ({resolved.Preset.ToUpperInvariant()})",
-                    _ => $"> SOUNDTRACK // {resolved.OfficialEntry.Title}"
+                    _ => $"> LOCAL PROFILE // {resolved.OfficialEntry.Title}"
                 };
                 _ = core.ExecuteScriptAsync(
-                    $"if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying(true, {JsonSerializer.Serialize(hudLine)});");
+                    $"if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying({JsonSerializer.Serialize(new { visible = true, text = hudLine })});");
             }
             else
             {
-                _ = core.ExecuteScriptAsync("if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying(false, '');");
+                _ = core.ExecuteScriptAsync("if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying({ visible: false, text: '' });");
             }
         }
 
@@ -2342,8 +2544,8 @@ public partial class ConfigWindow : Window
             return;
         }
 
-        if (_workingConfig.AudioMode == AudioSourceMode.LocalByoa &&
-            _auditionByoaPlayer.TryStart(resolved, _workingConfig.AudioVolume, _workingConfig.ShuffleLocalAudio))
+        if (_workingConfig.AudioMode == AudioSourceMode.LocalMusicLibrary &&
+            _auditionByoaPlayer.TryStart(_workingConfig, _cachedLibrarySnapshot))
         {
             if (core is not null)
             {
@@ -2353,6 +2555,11 @@ public partial class ConfigWindow : Window
                     if (_previewLoaded)
                     {
                         _ = core.ExecuteScriptAsync("if (window.__mcConfigureAudio) window.__mcConfigureAudio({enabled:false});");
+                        if (_workingConfig.ShowNowPlayingHud && !string.IsNullOrWhiteSpace(_auditionByoaPlayer.CurrentTrackLabel))
+                        {
+                            _ = core.ExecuteScriptAsync(
+                                $"if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying({JsonSerializer.Serialize(new { visible = true, text = _auditionByoaPlayer.CurrentTrackLabel })});");
+                        }
                     }
                 }
                 catch { }
@@ -2418,7 +2625,6 @@ public partial class ConfigWindow : Window
         dest.OledOrbitPeriodSec = clone.OledOrbitPeriodSec;
         dest.MonitorOverrides = clone.MonitorOverrides;
         dest.AudioMode = clone.AudioMode;
-        dest.CloudProvider = clone.CloudProvider;
         dest.LockGlobalMusicSelection = clone.LockGlobalMusicSelection;
         dest.GlobalMusicOverride = clone.GlobalMusicOverride;
         dest.PresetMusicOverrides = clone.PresetMusicOverrides;

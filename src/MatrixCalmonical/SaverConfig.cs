@@ -25,43 +25,77 @@ public enum SaverBehaviorMode
     Canonical
 }
 
+[JsonConverter(typeof(AudioSourceModeJsonConverter))]
 public enum AudioSourceMode
 {
     Off = 0,
-    OfficialCloudSoundtrack = 1,
+    LocalMusicLibrary = 1,
     BundledCc0Stems = 2,
-    ProceduralSynth = 3,
-    LocalByoa = 4
+    ProceduralSynth = 3
 }
 
-public enum CloudMusicProvider
+internal sealed class AudioSourceModeJsonConverter : JsonConverter<AudioSourceMode>
 {
-    SpotifyDesktop = 0,
-    YouTubeMusic = 1,
-    YouTube = 2,
-    ActiveSmtcSessionOnly = 3
+    public override AudioSourceMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            string? raw = reader.GetString()?.Trim();
+            return raw?.ToLowerInvariant() switch
+            {
+                "localmusiclibrary" or "localbyoa" => AudioSourceMode.LocalMusicLibrary,
+                "bundledcc0stems" => AudioSourceMode.BundledCc0Stems,
+                "proceduralsynth" => AudioSourceMode.ProceduralSynth,
+                _ => AudioSourceMode.Off
+            };
+        }
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int num))
+        {
+            return num switch
+            {
+                1 or 4 => AudioSourceMode.LocalMusicLibrary,
+                2 => AudioSourceMode.BundledCc0Stems,
+                3 => AudioSourceMode.ProceduralSynth,
+                _ => AudioSourceMode.Off
+            };
+        }
+        return AudioSourceMode.Off;
+    }
+
+    public override void Write(Utf8JsonWriter writer, AudioSourceMode value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
+}
+
+public enum LocalModeFilterKind
+{
+    AutoSoundtrackMatch = 0,
+    Album = 1,
+    Artist = 2,
+    Genre = 3,
+    PlaylistOrPath = 4,
+    AllLibraryTracks = 5
 }
 
 public sealed class PresetMusicOverride
 {
+    public LocalModeFilterKind FilterKind { get; set; } = LocalModeFilterKind.AutoSoundtrackMatch;
+    public string FilterValue { get; set; } = "";
     public string CatalogEntryId { get; set; } = "auto";
-    public string CustomSpotifyUri { get; set; } = "";
-    public string CustomYouTubeUrl { get; set; } = "";
     public string Cc0StemId { get; set; } = "auto";
     public string LocalPathOverride { get; set; } = "";
 
     public bool IsDefaultAuto =>
+        FilterKind == LocalModeFilterKind.AutoSoundtrackMatch &&
+        string.IsNullOrWhiteSpace(FilterValue) &&
         (string.IsNullOrWhiteSpace(CatalogEntryId) || string.Equals(CatalogEntryId, "auto", StringComparison.OrdinalIgnoreCase)) &&
-        string.IsNullOrWhiteSpace(CustomSpotifyUri) &&
-        string.IsNullOrWhiteSpace(CustomYouTubeUrl) &&
         (string.IsNullOrWhiteSpace(Cc0StemId) || string.Equals(Cc0StemId, "auto", StringComparison.OrdinalIgnoreCase)) &&
         string.IsNullOrWhiteSpace(LocalPathOverride);
 
     public PresetMusicOverride Clone() => new()
     {
+        FilterKind = FilterKind,
+        FilterValue = FilterValue ?? "",
         CatalogEntryId = CatalogEntryId ?? "auto",
-        CustomSpotifyUri = CustomSpotifyUri ?? "",
-        CustomYouTubeUrl = CustomYouTubeUrl ?? "",
         Cc0StemId = Cc0StemId ?? "auto",
         LocalPathOverride = LocalPathOverride ?? ""
     };
@@ -94,7 +128,7 @@ public sealed class SaverConfig
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new AudioSourceModeJsonConverter(), new JsonStringEnumConverter() }
     };
 
     public int ConfigVersion { get; set; } = CurrentConfigVersion;
@@ -133,9 +167,8 @@ public sealed class SaverConfig
 
     public Dictionary<string, MonitorPanelOverride> MonitorOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    // --- Audio, Official Matrix Soundtracks & WASAPI Beat-Reactivity (Off by default) ---
+    // --- 100% Local Audio, Tag-Indexed Music Library & WASAPI Beat-Reactivity (Off by default) ---
     public AudioSourceMode AudioMode { get; set; } = AudioSourceMode.Off;
-    public CloudMusicProvider CloudProvider { get; set; } = CloudMusicProvider.SpotifyDesktop;
     public bool LockGlobalMusicSelection { get; set; } = false;
     public PresetMusicOverride GlobalMusicOverride { get; set; } = new();
     public Dictionary<string, PresetMusicOverride> PresetMusicOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -330,9 +363,12 @@ public sealed class SaverConfig
                     {
                         cfg.MonitorOverrides = NormalizeMonitorOverrides(cfg.MonitorOverrides);
                         cfg.PresetMusicOverrides = NormalizePresetMusicOverrides(cfg.PresetMusicOverrides);
-                        if (diskVersion < CurrentConfigVersion)
+                        if (diskVersion < 3)
                         {
                             cfg.ApplyPresetDefaults(cfg.Preset);
+                        }
+                        if (diskVersion < CurrentConfigVersion)
+                        {
                             cfg.ConfigVersion = CurrentConfigVersion;
                             try
                             {
@@ -459,23 +495,14 @@ public sealed class SaverConfig
             return new PresetMusicOverride();
         }
 
+        var kind = Enum.IsDefined(raw.FilterKind) ? raw.FilterKind : LocalModeFilterKind.AutoSoundtrackMatch;
+        string filterVal = (raw.FilterValue ?? "").Trim();
+
         string catId = string.IsNullOrWhiteSpace(raw.CatalogEntryId) ? "auto" : raw.CatalogEntryId.Trim();
         if (!string.Equals(catId, "auto", StringComparison.OrdinalIgnoreCase) &&
             !OfficialSoundtrackCatalog.Entries.Any(e => string.Equals(e.Id, catId, StringComparison.OrdinalIgnoreCase)))
         {
             catId = "auto";
-        }
-
-        string spot = (raw.CustomSpotifyUri ?? "").Trim();
-        if (!string.IsNullOrEmpty(spot) && !OfficialSoundtrackCatalog.IsAllowedMusicUri(spot))
-        {
-            spot = "";
-        }
-
-        string yt = (raw.CustomYouTubeUrl ?? "").Trim();
-        if (!string.IsNullOrEmpty(yt) && !OfficialSoundtrackCatalog.IsAllowedMusicUri(yt))
-        {
-            yt = "";
         }
 
         string stem = string.IsNullOrWhiteSpace(raw.Cc0StemId) ? "auto" : raw.Cc0StemId.Trim();
@@ -485,13 +512,24 @@ public sealed class SaverConfig
             stem = "auto";
         }
 
+        string localPath = (raw.LocalPathOverride ?? "").Trim();
+        if (kind is LocalModeFilterKind.Album or LocalModeFilterKind.Artist or LocalModeFilterKind.Genre &&
+            string.IsNullOrEmpty(filterVal))
+        {
+            kind = LocalModeFilterKind.AutoSoundtrackMatch;
+        }
+        if (kind == LocalModeFilterKind.PlaylistOrPath && string.IsNullOrEmpty(localPath) && string.IsNullOrEmpty(filterVal))
+        {
+            kind = LocalModeFilterKind.AutoSoundtrackMatch;
+        }
+
         return new PresetMusicOverride
         {
+            FilterKind = kind,
+            FilterValue = filterVal,
             CatalogEntryId = catId,
-            CustomSpotifyUri = spot,
-            CustomYouTubeUrl = yt,
             Cc0StemId = stem,
-            LocalPathOverride = (raw.LocalPathOverride ?? "").Trim()
+            LocalPathOverride = localPath
         };
     }
 
@@ -576,10 +614,6 @@ public sealed class SaverConfig
         if (!Enum.IsDefined(AudioMode))
         {
             AudioMode = AudioSourceMode.Off;
-        }
-        if (!Enum.IsDefined(CloudProvider))
-        {
-            CloudProvider = CloudMusicProvider.SpotifyDesktop;
         }
         AudioVolume = ClampFinite(AudioVolume, 0.0, 1.0, 0.55);
         AudioReactivityStrength = ClampFinite(AudioReactivityStrength, 0.10, 1.0, 0.50);

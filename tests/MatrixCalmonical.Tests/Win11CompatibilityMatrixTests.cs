@@ -1,7 +1,9 @@
 // Copyright (c) 2026 nonlinearsugar (MIT).
+using System.Buffers.Binary;
 using System.Drawing;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
@@ -1143,20 +1145,19 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Equal(MonitorPanelOverride.ForceOLED, cfg.MonitorOverrides["MON\\A"]);
         Assert.Equal(MonitorPanelOverride.ForceOLED, cfg.MonitorOverrides["MON\\B"]);
 
-        // Summary rows & FromConfig round-trip (7 rows including Audio & Soundtrack)
-        customState.AudioChoiceId = "ytmusic_official";
+        // Summary rows & FromConfig round-trip (7 rows including 100% local Audio & Soundtrack)
+        customState.AudioChoiceId = "local_library";
         customState.AudioReactiveRain = true;
         customState.ShowNowPlayingHud = true;
         DemoWizardCatalog.ApplyToConfig(customState, cfg, displays);
-        Assert.Equal(AudioSourceMode.OfficialCloudSoundtrack, cfg.AudioMode);
-        Assert.Equal(CloudMusicProvider.YouTubeMusic, cfg.CloudProvider);
+        Assert.Equal(AudioSourceMode.LocalMusicLibrary, cfg.AudioMode);
         Assert.True(cfg.AudioReactiveRain);
         Assert.True(cfg.ShowNowPlayingHud);
 
         var summary = DemoWizardCatalog.BuildSummaryRows(customState, cfg);
         Assert.Equal(7, summary.Count);
         Assert.Contains(summary, r => r.Label == "Visual World" && r.Value.Contains("Beyond", StringComparison.Ordinal));
-        Assert.Contains(summary, r => r.Label == "Audio & Soundtrack" && r.Value.Contains("YouTube Music", StringComparison.Ordinal));
+        Assert.Contains(summary, r => r.Label == "Audio & Soundtrack" && r.Value.Contains("Local Music Collection", StringComparison.Ordinal));
         Assert.Contains(summary, r => r.Label == "Monitor Sleep Timer" && r.Value.Contains("30 min", StringComparison.Ordinal));
 
         var recovered = DemoWizardState.FromConfig(cfg);
@@ -1164,17 +1165,17 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Equal("beyond", recovered.PresetId);
         Assert.Equal("amber_terminal", recovered.ColorId);
         Assert.Equal(30, recovered.BlankMinutes);
-        Assert.Equal("ytmusic_official", recovered.AudioChoiceId);
+        Assert.Equal("local_library", recovered.AudioChoiceId);
         Assert.True(recovered.AudioReactiveRain);
         Assert.True(recovered.ShowNowPlayingHud);
     }
 
     // -------------------------------------------------------------------------
-    // 4. v1.5.0 Audio, Official Matrix Soundtracks, Per-Mode Overrides & Input
+    // 4. v1.6.0 Local Music Metadata Indexer, Per-Mode Pairing & Display Sleep
     // -------------------------------------------------------------------------
 
     [Fact]
-    public void OfficialSoundtrackCatalog_All16ModesPairDistinctlyAndAllowPerModeAndGlobalOverrides()
+    public void OfficialSoundtrackCatalog_All16ModesPairDistinctlyAndSupportPerModeLocalFiltersAndLegacyJsonMigration()
     {
         var cfg = new SaverConfig();
         Assert.Equal(AudioSourceMode.Off, cfg.AudioMode);
@@ -1185,36 +1186,36 @@ public sealed class Win11CompatibilityMatrixTests
         // Operator Calm vs Canonical resolves Clubbed to Death vs Spybreak!/1999 OST
         var calmOp = OfficialSoundtrackCatalog.ResolveForMode(cfg, "operator");
         Assert.Equal("matrix_1999_clubbed", calmOp.OfficialEntry.Id);
+        Assert.Equal(LocalModeFilterKind.AutoSoundtrackMatch, calmOp.EffectiveFilterKind);
         Assert.False(calmOp.IsOverridden);
 
         cfg.BehaviorMode = SaverBehaviorMode.Canonical;
         var canonOp = OfficialSoundtrackCatalog.ResolveForMode(cfg, "operator");
         Assert.Equal("matrix_1999_spybreak_ost", canonOp.OfficialEntry.Id);
 
-        // Every one of the 16 canonical presets resolves valid Spotify & YouTube Music URIs and CC0 stems
+        // Every one of the 16 canonical presets resolves valid local metadata keywords and bundled CC0 stems
         foreach (var preset in SaverConfig.CanonicalPresets)
         {
             var resolved = OfficialSoundtrackCatalog.ResolveForMode(cfg, preset.Preset);
-            Assert.True(OfficialSoundtrackCatalog.IsAllowedSpotifyUri(resolved.EffectiveSpotifyUri));
-            Assert.True(OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(resolved.EffectiveYouTubeMusicUrl));
-            Assert.True(OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(resolved.EffectiveYouTubeUrl));
+            Assert.NotEmpty(resolved.OfficialEntry.TitleKeywords);
+            Assert.NotEmpty(resolved.OfficialEntry.ArtistComposerKeywords);
+            Assert.NotEmpty(resolved.OfficialEntry.FallbackGenreKeywords);
             Assert.StartsWith("audio/cc0_", resolved.EffectiveCc0Stem.RelativeBundleUrl, StringComparison.Ordinal);
         }
 
-        // Per-mode override applies ONLY to the overridden preset
+        // Per-mode local Album / Artist / Genre / CC0 override applies ONLY to the overridden preset
         cfg.PresetMusicOverrides["detective_noir"] = new PresetMusicOverride
         {
+            FilterKind = LocalModeFilterKind.Album,
+            FilterValue = "The Animatrix: The Album",
             CatalogEntryId = "reloaded_chateau",
-            CustomSpotifyUri = "https://open.spotify.com/album/6RjA1eIgIas30qqvsu0X9W",
-            CustomYouTubeUrl = "https://www.youtube.com/watch?v=OwGuSPXPyX4",
             Cc0StemId = "lobby_breakbeat"
         };
         var noirResolved = OfficialSoundtrackCatalog.ResolveForMode(cfg, "detective_noir");
         Assert.True(noirResolved.IsOverridden);
+        Assert.Equal(LocalModeFilterKind.Album, noirResolved.EffectiveFilterKind);
+        Assert.Equal("The Animatrix: The Album", noirResolved.EffectiveFilterValue);
         Assert.Equal("reloaded_chateau", noirResolved.OfficialEntry.Id);
-        Assert.Equal("spotify:album:6RjA1eIgIas30qqvsu0X9W", noirResolved.EffectiveSpotifyUri);
-        Assert.Equal("https://music.youtube.com/watch?v=OwGuSPXPyX4", noirResolved.EffectiveYouTubeMusicUrl);
-        Assert.Equal("https://www.youtube.com/watch?v=OwGuSPXPyX4", noirResolved.EffectiveYouTubeUrl);
         Assert.Equal("lobby_breakbeat", noirResolved.EffectiveCc0Stem.Id);
 
         var beyondUnchanged = OfficialSoundtrackCatalog.ResolveForMode(cfg, "beyond");
@@ -1223,84 +1224,699 @@ public sealed class Win11CompatibilityMatrixTests
 
         // Global lock overrides across all 16 modes
         cfg.LockGlobalMusicSelection = true;
-        cfg.GlobalMusicOverride = new PresetMusicOverride { CatalogEntryId = "revolutions_neodammerung" };
-        Assert.Equal("revolutions_neodammerung", OfficialSoundtrackCatalog.ResolveForMode(cfg, "beyond").OfficialEntry.Id);
-        Assert.Equal("revolutions_neodammerung", OfficialSoundtrackCatalog.ResolveForMode(cfg, "detective_noir").OfficialEntry.Id);
-    }
-
-    [Theory]
-    [InlineData("spotify:album:5BofYSCt13mhMt4WkIJr7O", true)]
-    [InlineData("spotify:track:5xdcu6GzK7PhjKbkj7iuDZ", true)]
-    [InlineData("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", true)]
-    [InlineData("https://music.youtube.com/watch?v=OwGuSPXPyX4", true)]
-    [InlineData("https://www.youtube.com/playlist?list=PLgjDtL79oYmRgt9rNT1mRY6yhOtpTrNF0", true)]
-    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
-    [InlineData("javascript:alert(1)", false)]
-    [InlineData("cmd.exe /c whoami", false)]
-    [InlineData("http://open.spotify.com/album/5BofYSCt13mhMt4WkIJr7O", false)]
-    [InlineData("https://evil.example.com/watch?v=OwGuSPXPyX4", false)]
-    [InlineData("spotify:track:bad;rm -rf", false)]
-    public void OfficialSoundtrackCatalog_IsAllowedMusicUri_EnforcesStrictProtocolAndHostAllowlist(
-        string candidate,
-        bool expectedAllowed)
-    {
-        Assert.Equal(expectedAllowed, OfficialSoundtrackCatalog.IsAllowedMusicUri(candidate));
-    }
-
-    [Fact]
-    public void OfficialSoundtrackCatalog_OrderLocalTracksForPreset_PrioritizesModeMatchedTracksAndPersistsOverrides()
-    {
-        var files = new[]
+        cfg.GlobalMusicOverride = new PresetMusicOverride
         {
-            @"C:\Music\Ambient\01_Random_Track.flac",
-            @"C:\Music\Matrix\04_Rob_Dougan_Clubbed_to_Death.flac",
-            @"C:\Music\Animatrix\09_Hands_Around_My_Throat_Death_In_Vegas.mp3"
+            FilterKind = LocalModeFilterKind.Artist,
+            FilterValue = "Don Davis",
+            CatalogEntryId = "revolutions_neodammerung"
         };
+        Assert.Equal("revolutions_neodammerung", OfficialSoundtrackCatalog.ResolveForMode(cfg, "beyond").OfficialEntry.Id);
+        Assert.Equal(LocalModeFilterKind.Artist, OfficialSoundtrackCatalog.ResolveForMode(cfg, "detective_noir").EffectiveFilterKind);
 
-        var noirEntry = OfficialSoundtrackCatalog.GetDefaultEntryForPreset("detective_noir", SaverBehaviorMode.Calm);
-        var orderedNoir = OfficialSoundtrackCatalog.OrderLocalTracksForPreset(files, noirEntry, shuffleRemainder: false);
-        Assert.EndsWith("09_Hands_Around_My_Throat_Death_In_Vegas.mp3", orderedNoir[0], StringComparison.OrdinalIgnoreCase);
-
-        var opEntry = OfficialSoundtrackCatalog.GetDefaultEntryForPreset("operator", SaverBehaviorMode.Calm);
-        var orderedOp = OfficialSoundtrackCatalog.OrderLocalTracksForPreset(files, opEntry, shuffleRemainder: false);
-        Assert.EndsWith("04_Rob_Dougan_Clubbed_to_Death.flac", orderedOp[0], StringComparison.OrdinalIgnoreCase);
-
-        // SaverConfig JSON persistence & sanitization strips malicious custom URLs and preserves valid overrides
-        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_aud_cfg_{Guid.NewGuid():N}");
+        // Backward-compatible v1.5.0 -> v1.6.0 JSON migration:
+        // "OfficialCloudSoundtrack" must migrate safely to Off (preserving custom visual sliders);
+        // "LocalByoa" must migrate seamlessly to LocalMusicLibrary.
+        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_v16_cfg_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
         try
         {
-            string path = Path.Combine(tempDir, "config.json");
-            var cfg = new SaverConfig
-            {
-                AudioMode = AudioSourceMode.OfficialCloudSoundtrack,
-                CloudProvider = CloudMusicProvider.YouTubeMusic,
-                AudioVolume = 1.8, // must clamp to 1.0
-                AudioReactivityStrength = -0.5 // must clamp to 0.10
-            };
-            cfg.PresetMusicOverrides["beyond"] = new PresetMusicOverride
-            {
-                CatalogEntryId = "reloaded_furious_angels",
-                CustomSpotifyUri = "file:///C:/Windows/System32/cmd.exe", // must be scrubbed
-                CustomYouTubeUrl = "https://music.youtube.com/watch?v=HaxHKd381u4"
-            };
-            cfg.PresetMusicOverrides["unknown_fake_preset"] = new PresetMusicOverride { CatalogEntryId = "reloaded_chateau" };
-            cfg.SaveToPath(path);
+            string legacyCloudPath = Path.Combine(tempDir, "legacy_cloud.json");
+            File.WriteAllText(legacyCloudPath, """
+                {
+                  "ConfigVersion": 3,
+                  "Preset": "beyond",
+                  "SymbolSizeDip": 16.5,
+                  "AudioMode": "OfficialCloudSoundtrack",
+                  "CloudProvider": "YouTubeMusic",
+                  "AudioVolume": 1.8,
+                  "AudioReactivityStrength": -0.5,
+                  "PresetMusicOverrides": {
+                    "unknown_fake_preset": { "CatalogEntryId": "reloaded_chateau" }
+                  }
+                }
+                """, Encoding.UTF8);
 
-            var reloaded = SaverConfig.LoadFromPath(path);
-            Assert.Equal(AudioSourceMode.OfficialCloudSoundtrack, reloaded.AudioMode);
-            Assert.Equal(CloudMusicProvider.YouTubeMusic, reloaded.CloudProvider);
-            Assert.Equal(1.0, reloaded.AudioVolume);
-            Assert.Equal(0.10, reloaded.AudioReactivityStrength);
-            Assert.False(reloaded.PresetMusicOverrides.ContainsKey("unknown_fake_preset"));
-            Assert.True(reloaded.PresetMusicOverrides.TryGetValue("beyond", out var bOv));
-            Assert.Equal("", bOv!.CustomSpotifyUri);
-            Assert.Equal("https://music.youtube.com/watch?v=HaxHKd381u4", bOv.CustomYouTubeUrl);
+            var migratedCloud = SaverConfig.LoadFromPath(legacyCloudPath);
+            Assert.Equal("beyond", migratedCloud.Preset);
+            Assert.Equal(16.5, migratedCloud.SymbolSizeDip);
+            Assert.Equal(AudioSourceMode.Off, migratedCloud.AudioMode);
+            Assert.Equal(1.0, migratedCloud.AudioVolume);
+            Assert.Equal(0.10, migratedCloud.AudioReactivityStrength);
+            Assert.False(migratedCloud.PresetMusicOverrides.ContainsKey("unknown_fake_preset"));
+
+            string legacyByoaPath = Path.Combine(tempDir, "legacy_byoa.json");
+            File.WriteAllText(legacyByoaPath, """
+                {
+                  "ConfigVersion": 3,
+                  "AudioMode": "LocalByoa"
+                }
+                """, Encoding.UTF8);
+            var migratedByoa = SaverConfig.LoadFromPath(legacyByoaPath);
+            Assert.Equal(AudioSourceMode.LocalMusicLibrary, migratedByoa.AudioMode);
         }
         finally
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void LocalMusicLibraryIndexer_ExtractsHeadersAcrossFlacMp3M4aOggOpusWavWmaAndM3u8WithoutDecodingPayloads()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_idx_fmt_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            // 1. FLAC with STREAMINFO (44.1 kHz, 4,410,000 samples = 100.0s), VORBIS_COMMENT, and a dummy PICTURE block
+            string flacPath = Path.Combine(tempDir, "track01.flac");
+            WriteSyntheticFlac(
+                flacPath,
+                sampleRate: 44100,
+                totalSamples: 4_410_000,
+                comments:
+                [
+                    "TITLE=Clubbed to Death (Kurayamino Variation)",
+                    "ARTIST=Rob Dougan",
+                    "ALBUM=The Matrix: Music From The Motion Picture",
+                    "COMPOSER=Rob Dougan",
+                    "GENRE=Trip-Hop",
+                    "DATE=1999",
+                    "TRACKNUMBER=04/13",
+                    "DISCNUMBER=1/1"
+                ]);
+            var flac = LocalMusicLibraryIndexer.ExtractTrackMetadata(flacPath);
+            Assert.True(flac.HasEmbeddedTags);
+            Assert.Equal("Clubbed to Death (Kurayamino Variation)", flac.Title);
+            Assert.Equal("Rob Dougan", flac.Artist);
+            Assert.Equal("The Matrix: Music From The Motion Picture", flac.Album);
+            Assert.Equal("Trip-Hop", flac.Genre);
+            Assert.Equal(1999, flac.Year);
+            Assert.Equal(4, flac.TrackNumber);
+            Assert.Equal(1, flac.DiscNumber);
+            Assert.Equal(100.0, flac.DurationSeconds);
+            Assert.Equal("> LOCAL // Rob Dougan — Clubbed to Death (Kurayamino Variation) [The Matrix: Music From The Motion Picture]", flac.FormatNowPlayingHud());
+
+            // 2. MP3 with ID3v2.3 UTF-16 BOM text frames, dummy APIC cover-art frame, and numeric "(24)" genre -> "Soundtrack"
+            string mp3V23Path = Path.Combine(tempDir, "track02.mp3");
+            WriteSyntheticMp3Id3v23(
+                mp3V23Path,
+                title: "Spybreak! (Short One)",
+                artist: "Propellerheads",
+                album: "The Matrix: Music From The Motion Picture",
+                genre: "(24)",
+                year: "1999",
+                track: "7/13");
+            var mp3V23 = LocalMusicLibraryIndexer.ExtractTrackMetadata(mp3V23Path);
+            Assert.True(mp3V23.HasEmbeddedTags);
+            Assert.Equal("Spybreak! (Short One)", mp3V23.Title);
+            Assert.Equal("Propellerheads", mp3V23.Artist);
+            Assert.Equal("Soundtrack", mp3V23.Genre);
+            Assert.Equal(1999, mp3V23.Year);
+            Assert.Equal(7, mp3V23.TrackNumber);
+
+            // 3. MP3 with ID3v2.4 synchsafe UTF-8 frames + TLEN
+            string mp3V24Path = Path.Combine(tempDir, "track03.mp3");
+            WriteSyntheticMp3Id3v24(
+                mp3V24Path,
+                title: "Hands Around My Throat",
+                artist: "Death in Vegas",
+                album: "The Animatrix: The Album",
+                genre: "Trip-Hop",
+                tlenMs: "185000");
+            var mp3V24 = LocalMusicLibraryIndexer.ExtractTrackMetadata(mp3V24Path);
+            Assert.Equal("Hands Around My Throat", mp3V24.Title);
+            Assert.Equal("Death in Vegas", mp3V24.Artist);
+            Assert.Equal("The Animatrix: The Album", mp3V24.Album);
+            Assert.Equal(185.0, mp3V24.DurationSeconds);
+
+            // 4. MP3 with ID3v1.1 128-byte footer only
+            string mp3V1Path = Path.Combine(tempDir, "track04.mp3");
+            WriteSyntheticMp3Id3v1Only(mp3V1Path, "Prime Audio Soup", "Meat Beat Manifesto", "The Matrix OST", "1999", trackNo: 5, genreByte: 24);
+            var mp3V1 = LocalMusicLibraryIndexer.ExtractTrackMetadata(mp3V1Path);
+            Assert.True(mp3V1.HasEmbeddedTags);
+            Assert.Equal("Prime Audio Soup", mp3V1.Title);
+            Assert.Equal("Meat Beat Manifesto", mp3V1.Artist);
+            Assert.Equal("The Matrix OST", mp3V1.Album);
+            Assert.Equal(1999, mp3V1.Year);
+            Assert.Equal(5, mp3V1.TrackNumber);
+            Assert.Equal("Soundtrack", mp3V1.Genre);
+
+            // 5. M4A (ISO BMFF moov -> mvhd + udta -> meta -> ilst + skipped covr)
+            string m4aPath = Path.Combine(tempDir, "track05.m4a");
+            WriteSyntheticM4a(
+                m4aPath,
+                title: "Masters of the Universe",
+                artist: "Juno Reactor",
+                album: "The Animatrix: The Album",
+                composer: "Ben Watkins",
+                genre: "Ambient",
+                year: "2003",
+                trackNo: 9,
+                durationSec: 212);
+            var m4a = LocalMusicLibraryIndexer.ExtractTrackMetadata(m4aPath);
+            Assert.True(m4a.HasEmbeddedTags);
+            Assert.Equal("Masters of the Universe", m4a.Title);
+            Assert.Equal("Juno Reactor", m4a.Artist);
+            Assert.Equal("The Animatrix: The Album", m4a.Album);
+            Assert.Equal("Ben Watkins", m4a.Composer);
+            Assert.Equal("Ambient", m4a.Genre);
+            Assert.Equal(2003, m4a.Year);
+            Assert.Equal(9, m4a.TrackNumber);
+            Assert.Equal(212.0, m4a.DurationSeconds);
+
+            // 6. OGG Vorbis & Opus
+            string oggPath = Path.Combine(tempDir, "track06.ogg");
+            WriteSyntheticOggOrOpus(oggPath, isOpus: false,
+            [
+                "TITLE=Mona Lisa Overdrive",
+                "ARTIST=Juno Reactor",
+                "COMPOSER=Don Davis",
+                "ALBUM=The Matrix Reloaded: The Album",
+                "GENRE=Techno"
+            ]);
+            var ogg = LocalMusicLibraryIndexer.ExtractTrackMetadata(oggPath);
+            Assert.Equal("Mona Lisa Overdrive", ogg.Title);
+            Assert.Equal("Don Davis", ogg.Composer);
+            Assert.Equal("Techno", ogg.Genre);
+
+            string opusPath = Path.Combine(tempDir, "track07.opus");
+            WriteSyntheticOggOrOpus(opusPath, isOpus: true,
+            [
+                "TITLE=The Dojo",
+                "ARTIST=Johnny Klimek & Tom Tykwer",
+                "ALBUM=The Matrix Resurrections",
+                "GENRE=Electronic"
+            ]);
+            var opus = LocalMusicLibraryIndexer.ExtractTrackMetadata(opusPath);
+            Assert.Equal("The Dojo", opus.Title);
+            Assert.Equal("Johnny Klimek & Tom Tykwer", opus.Artist);
+
+            // 7. WAV (RIFF WAVE fmt + data + LIST INFO)
+            string wavPath = Path.Combine(tempDir, "track08.wav");
+            WriteSyntheticWavInfo(wavPath, "Trinity Infinity", "Don Davis", "The Matrix Score", "Orchestral", "1999", "2", byteRate: 176_400, dataSize: 882_000);
+            var wav = LocalMusicLibraryIndexer.ExtractTrackMetadata(wavPath);
+            Assert.True(wav.HasEmbeddedTags);
+            Assert.Equal("Trinity Infinity", wav.Title);
+            Assert.Equal("Don Davis", wav.Artist);
+            Assert.Equal("The Matrix Score", wav.Album);
+            Assert.Equal("Orchestral", wav.Genre);
+            Assert.Equal(1999, wav.Year);
+            Assert.Equal(2, wav.TrackNumber);
+            Assert.Equal(5.0, wav.DurationSeconds);
+
+            // 8. WMA (ASF Header + File Properties + Content Description + Extended Content Description)
+            string wmaPath = Path.Combine(tempDir, "track09.wma");
+            WriteSyntheticAsfWma(wmaPath, "Navras", "Juno Reactor vs. Don Davis", "The Matrix Revolutions", "Orchestral", 2003, durationSec: 548);
+            var wma = LocalMusicLibraryIndexer.ExtractTrackMetadata(wmaPath);
+            Assert.True(wma.HasEmbeddedTags);
+            Assert.Equal("Navras", wma.Title);
+            Assert.Equal("Juno Reactor vs. Don Davis", wma.Artist);
+            Assert.Equal("The Matrix Revolutions", wma.Album);
+            Assert.Equal("Orchestral", wma.Genre);
+            Assert.Equal(2003, wma.Year);
+            Assert.Equal(548.0, wma.DurationSeconds);
+
+            // 9. M3U8 playlist resolution + Incremental Fingerprint Cache + Tag-Based Per-Mode Pairing
+            string m3u8Path = Path.Combine(tempDir, "animatrix_picks.m3u8");
+            File.WriteAllText(m3u8Path, """
+                #EXTM3U
+                #EXTINF:185,Death in Vegas - Hands Around My Throat
+                track03.mp3
+                #EXTINF:212,Juno Reactor - Masters of the Universe
+                track05.m4a
+                missing_nonexistent.flac
+                """, Encoding.UTF8);
+
+            string cacheFile = Path.Combine(tempDir, "index-cache.json");
+            var coldSnap = LocalMusicLibraryIndexer.ScanLibrary(tempDir, cacheFile);
+            Assert.Equal(9, coldSnap.Tracks.Count);
+            Assert.Single(coldSnap.PlaylistFiles);
+            Assert.Equal(9, coldSnap.ParsedHeaders);
+            Assert.Equal(0, coldSnap.CacheHits);
+            Assert.True(coldSnap.Albums.Count >= 5);
+            Assert.True(coldSnap.Artists.Count >= 6);
+            Assert.True(coldSnap.Genres.Count >= 4);
+            Assert.Equal(9, OfficialSoundtrackCatalog.CountMatrixUniverseTracks(coldSnap.Tracks));
+
+            // Second scan hits persistent fingerprint cache (0 binary header re-reads)
+            var warmSnap = LocalMusicLibraryIndexer.ScanLibrary(tempDir, cacheFile);
+            Assert.Equal(9, warmSnap.Tracks.Count);
+            Assert.Equal(0, warmSnap.ParsedHeaders);
+            Assert.Equal(9, warmSnap.CacheHits);
+
+            // Touching a single file re-parses ONLY that 1 file while keeping 8 cache hits
+            File.SetLastWriteTimeUtc(flacPath, DateTime.UtcNow.AddMinutes(2));
+            var deltaSnap = LocalMusicLibraryIndexer.ScanLibrary(tempDir, cacheFile);
+            Assert.Equal(1, deltaSnap.ParsedHeaders);
+            Assert.Equal(8, deltaSnap.CacheHits);
+
+            // Tag-based mode pairing matches generic filenames ("track01.flac", "track03.mp3", "track05.m4a") by embedded tags!
+            var cfg = new SaverConfig
+            {
+                AudioMode = AudioSourceMode.LocalMusicLibrary,
+                LocalAudioPath = tempDir,
+                ShuffleLocalAudio = false
+            };
+
+            cfg.BehaviorMode = SaverBehaviorMode.Calm;
+            var opCalm = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, warmSnap, "operator");
+            Assert.Equal("Clubbed to Death (Kurayamino Variation)", opCalm.OrderedTracks[0].Title);
+            Assert.True(opCalm.DirectSoundtrackMatches >= 1);
+
+            cfg.BehaviorMode = SaverBehaviorMode.Canonical;
+            var opCanon = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, warmSnap, "operator");
+            Assert.Equal("Spybreak! (Short One)", opCanon.OrderedTracks[0].Title);
+
+            var noirAuto = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, warmSnap, "detective_noir");
+            Assert.Equal("Hands Around My Throat", noirAuto.OrderedTracks[0].Title);
+
+            var beyondAuto = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, warmSnap, "beyond");
+            Assert.Equal("Masters of the Universe", beyondAuto.OrderedTracks[0].Title);
+
+            // Per-mode Album, Artist, Genre, and .m3u8 Playlist overrides
+            cfg.PresetMusicOverrides["beyond"] = new PresetMusicOverride
+            {
+                FilterKind = LocalModeFilterKind.PlaylistOrPath,
+                FilterValue = m3u8Path
+            };
+            var beyondM3u = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, warmSnap, "beyond");
+            Assert.Equal(2, beyondM3u.OrderedTracks.Count);
+            Assert.Equal("Hands Around My Throat", beyondM3u.OrderedTracks[0].Title);
+            Assert.Equal("Masters of the Universe", beyondM3u.OrderedTracks[1].Title);
+
+            cfg.PresetMusicOverrides["paradise"] = new PresetMusicOverride
+            {
+                FilterKind = LocalModeFilterKind.Artist,
+                FilterValue = "Don Davis"
+            };
+            var paradiseArtist = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, warmSnap, "paradise");
+            Assert.All(paradiseArtist.OrderedTracks, t =>
+                Assert.Contains("Don Davis", $"{t.Artist} {t.Composer}", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SaverForm_TryParseDisplayPowerStateMessage_DetectsMonitorSleepWakeSuspendAndIgnoresLaptopDimming()
+    {
+        IntPtr buf = Marshal.AllocHGlobal(24);
+        try
+        {
+            void WritePowerSetting(Guid guid, int state)
+            {
+                Marshal.StructureToPtr(guid, buf, fDeleteOld: false);
+                Marshal.WriteInt32(buf, 16, 4);
+                Marshal.WriteInt32(buf, 20, state);
+            }
+
+            // 1. GUID_CONSOLE_DISPLAY_STATE: 0 = Off, 1 = On, 2 = Dimmed (ignored so screensaver doesn't falsely sleep on dim)
+            WritePowerSetting(NativeWin32.GUID_CONSOLE_DISPLAY_STATE, 0);
+            Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_POWERBROADCAST, new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE), buf, out bool isOff));
+            Assert.True(isOff);
+
+            WritePowerSetting(NativeWin32.GUID_CONSOLE_DISPLAY_STATE, 1);
+            Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_POWERBROADCAST, new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE), buf, out isOff));
+            Assert.False(isOff);
+
+            WritePowerSetting(NativeWin32.GUID_CONSOLE_DISPLAY_STATE, 2);
+            Assert.False(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_POWERBROADCAST, new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE), buf, out _));
+
+            // 2. GUID_SESSION_DISPLAY_STATUS & GUID_MONITOR_POWER_ON
+            WritePowerSetting(NativeWin32.GUID_SESSION_DISPLAY_STATUS, 0);
+            Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_POWERBROADCAST, new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE), buf, out isOff));
+            Assert.True(isOff);
+
+            WritePowerSetting(NativeWin32.GUID_MONITOR_POWER_ON, 1);
+            Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_POWERBROADCAST, new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE), buf, out isOff));
+            Assert.False(isOff);
+
+            // Unrelated GUID must return false
+            WritePowerSetting(Guid.NewGuid(), 0);
+            Assert.False(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_POWERBROADCAST, new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE), buf, out _));
+
+            // 3. System suspend (PBT_APMSUSPEND) immediately triggers display-off silence
+            Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_POWERBROADCAST, new IntPtr(NativeWin32.PBT_APMSUSPEND), IntPtr.Zero, out isOff));
+            Assert.True(isOff);
+
+            // 4. WM_SYSCOMMAND + SC_MONITORPOWER (2 = power off, 1 = low power, -1 = power on)
+            Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_SYSCOMMAND, new IntPtr(NativeWin32.SC_MONITORPOWER), new IntPtr(2), out isOff));
+            Assert.True(isOff);
+
+            Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                NativeWin32.WM_SYSCOMMAND, new IntPtr(NativeWin32.SC_MONITORPOWER), new IntPtr(-1), out isOff));
+            Assert.False(isOff);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+        }
+    }
+
+    private static void WriteSyntheticFlac(string path, int sampleRate, long totalSamples, string[] comments)
+    {
+        using var fs = File.Create(path);
+        fs.Write("fLaC"u8);
+
+        // Block 0: STREAMINFO (type 0, length 34)
+        byte[] si = new byte[34];
+        si[10] = (byte)((sampleRate >> 12) & 0xFF);
+        si[11] = (byte)((sampleRate >> 4) & 0xFF);
+        si[12] = (byte)(((sampleRate & 0x0F) << 4) | 0x02); // 2ch
+        si[13] = (byte)((totalSamples >> 32) & 0x0F);
+        si[14] = (byte)((totalSamples >> 24) & 0xFF);
+        si[15] = (byte)((totalSamples >> 16) & 0xFF);
+        si[16] = (byte)((totalSamples >> 8) & 0xFF);
+        si[17] = (byte)(totalSamples & 0xFF);
+        fs.Write([0x00, 0x00, 0x00, 34]);
+        fs.Write(si);
+
+        // Block 1: Dummy PICTURE block (type 6, 512 bytes) to verify Seek-skipping
+        fs.Write([0x06, 0x00, 0x02, 0x00]);
+        fs.Write(new byte[512]);
+
+        // Block 2 (last): VORBIS_COMMENT (type 0x80 | 4)
+        byte[] vc = BuildVorbisCommentPayload(comments);
+        fs.Write([(byte)(0x80 | 4), (byte)((vc.Length >> 16) & 0xFF), (byte)((vc.Length >> 8) & 0xFF), (byte)(vc.Length & 0xFF)]);
+        fs.Write(vc);
+    }
+
+    private static byte[] BuildVorbisCommentPayload(string[] comments)
+    {
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true);
+        byte[] vendor = "MatrixCalmonicalTest"u8.ToArray();
+        bw.Write((uint)vendor.Length);
+        bw.Write(vendor);
+        bw.Write((uint)comments.Length);
+        foreach (string c in comments)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(c);
+            bw.Write((uint)b.Length);
+            bw.Write(b);
+        }
+        bw.Flush();
+        return ms.ToArray();
+    }
+
+    private static void WriteSyntheticMp3Id3v23(string path, string title, string artist, string album, string genre, string year, string track)
+    {
+        using var frames = new MemoryStream();
+        void AddUtf16Frame(string id, string val)
+        {
+            byte[] strBytes = Encoding.Unicode.GetBytes(val);
+            int payloadLen = 1 + 2 + strBytes.Length; // enc(1) + BOM(2) + UTF-16LE
+            frames.Write(Encoding.ASCII.GetBytes(id));
+            Span<byte> sz = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(sz, payloadLen);
+            frames.Write(sz);
+            frames.Write([0x00, 0x00]); // flags
+            frames.WriteByte(1); // UTF-16 with BOM
+            frames.Write([0xFF, 0xFE]);
+            frames.Write(strBytes);
+        }
+
+        AddUtf16Frame("TIT2", title);
+        AddUtf16Frame("TPE1", artist);
+        AddUtf16Frame("TALB", album);
+        AddUtf16Frame("TCON", genre);
+        AddUtf16Frame("TYER", year);
+        AddUtf16Frame("TRCK", track);
+
+        // Dummy APIC cover-art frame (256 bytes) to verify fast Seek skip
+        frames.Write("APIC"u8);
+        frames.Write([0x00, 0x00, 0x01, 0x00, 0x00, 0x00]);
+        frames.Write(new byte[256]);
+
+        byte[] body = frames.ToArray();
+        using var fs = File.Create(path);
+        fs.Write("ID3"u8);
+        fs.Write([0x03, 0x00, 0x00]);
+        WriteSynchsafe28(fs, body.Length);
+        fs.Write(body);
+    }
+
+    private static void WriteSyntheticMp3Id3v24(string path, string title, string artist, string album, string genre, string tlenMs)
+    {
+        using var frames = new MemoryStream();
+        void AddUtf8Frame(string id, string val)
+        {
+            byte[] strBytes = Encoding.UTF8.GetBytes(val);
+            int payloadLen = 1 + strBytes.Length;
+            frames.Write(Encoding.ASCII.GetBytes(id));
+            WriteSynchsafe28(frames, payloadLen);
+            frames.Write([0x00, 0x00]);
+            frames.WriteByte(3); // UTF-8
+            frames.Write(strBytes);
+        }
+
+        AddUtf8Frame("TIT2", title);
+        AddUtf8Frame("TPE1", artist);
+        AddUtf8Frame("TALB", album);
+        AddUtf8Frame("TCON", genre);
+        AddUtf8Frame("TLEN", tlenMs);
+
+        byte[] body = frames.ToArray();
+        using var fs = File.Create(path);
+        fs.Write("ID3"u8);
+        fs.Write([0x04, 0x00, 0x00]);
+        WriteSynchsafe28(fs, body.Length);
+        fs.Write(body);
+    }
+
+    private static void WriteSynchsafe28(Stream s, int val)
+    {
+        s.WriteByte((byte)((val >> 21) & 0x7F));
+        s.WriteByte((byte)((val >> 14) & 0x7F));
+        s.WriteByte((byte)((val >> 7) & 0x7F));
+        s.WriteByte((byte)(val & 0x7F));
+    }
+
+    private static void WriteSyntheticMp3Id3v1Only(string path, string title, string artist, string album, string year, byte trackNo, byte genreByte)
+    {
+        using var fs = File.Create(path);
+        fs.Write(new byte[64]); // dummy MPEG frame bytes
+        byte[] tag = new byte[128];
+        tag[0] = (byte)'T'; tag[1] = (byte)'A'; tag[2] = (byte)'G';
+        Encoding.Latin1.GetBytes(title).CopyTo(tag, 3);
+        Encoding.Latin1.GetBytes(artist).CopyTo(tag, 33);
+        Encoding.Latin1.GetBytes(album).CopyTo(tag, 63);
+        Encoding.Latin1.GetBytes(year).CopyTo(tag, 93);
+        tag[125] = 0;
+        tag[126] = trackNo;
+        tag[127] = genreByte;
+        fs.Write(tag);
+    }
+
+    private static void WriteSyntheticM4a(
+        string path, string title, string artist, string album, string composer, string genre, string year, ushort trackNo, uint durationSec)
+    {
+        static byte[] Box(string fourCc, params byte[][] children)
+        {
+            int len = 8 + children.Sum(c => c.Length);
+            byte[] buf = new byte[len];
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(0, 4), (uint)len);
+            Encoding.Latin1.GetBytes(fourCc).CopyTo(buf, 4);
+            int pos = 8;
+            foreach (byte[] c in children)
+            {
+                c.CopyTo(buf, pos);
+                pos += c.Length;
+            }
+            return buf;
+        }
+
+        static byte[] TextIlstItem(string fourCc, string val)
+        {
+            byte[] str = Encoding.UTF8.GetBytes(val);
+            byte[] dataHdr = new byte[8 + str.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(dataHdr.AsSpan(0, 4), 1u); // UTF-8 type
+            str.CopyTo(dataHdr, 8);
+            return Box(fourCc, Box("data", dataHdr));
+        }
+
+        byte[] trknPayload = new byte[8 + 8];
+        BinaryPrimitives.WriteUInt16BigEndian(trknPayload.AsSpan(8 + 2, 2), trackNo);
+        byte[] trknBox = Box("trkn", Box("data", trknPayload));
+        byte[] covrBox = Box("covr", new byte[128]); // skipped cover art
+
+        byte[] ilst = Box("ilst",
+            TextIlstItem("\u00A9nam", title),
+            TextIlstItem("\u00A9ART", artist),
+            TextIlstItem("\u00A9alb", album),
+            TextIlstItem("\u00A9wrt", composer),
+            TextIlstItem("\u00A9gen", genre),
+            TextIlstItem("\u00A9day", year),
+            trknBox,
+            covrBox);
+
+        byte[] meta = Box("meta", new byte[4], ilst);
+        byte[] udta = Box("udta", meta);
+
+        byte[] mvhdBody = new byte[24];
+        BinaryPrimitives.WriteUInt32BigEndian(mvhdBody.AsSpan(12, 4), 1000u);
+        BinaryPrimitives.WriteUInt32BigEndian(mvhdBody.AsSpan(16, 4), durationSec * 1000u);
+        byte[] mvhd = Box("mvhd", mvhdBody);
+
+        byte[] moov = Box("moov", mvhd, udta);
+        File.WriteAllBytes(path, moov);
+    }
+
+    private static void WriteSyntheticOggOrOpus(string path, bool isOpus, string[] comments)
+    {
+        static void WriteOggPage(Stream s, byte[] packet)
+        {
+            s.Write("OggS"u8);
+            s.Write(new byte[22]); // version..page_segments header fields
+            int fullSegs = packet.Length / 255;
+            int lastSeg = packet.Length % 255;
+            int totalSegs = fullSegs + 1;
+            s.WriteByte((byte)totalSegs);
+            for (int i = 0; i < fullSegs; i++) s.WriteByte(255);
+            s.WriteByte((byte)lastSeg);
+            s.Write(packet);
+        }
+
+        using var fs = File.Create(path);
+        WriteOggPage(fs, isOpus ? "OpusHead\x01\x02"u8.ToArray() : "\x01vorbis\x00\x00\x00\x00"u8.ToArray());
+
+        byte[] vc = BuildVorbisCommentPayload(comments);
+        byte[] prefix = isOpus ? "OpusTags"u8.ToArray() : [0x03, (byte)'v', (byte)'o', (byte)'r', (byte)'b', (byte)'i', (byte)'s'];
+        byte[] pkt = new byte[prefix.Length + vc.Length];
+        prefix.CopyTo(pkt, 0);
+        vc.CopyTo(pkt, prefix.Length);
+        WriteOggPage(fs, pkt);
+    }
+
+    private static void WriteSyntheticWavInfo(
+        string path, string title, string artist, string album, string genre, string year, string track, uint byteRate, uint dataSize)
+    {
+        using var infoBody = new MemoryStream();
+        infoBody.Write("INFO"u8);
+        void AddSub(string id, string val)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(val + "\0");
+            infoBody.Write(Encoding.ASCII.GetBytes(id));
+            Span<byte> sz = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(sz, (uint)b.Length);
+            infoBody.Write(sz);
+            infoBody.Write(b);
+            if ((b.Length & 1) == 1) infoBody.WriteByte(0);
+        }
+        AddSub("INAM", title);
+        AddSub("IART", artist);
+        AddSub("IPRD", album);
+        AddSub("IGNR", genre);
+        AddSub("ICRD", year);
+        AddSub("ITRK", track);
+        byte[] listPayload = infoBody.ToArray();
+
+        using var chunks = new MemoryStream();
+        // fmt chunk (16 bytes)
+        chunks.Write("fmt "u8);
+        Span<byte> u32 = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(u32, 16u);
+        chunks.Write(u32);
+        byte[] fmt = new byte[16];
+        BinaryPrimitives.WriteUInt32LittleEndian(fmt.AsSpan(8, 4), byteRate);
+        chunks.Write(fmt);
+
+        // LIST INFO chunk
+        chunks.Write("LIST"u8);
+        BinaryPrimitives.WriteUInt32LittleEndian(u32, (uint)listPayload.Length);
+        chunks.Write(u32);
+        chunks.Write(listPayload);
+
+        // data chunk (small actual file with header declaring dataSize; put data last or write dataSize bytes)
+        chunks.Write("data"u8);
+        BinaryPrimitives.WriteUInt32LittleEndian(u32, dataSize);
+        chunks.Write(u32);
+        chunks.Write(new byte[dataSize]);
+
+        byte[] allChunks = chunks.ToArray();
+        using var fs = File.Create(path);
+        fs.Write("RIFF"u8);
+        BinaryPrimitives.WriteUInt32LittleEndian(u32, (uint)(4 + allChunks.Length));
+        fs.Write(u32);
+        fs.Write("WAVE"u8);
+        fs.Write(allChunks);
+    }
+
+    private static void WriteSyntheticAsfWma(
+        string path, string title, string artist, string album, string genre, int year, int durationSec)
+    {
+        static byte[] AsfObj(Guid guid, byte[] payload)
+        {
+            byte[] obj = new byte[24 + payload.Length];
+            guid.TryWriteBytes(obj.AsSpan(0, 16));
+            BinaryPrimitives.WriteUInt64LittleEndian(obj.AsSpan(16, 8), (ulong)obj.Length);
+            payload.CopyTo(obj, 24);
+            return obj;
+        }
+
+        // 1. File Properties (64-byte payload)
+        byte[] fp = new byte[64];
+        ulong playDur100Ns = (ulong)(durationSec + 2) * 10_000_000UL;
+        BinaryPrimitives.WriteUInt64LittleEndian(fp.AsSpan(40, 8), playDur100Ns);
+        BinaryPrimitives.WriteUInt64LittleEndian(fp.AsSpan(56, 8), 2000UL); // 2.0s preroll
+
+        // 2. Content Description
+        byte[] tBytes = Encoding.Unicode.GetBytes(title + "\0");
+        byte[] aBytes = Encoding.Unicode.GetBytes(artist + "\0");
+        byte[] cd = new byte[10 + tBytes.Length + aBytes.Length];
+        BinaryPrimitives.WriteUInt16LittleEndian(cd.AsSpan(0, 2), (ushort)tBytes.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd.AsSpan(2, 2), (ushort)aBytes.Length);
+        tBytes.CopyTo(cd, 10);
+        aBytes.CopyTo(cd, 10 + tBytes.Length);
+
+        // 3. Extended Content Description
+        using var ext = new MemoryStream();
+        Span<byte> u16 = stackalloc byte[2];
+        BinaryPrimitives.WriteUInt16LittleEndian(u16, 3);
+        ext.Write(u16);
+        void AddExtStr(string name, string val)
+        {
+            byte[] nb = Encoding.Unicode.GetBytes(name + "\0");
+            byte[] vb = Encoding.Unicode.GetBytes(val + "\0");
+            Span<byte> s2 = stackalloc byte[2];
+            BinaryPrimitives.WriteUInt16LittleEndian(s2, (ushort)nb.Length);
+            ext.Write(s2);
+            ext.Write(nb);
+            BinaryPrimitives.WriteUInt16LittleEndian(s2, 0); // Unicode string
+            ext.Write(s2);
+            BinaryPrimitives.WriteUInt16LittleEndian(s2, (ushort)vb.Length);
+            ext.Write(s2);
+            ext.Write(vb);
+        }
+        AddExtStr("WM/AlbumTitle", album);
+        AddExtStr("WM/Genre", genre);
+        AddExtStr("WM/Year", year.ToString());
+
+        byte[] o1 = AsfObj(new Guid("8CABDCA1-A947-11CF-8EE4-00C00C205365"), fp);
+        byte[] o2 = AsfObj(new Guid("75B22633-668E-11CF-A6D9-00AA0062CE6C"), cd);
+        byte[] o3 = AsfObj(new Guid("D2D0A440-E307-11D2-97F0-00A0C95EA850"), ext.ToArray());
+
+        int totalHdr = 30 + o1.Length + o2.Length + o3.Length;
+        byte[] root = new byte[totalHdr];
+        new Guid("75B22630-668E-11CF-A6D9-00AA0062CE6C").TryWriteBytes(root.AsSpan(0, 16));
+        BinaryPrimitives.WriteUInt64LittleEndian(root.AsSpan(16, 8), (ulong)totalHdr);
+        BinaryPrimitives.WriteUInt32LittleEndian(root.AsSpan(24, 4), 3u);
+        root[28] = 1; root[29] = 2;
+        int pos = 30;
+        o1.CopyTo(root, pos); pos += o1.Length;
+        o2.CopyTo(root, pos); pos += o2.Length;
+        o3.CopyTo(root, pos);
+        File.WriteAllBytes(path, root);
     }
 
     [Fact]

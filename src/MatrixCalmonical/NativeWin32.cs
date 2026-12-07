@@ -52,6 +52,15 @@ internal static unsafe class NativeWin32
     public const int WM_SYSCOMMAND = 0x0112;
     public const int SC_MONITORPOWER = 0xF170;
 
+    public const int WM_POWERBROADCAST = 0x0218;
+    public const int PBT_APMSUSPEND = 0x0004;
+    public const int PBT_POWERSETTINGCHANGE = 0x8013;
+    public const uint DEVICE_NOTIFY_WINDOW_HANDLE = 0x00000000;
+
+    public static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new("6fe69556-704a-47a0-8f24-c28d936f4764");
+    public static readonly Guid GUID_SESSION_DISPLAY_STATUS = new("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
+    public static readonly Guid GUID_MONITOR_POWER_ON = new("02731015-4510-4526-99e6-e5a17ebd1aea");
+
     public const uint SPI_SETSCREENSAVEACTIVE = 0x0011;
     public const uint SPIF_UPDATEINIFILE = 0x0001;
     public const uint SPIF_SENDCHANGE = 0x0002;
@@ -232,6 +241,16 @@ internal static unsafe class NativeWin32
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr RegisterPowerSettingNotification(
+        IntPtr hRecipient,
+        ref Guid PowerSettingGuid,
+        uint Flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool UnregisterPowerSettingNotification(IntPtr Handle);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern uint GetShortPathNameW(string lpszLongPath, [Out] char[] lpszShortPath, uint cchBuffer);

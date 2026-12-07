@@ -1,11 +1,9 @@
-using System.Text.Json;
-
 namespace MatrixCalmonical;
 
 /// <summary>
-/// Coordinates primary-monitor-only screensaver audio, Windows Core Audio active-sound suppression, Official Matrix
-/// Soundtrack launching (Spotify / YouTube Music / YouTube / SMTC) with automatic Local BYOA -> CC0 stem fallback,
-/// 30 Hz OLED-clamped WASAPI Loopback beat-reactivity, and the OLED-orbiting CRT "NOW PLAYING" HUD.
+/// Coordinates 100% local, primary-monitor-only screensaver audio (Tag-Indexed Local Music Library, Bundled 5-Track
+/// CC0 1.0 Suite, and 0 KB Procedural Web Audio Synth), Windows Core Audio active-sound suppression, OS display-sleep
+/// immediate audio cutoff, 30 Hz OLED-clamped WASAPI Loopback beat-reactivity, and the OLED-orbiting CRT "NOW PLAYING" HUD.
 /// </summary>
 internal sealed class AudioSessionCoordinator : IDisposable
 {
@@ -45,7 +43,9 @@ internal sealed class AudioSessionCoordinator : IDisposable
 
     public void ApplyInitialMutePolicy()
     {
-        bool primaryNeedsWebViewAudio = _config.AudioMode is AudioSourceMode.BundledCc0Stems or AudioSourceMode.ProceduralSynth;
+        bool sleeping = Volatile.Read(ref _pausedForSleep) != 0;
+        bool primaryNeedsWebViewAudio = !sleeping &&
+                                        _config.AudioMode is AudioSourceMode.BundledCc0Stems or AudioSourceMode.ProceduralSynth;
         foreach (var form in _forms)
         {
             bool isPrimary = ReferenceEquals(form, _primaryForm);
@@ -55,7 +55,7 @@ internal sealed class AudioSessionCoordinator : IDisposable
 
     public async Task StartAsync()
     {
-        if (_disposed != 0 || _forms.Count == 0)
+        if (_disposed != 0 || Volatile.Read(ref _pausedForSleep) != 0 || _forms.Count == 0)
         {
             return;
         }
@@ -71,13 +71,16 @@ internal sealed class AudioSessionCoordinator : IDisposable
         var resolved = OfficialSoundtrackCatalog.ResolveForMode(_config);
         bool suppressNewLaunch = _config.RespectExistingAudio && externalAlreadyPlaying;
 
-        if (!suppressNewLaunch && _config.AudioMode != AudioSourceMode.Off && _cts.IsCancellationRequested == false)
+        if (!suppressNewLaunch &&
+            _config.AudioMode != AudioSourceMode.Off &&
+            !_cts.IsCancellationRequested &&
+            Volatile.Read(ref _pausedForSleep) == 0)
         {
             _mediaKeysAllowed = true;
-            await StartSelectedAudioSourceAsync(resolved).ConfigureAwait(false);
+            await StartSelectedLocalAudioSourceAsync(resolved).ConfigureAwait(false);
         }
 
-        if (_disposed != 0 || _cts.IsCancellationRequested)
+        if (_disposed != 0 || _cts.IsCancellationRequested || Volatile.Read(ref _pausedForSleep) != 0)
         {
             return;
         }
@@ -93,42 +96,27 @@ internal sealed class AudioSessionCoordinator : IDisposable
         }
     }
 
-    private async Task StartSelectedAudioSourceAsync(ResolvedModeMusic resolved)
+    private async Task StartSelectedLocalAudioSourceAsync(ResolvedModeMusic resolved)
     {
         switch (_config.AudioMode)
         {
-            case AudioSourceMode.OfficialCloudSoundtrack:
+            case AudioSourceMode.LocalMusicLibrary:
             {
-                bool started = await _smtc.LaunchOrResumeOfficialSoundtrackAsync(
-                    _config.CloudProvider,
-                    resolved,
-                    ReassertAllFormsTopMost,
-                    _cts.Token).ConfigureAwait(false);
-
-                if (started || _cts.IsCancellationRequested)
+                // Index/validate cached tags off the UI thread, then start playback on the UI dispatcher
+                var snapshot = await LocalMusicLibraryIndexer.ScanLibraryAsync(_config.LocalAudioPath, ct: _cts.Token)
+                    .ConfigureAwait(false);
+                if (_cts.IsCancellationRequested || Volatile.Read(ref _pausedForSleep) != 0 || _disposed != 0)
                 {
-                    _activeStaticHudLine = $"> SOUNDTRACK // {resolved.OfficialEntry.Title}";
                     return;
                 }
 
-                // Automatic fallback chain: Local BYOA (if configured) -> Mode-Matched Bundled CC0 Stem
-                if (_byoa.TryStart(resolved, _config.AudioVolume, _config.ShuffleLocalAudio))
+                if (_byoa.TryStart(_config, snapshot))
                 {
                     _activeStaticHudLine = _byoa.CurrentTrackLabel;
                     return;
                 }
 
-                await StartPrimaryWebViewAudioAsync("cc0", resolved).ConfigureAwait(false);
-                break;
-            }
-
-            case AudioSourceMode.LocalByoa:
-            {
-                if (_byoa.TryStart(resolved, _config.AudioVolume, _config.ShuffleLocalAudio))
-                {
-                    _activeStaticHudLine = _byoa.CurrentTrackLabel;
-                    return;
-                }
+                // Graceful offline fallback if user's local folder is empty or unconfigured
                 await StartPrimaryWebViewAudioAsync("cc0", resolved).ConfigureAwait(false);
                 break;
             }
@@ -145,7 +133,7 @@ internal sealed class AudioSessionCoordinator : IDisposable
 
     private async Task StartPrimaryWebViewAudioAsync(string webMode, ResolvedModeMusic resolved)
     {
-        if (_primaryForm is null || _disposed != 0)
+        if (_primaryForm is null || _disposed != 0 || Volatile.Read(ref _pausedForSleep) != 0)
         {
             return;
         }
@@ -163,14 +151,6 @@ internal sealed class AudioSessionCoordinator : IDisposable
             volume: _config.AudioVolume).ConfigureAwait(false);
     }
 
-    private void ReassertAllFormsTopMost()
-    {
-        foreach (var f in _forms)
-        {
-            f.ReassertTopMostNoActivate();
-        }
-    }
-
     private void StartTelemetryTimer()
     {
         if (_primaryForm is null || _primaryForm.IsDisposed)
@@ -180,7 +160,7 @@ internal sealed class AudioSessionCoordinator : IDisposable
 
         void EnsureOnUi()
         {
-            if (_disposed != 0)
+            if (_disposed != 0 || Volatile.Read(ref _pausedForSleep) != 0)
             {
                 return;
             }
@@ -203,11 +183,11 @@ internal sealed class AudioSessionCoordinator : IDisposable
                     }
                 }
 
-                // Poll SMTC / HUD text roughly every ~1.2 seconds (35 ticks * 34 ms)
                 if (_config.ShowNowPlayingHud && _primaryForm is not null && (_tickCounter == 2 || _tickCounter % 35 == 0))
                 {
-                    string? hudLine = await _smtc.TryReadNowPlayingLineAsync();
-                    hudLine ??= _byoa.IsPlaying ? _byoa.CurrentTrackLabel : _activeStaticHudLine;
+                    string? hudLine = _byoa.IsPlaying
+                        ? _byoa.CurrentTrackLabel
+                        : (_activeStaticHudLine ?? await _smtc.TryReadNowPlayingLineAsync());
                     _primaryForm.UpdateNowPlayingHud(!string.IsNullOrWhiteSpace(hudLine), hudLine ?? "");
                 }
             };
@@ -224,19 +204,29 @@ internal sealed class AudioSessionCoordinator : IDisposable
         }
     }
 
+    /// <summary>
+    /// Invoked immediately on OS display power-off (GUID_CONSOLE_DISPLAY_STATE == 0 / SC_MONITORPOWER) so zero audio
+    /// continues playing after the monitors go to sleep.
+    /// </summary>
     public void PauseForDisplaySleep()
     {
         if (Interlocked.Exchange(ref _pausedForSleep, 1) != 0)
         {
             return;
         }
+        _mediaKeysAllowed = false;
+        try { _cts.Cancel(); } catch { }
         try { _telemetryTimer?.Stop(); } catch { }
         try { _byoa.Stop(); } catch { }
-        try { _smtc.PauseAndCleanupBestEffort(); } catch { }
         try { _loopback?.Dispose(); _loopback = null; } catch { }
         foreach (var f in _forms)
         {
-            f.SetWebViewMuted(true);
+            try
+            {
+                f.ResetAudioEffectsOnStandby();
+                f.SetWebViewMuted(true);
+            }
+            catch { }
         }
     }
 

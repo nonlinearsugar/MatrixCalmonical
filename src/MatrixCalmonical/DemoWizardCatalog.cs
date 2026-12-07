@@ -70,12 +70,9 @@ public sealed class DemoWizardState
 
         string audioChoice = cfg.AudioMode switch
         {
-            AudioSourceMode.OfficialCloudSoundtrack => cfg.CloudProvider is CloudMusicProvider.YouTubeMusic or CloudMusicProvider.YouTube
-                ? "ytmusic_official"
-                : "spotify_official",
+            AudioSourceMode.LocalMusicLibrary => "local_library",
             AudioSourceMode.BundledCc0Stems => "cc0_suite",
             AudioSourceMode.ProceduralSynth => "procedural_synth",
-            AudioSourceMode.LocalByoa => "local_byoa",
             _ => "silent_off"
         };
 
@@ -159,11 +156,9 @@ public static class DemoWizardCatalog
     public static readonly IReadOnlyList<WizardChoiceCard> AudioOptions =
     [
         new("silent_off", "Silent Screensaver (Off)", "100% silent operation (default). Keeps your room quiet while idle; zero audio threads run.", "Recommended"),
-        new("spotify_official", "Official Matrix Soundtracks — Spotify", "Hooks each visual mode's verified official Matrix or Animatrix soundtrack in Spotify (with offline CC0 fallback).", "Mode-Matched"),
-        new("ytmusic_official", "Official Matrix Soundtracks — YouTube Music", "Plays each mode's official soundtrack in a hidden background --app window using your signed-in YouTube Music account.", "Mode-Matched"),
-        new("cc0_suite", "Bundled 5-Track CC0 Matrix Suite (Offline)", "Plays mode-matched 1999 breakbeat, Reloaded techno, dark orchestral brass, Animatrix ambient & noir glitch loops.", "100% Offline"),
-        new("procedural_synth", "Procedural Matrix Mainframe Synth (0 KB)", "Real-time generative Web Audio CRT hum, E-Phrygian drone, data-stream ticks, and Nightmare storm thunder.", "Generative"),
-        new("local_byoa", "Local Soundtrack Folder (BYOA)", "Plays your own local .flac/.mp3/.wav music folder and prioritizes tracks matching the active Matrix mode.", "Local Files")
+        new("local_library", "Local Music Collection (Tag-Indexed Library)", "Fast header-only indexing of your FLAC, MP3, M4A/ALAC, OGG/Opus, WAV, WMA & M3U8 library with per-mode soundtrack pairing.", "Tag-Indexed"),
+        new("cc0_suite", "Bundled 5-Track CC0 Matrix Suite (Offline)", "Plays mode-matched 1999 breakbeat, Reloaded techno, dark orchestral brass, Animatrix ambient & noir glitch loops.", "Built-In"),
+        new("procedural_synth", "Procedural Matrix Mainframe Synth (0 KB)", "Real-time generative Web Audio CRT hum, E-Phrygian drone, data-stream ticks, and Nightmare storm thunder.", "Generative")
     ];
 
     public static IReadOnlyList<WizardChoiceCard> GetPresetsForFilter(string? filter)
@@ -209,9 +204,9 @@ public static class DemoWizardCatalog
                 "Protect your panels and tune GPU efficiency",
                 "MatrixCalmonical probes each monitor automatically; choose your protection policy and sleep timer."),
             WizardStepId.AudioAndSoundtrack => (
-                "STEP 6 OF 7 · AUDIO, OFFICIAL SOUNDTRACKS & BEAT-SYNC",
-                "Keep it silent or pair official Matrix music to each mode",
-                "Off by default, primary monitor only, and stays silent automatically if another app is already playing audio."),
+                "STEP 6 OF 7 · LOCAL AUDIO, LIBRARY TAGS & BEAT-SYNC",
+                "Keep it silent or pair 100% local music to each mode",
+                "Off by default, primary monitor only, stops immediately when screens sleep, and stays silent if another app is already playing audio."),
             _ => (
                 "STEP 7 OF 7 · READY TO LAUNCH",
                 "Review your custom MatrixCalmonical profile",
@@ -425,25 +420,17 @@ public static class DemoWizardCatalog
 
         target.BlankAfterMinutes = Math.Clamp(state.BlankMinutes, 0, 240);
 
-        // 6. Audio & Mode-Matched Official Soundtracks
+        // 6. 100% Local Audio & Tag-Indexed Music Library
         switch (state.AudioChoiceId)
         {
-            case "spotify_official":
-                target.AudioMode = AudioSourceMode.OfficialCloudSoundtrack;
-                target.CloudProvider = CloudMusicProvider.SpotifyDesktop;
-                break;
-            case "ytmusic_official":
-                target.AudioMode = AudioSourceMode.OfficialCloudSoundtrack;
-                target.CloudProvider = CloudMusicProvider.YouTubeMusic;
+            case "local_library" or "local_byoa":
+                target.AudioMode = AudioSourceMode.LocalMusicLibrary;
                 break;
             case "cc0_suite":
                 target.AudioMode = AudioSourceMode.BundledCc0Stems;
                 break;
             case "procedural_synth":
                 target.AudioMode = AudioSourceMode.ProceduralSynth;
-                break;
-            case "local_byoa":
-                target.AudioMode = AudioSourceMode.LocalByoa;
                 break;
             default:
                 target.AudioMode = AudioSourceMode.Off;

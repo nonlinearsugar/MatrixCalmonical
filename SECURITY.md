@@ -4,8 +4,8 @@
 
 | Version | Supported | Target Platform |
 | :--- | :---: | :--- |
-| `1.5.x` | Yes | Windows 11 (`x64` & `ARM64`) |
-| `< 1.5.0` | Upgrade recommended | Windows 11 |
+| `1.6.x` | Yes | Windows 11 (`x64` & `ARM64`) |
+| `< 1.6.0` | Upgrade recommended | Windows 11 |
 
 ---
 
@@ -25,9 +25,10 @@
 3. **Zero-Elevation User-Scope Execution:**
    - Screen saver registration (`--install` / `--uninstall` / **Set as Screensaver**) writes strictly to `HKCU\Control Panel\Desktop` and `%LOCALAPPDATA%\MatrixCalmonical` — administrator / UAC privileges are never requested or required.
 
-4. **Zero-Credential Audio & Strict URI Allowlisting (`v1.5.0+`):**
-   - Audio is **Off (Muted) by default** and restricted to the primary display (`CoreWebView2.IsMuted = true` across all secondary monitors).
-   - Optional Official *Matrix* / *Animatrix* Soundtrack integration never embeds OAuth client secrets, never stores account tokens, and never opens network access inside the screensaver's air-gapped WebView2 renderer. Instead, it delegates playback strictly to your own installed Spotify Desktop client or signed-in browser (`--app` window) via a strict protocol/host allowlist (`spotify:album|track|playlist:<id>`, `https://open.spotify.com/...`, `https://music.youtube.com/...`, `https://www.youtube.com/...`), rejecting `file:`, `javascript:`, `http:`, and arbitrary domains (`OfficialSoundtrackCatalog.IsAllowedMusicUri`).
+4. **100% Local-Only Audio, Read-Only SMTC & Zero Network Access (`v1.6.0+`):**
+   - Audio is **Off (Muted) by default**, restricted to the primary display (`CoreWebView2.IsMuted = true` across all secondary monitors), and halts immediately when Windows powers down the displays (`GUID_CONSOLE_DISPLAY_STATE` / `GUID_SESSION_DISPLAY_STATUS`).
+   - All screensaver audio sources are **100% local and offline** (header-indexed local music collection, 5 bundled `CC0 1.0` Ogg stems, and `0 KB` Web Audio procedural synth) — zero cloud browser windows, zero protocol launchers, zero OAuth tokens, and zero `SMTC` playback commands (`SmtcMediaBridge` is strictly read-only for optional `"NOW PLAYING"` display).
+   - `LocalMusicLibraryIndexer` parses binary audio tag headers (`FLAC`, `MP3`, `M4A`, `OGG/Opus`, `WAV`, `WMA`, `M3U8`) in-process using bounded stream reads and stores its fingerprint cache strictly under `%LOCALAPPDATA%\MatrixCalmonical\music-index-v1.json`.
    - Optional `WASAPI Loopback` (`AUDCLNT_STREAMFLAGS_LOOPBACK`) beat-reactivity computes transient RMS bass/mid envelopes strictly in volatile RAM and never records, buffers to disk, or transmits audio samples.
 
 ---

@@ -183,6 +183,7 @@ public static class ScreensaverRunner
         bool eventsHooked = false;
 
         Action? inputHandler = null;
+        Action? displayOffHandler = null;
         EventHandler? displayChangedHandler = null;
         SessionSwitchEventHandler? sessionSwitchHandler = null;
         PowerModeChangedEventHandler? powerModeHandler = null;
@@ -226,6 +227,11 @@ public static class ScreensaverRunner
                 if (inputHandler is not null)
                 {
                     try { f.UserInputDetected -= inputHandler; } catch { }
+                    try { f.DisplayPowerWakeDetected -= inputHandler; } catch { }
+                }
+                if (displayOffHandler is not null)
+                {
+                    try { f.DisplayPowerOffDetected -= displayOffHandler; } catch { }
                 }
                 try { f.DeactivateToStandby(); } catch { }
             }
@@ -321,11 +327,35 @@ public static class ScreensaverRunner
             }
         }
 
+        displayOffHandler = () =>
+        {
+            if (Volatile.Read(ref exitingFlag) != 0)
+            {
+                return;
+            }
+            Volatile.Write(ref dpmsBlanked, 1);
+            try { audioCoordinator.PauseForDisplaySleep(); } catch { }
+            DispatchOnUi(() =>
+            {
+                foreach (var f in forms)
+                {
+                    try
+                    {
+                        f.ResetAudioEffectsOnStandby();
+                        f.PauseForDisplaySleep();
+                    }
+                    catch { }
+                }
+            });
+        };
+
         foreach (var f in forms)
         {
             f.SessionConfig = config;
             f.AllowMediaKeysPredicate = () => audioCoordinator.AllowMediaKeyPassthrough;
             f.UserInputDetected += inputHandler;
+            f.DisplayPowerOffDetected += displayOffHandler;
+            f.DisplayPowerWakeDetected += inputHandler;
         }
 
         Cursor.Hide();
@@ -584,6 +614,36 @@ public static class ScreensaverRunner
             Shutdown();
         };
 
+        Action handleDisplayPowerOff = () =>
+        {
+            if (Volatile.Read(ref exitingFlag) != 0)
+            {
+                return;
+            }
+            Volatile.Write(ref dpmsBlanked, 1);
+            try { audioCoordinator?.PauseForDisplaySleep(); } catch { }
+            void DisposeGpuSurfaces()
+            {
+                foreach (var f in forms)
+                {
+                    try
+                    {
+                        f.ResetAudioEffectsOnStandby();
+                        f.DisposeWebViewOnly();
+                    }
+                    catch { }
+                }
+            }
+            if (uiContext is not null)
+            {
+                uiContext.Post(_ => DisposeGpuSurfaces(), null);
+            }
+            else if (forms.Count > 0 && !forms[0].IsDisposed && forms[0].IsHandleCreated)
+            {
+                try { forms[0].BeginInvoke(new Action(DisposeGpuSurfaces)); } catch { }
+            }
+        };
+
         foreach (var display in displays)
         {
             var initialProfile = ShaderProfileBuilder.Build(config, display, currentPower);
@@ -593,6 +653,8 @@ public static class ScreensaverRunner
                 AllowMediaKeysPredicate = () => audioCoordinator?.AllowMediaKeyPassthrough == true
             };
             form.UserInputDetected += requestExit;
+            form.DisplayPowerOffDetected += handleDisplayPowerOff;
+            form.DisplayPowerWakeDetected += requestExit;
             forms.Add(form);
             form.Show();
         }
