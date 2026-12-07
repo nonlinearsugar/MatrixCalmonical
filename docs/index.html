@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MatrixCalmonical — 60fps Showcase &amp; Interactive 16-Mode Preset Gallery</title>
+  <title>MatrixCalmonical — 120fps AV1 Showcase &amp; Interactive 16-Mode Preset Gallery</title>
   <meta name="description" content="Standalone, zero-daemon, 100% offline Windows 11 GPU digital-rain screensaver (.scr) with 120Hz+ VSync, per-monitor OLED protection, 16 Matrix &amp; Animatrix modes, and mode-matched official soundtracks." />
   <style>
     :root {
@@ -406,7 +406,7 @@
     <div class="topbar-inner">
       <div class="brand">
         <span>MATRIX CALMONICAL</span>
-        <span class="badge-ver">v1.5.0 · 60fps Interactive Showcase</span>
+        <span class="badge-ver">v1.5.0 · 120fps 10-Bit AV1 Showcase</span>
       </div>
       <nav class="nav-actions">
         <a class="btn" href="#showcase">64s Full Showcase</a>
@@ -423,22 +423,22 @@
       <p>Standalone, zero-daemon, 100% offline Windows 11 GPU screensaver (<code>.scr</code>) with 120Hz+ VSync, hardware-probed OLED burn-in protection, all 16 <em>Matrix</em> &amp; <em>Animatrix</em> worlds, and mode-matched official soundtracks.</p>
     </div>
 
-    <!-- 1. Full-Resolution 64-Second 60fps 16-Mode Showcase -->
+    <!-- 1. Full-Resolution 64-Second 120fps AV1 16-Mode Showcase -->
     <section id="showcase" class="showcase-card">
       <div class="showcase-header">
-        <div class="showcase-title" id="nowShowingLabel">▶ Full-Resolution 60fps Showcase · All 16 Modes (4.0s per mode, Popularity Order)</div>
-        <div class="showcase-meta">1280×720 · 60.00 fps · 64.0s · H.264</div>
+        <div class="showcase-title" id="nowShowingLabel">▶ Full-Resolution 120fps AV1 Showcase · All 16 Modes (4.0s per mode, Popularity Order)</div>
+        <div class="showcase-meta">1280×720 · 120.00 fps · 64.0s · AV1 Main 10</div>
       </div>
       <div class="video-stage">
         <video id="showcaseVideo"
-               src="video/matrixcalmonical-showcase-60fps.mp4"
+               src="video/matrixcalmonical-showcase-120fps-av1.mp4"
                poster="images/hero-operator.webp"
                controls
                muted
                playsinline
                preload="metadata"></video>
         <div id="showcasePlayOverlay" class="big-play-overlay">
-          <div class="big-play-pill">▶ Play Full-Resolution 60fps Showcase (64s · All 16 Modes)</div>
+          <div class="big-play-pill">▶ Play Full-Resolution 120fps AV1 Showcase (64s · All 16 Modes)</div>
         </div>
       </div>
       <div id="chapterStrip" class="chapter-strip" aria-label="Jump to preset in showcase video"></div>
@@ -449,7 +449,7 @@
       <div class="section-head">
         <div>
           <h2>Visual Presets Gallery — 16 Modes (Ordered by Popularity)</h2>
-          <p><strong>Mouse over any screenshot</strong> (or tap on touch devices) to play <strong>15 seconds of live 60fps GPU video</strong> for that mode.</p>
+          <p><strong>Mouse over any screenshot</strong> (or tap on touch devices) to play <strong>15 seconds of live 120fps 10-bit AV1 GPU video</strong> for that mode.</p>
         </div>
         <div class="filter-bar" id="filterBar">
           <button class="filter-pill active" data-filter="all">All Modes (16)</button>
@@ -656,11 +656,11 @@
       card.dataset.alsoFilms = p.alsoFilms ? "1" : "0";
 
       card.innerHTML = `
-        <div class="preset-media" tabindex="0" role="button" aria-label="Hover or click to play 15-second 60fps video of ${p.title}">
+        <div class="preset-media" tabindex="0" role="button" aria-label="Hover or click to play 15-second 120fps AV1 video of ${p.title}">
           <span class="rank-chip">#${p.rank} Popular</span>
           <img src="images/preview-${p.id}.png" alt="${p.title} screenshot" loading="lazy" />
-          <video muted loop playsinline preload="none" data-src="video/presets/preset-${p.id}.mp4"></video>
-          <span class="hover-hint">▶ Hover for 15s 60fps video</span>
+          <video muted loop playsinline preload="none" data-src="video/presets/preset-${p.id}.mp4?v=120av1"></video>
+          <span class="hover-hint">▶ Hover for 15s 120fps AV1</span>
           <div class="hover-progress"></div>
         </div>
         <div class="preset-body">
@@ -683,7 +683,7 @@
           video.setAttribute("src", video.dataset.src);
         }
         card.classList.add("is-playing");
-        hint.textContent = "● Playing 60fps (0.0s / 15.0s)";
+        hint.textContent = "● Playing 120fps AV1 (0.0s / 15.0s)";
         video.play().catch(() => {});
       };
 
@@ -692,7 +692,7 @@
         video.pause();
         try { video.currentTime = 0; } catch {}
         bar.style.width = "0%";
-        hint.textContent = "▶ Hover for 15s 60fps video";
+        hint.textContent = "▶ Hover for 15s 120fps AV1";
       };
 
       video.addEventListener("timeupdate", () => {
@@ -700,7 +700,7 @@
         const pct = Math.min(100, (video.currentTime / dur) * 100);
         bar.style.width = `${pct.toFixed(1)}%`;
         if (card.classList.contains("is-playing")) {
-          hint.textContent = `● 60fps (${video.currentTime.toFixed(1)}s / ${dur.toFixed(0)}.0s)`;
+          hint.textContent = `● 120fps AV1 (${video.currentTime.toFixed(1)}s / ${dur.toFixed(0)}.0s)`;
         }
       });
 

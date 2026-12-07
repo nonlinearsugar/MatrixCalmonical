@@ -5,16 +5,16 @@
 [![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCalmonical/MatrixCalmonical.csproj)
 [![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
 [![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
-[![60fps Showcase](https://img.shields.io/badge/Interactive%20Gallery-64s%20Showcase%20%2B%2015s%20Hover%20Video-00E676.svg)](https://nonlinearsugar.github.io/MatrixCalmonical/)
+[![120fps AV1 Showcase](https://img.shields.io/badge/Interactive%20Gallery-64s%20120fps%20AV1%20%2B%2015s%20Hover%20Video-00E676.svg)](https://nonlinearsugar.github.io/MatrixCalmonical/)
 [![Changelog](https://img.shields.io/badge/Changelog-v1.5.0-00C853.svg)](CHANGELOG.md)
 
 A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants, and an optional **Windows Core Audio & Official *Matrix* Soundtrack layer** (off by default).
 
-[![Click to Play Full-Resolution 64-Second 60fps Showcase (All 16 Modes)](docs/images/hero-operator.webp)](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase)
+[![Click to Play Full-Resolution 64-Second 120fps AV1 Showcase (All 16 Modes)](docs/images/hero-operator.webp)](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase)
 
-> **▶ Play Full-Resolution 60fps Video (`64s` · All 16 Modes @ `4.0s` each, Ordered by Popularity):**
-> - [**Click here (or click the preview above) to play the full-resolution 64-second 60fps Showcase immediately in your browser**](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase) *(with clickable chapter jumps for all 16 modes)*.
-> - [**Open the Interactive 16-Mode Hover-Video Gallery (`15 seconds` of 60fps video per mode on mouseover)**](https://nonlinearsugar.github.io/MatrixCalmonical/#presets).
+> **▶ Play Full-Resolution 120fps 10-Bit AV1 Video (`64s` · All 16 Modes @ `4.0s` each, Ordered by Popularity):**
+> - [**Click here (or click the preview above) to play the full-resolution 64-second 120fps AV1 Showcase immediately in your browser**](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase) *(with clickable chapter jumps for all 16 modes)*.
+> - [**Open the Interactive 16-Mode Hover-Video Gallery (`15 seconds` of 120fps AV1 video per mode on mouseover)**](https://nonlinearsugar.github.io/MatrixCalmonical/#presets).
 
 ---
 
@@ -81,7 +81,7 @@ Audio is **Off (Muted) by default**, runs **only on your primary monitor** (`Cor
 
 ## Visual Presets Gallery (All 16 Modes — Ordered by Popularity)
 
-> **▶ Hover-to-Play `15s` 60fps Video Per Mode:** GitHub disables `<video>` hover scripts inside Markdown READMEs — open the [**Interactive Visual Presets Gallery (`nonlinearsugar.github.io/MatrixCalmonical/#presets`)**](https://nonlinearsugar.github.io/MatrixCalmonical/#presets) to play **15 seconds of live 60fps GPU video whenever you mouse over any screenshot**, or click any preset card below to jump straight to its live 15-second video!
+> **▶ Hover-to-Play `15s` 120fps AV1 Video Per Mode:** GitHub disables `<video>` hover scripts inside Markdown READMEs — open the [**Interactive Visual Presets Gallery (`nonlinearsugar.github.io/MatrixCalmonical/#presets`)**](https://nonlinearsugar.github.io/MatrixCalmonical/#presets) to play **15 seconds of live 120fps 10-bit AV1 GPU video whenever you mouse over any screenshot**, or click any preset card below to jump straight to its live 15-second video!
 
 | `#1` *The Matrix* (1999) — `operator` | `#2` *The Matrix Reloaded* (2003) — `classic` |
 | :---: | :---: |
