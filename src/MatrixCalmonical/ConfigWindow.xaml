@@ -431,6 +431,12 @@
                                     ToolTip="Register MatrixCalmonical in your Windows Screen Saver settings (HKCU, zero UAC required)."
                                     Click="InstallScreensaver_Click"
                                     Margin="0,0,8,6" />
+                            <Button x:Name="AuditionAudioButton"
+                                    Content="🔇 Audition: OFF"
+                                    Style="{StaticResource DarkButton}"
+                                    ToolTip="Audition the active mode's bundled CC0 stem, procedural synth, or local BYOA audio right inside this live preview (muted by default)."
+                                    Click="AuditionAudioButton_Click"
+                                    Margin="0,0,8,6" />
                             <Button Content="MIT Credits"
                                     Style="{StaticResource DarkButton}"
                                     ToolTip="View MIT license details and credits for Jeremy Sachs (Rezmason/matrix), regl, and gl-matrix."
@@ -553,7 +559,7 @@
                                             <TextBlock Text="RECOMMENDED" FontSize="9.5" FontWeight="Bold" Foreground="#04140B" />
                                         </Border>
                                     </DockPanel>
-                                    <TextBlock Text="Automatically rotates through live GPU previews of pacing, all 16 Matrix &amp; Animatrix styles, glyph scales, CRT phosphor hues, and OLED/power options — click whatever catches your eye to dial everything in."
+                                    <TextBlock Text="Automatically rotates through live GPU previews of pacing, all 16 Matrix &amp; Animatrix styles, glyph scales, CRT phosphor hues, OLED/power options, and mode-matched official Matrix soundtracks — click whatever catches your eye to dial everything in."
                                                FontSize="11.5"
                                                FontWeight="Normal"
                                                Foreground="#D6ECE0"
@@ -605,7 +611,7 @@
                     </DockPanel>
                 </Border>
 
-                <!-- 2. Interactive Auto-Rotating Demo & 6-Step Setup Wizard -->
+                <!-- 2. Interactive Auto-Rotating Demo & 7-Step Setup Wizard -->
                 <Border x:Name="InteractiveWizardPanel"
                         Style="{StaticResource CardBorder}"
                         Margin="0"
@@ -640,12 +646,13 @@
                                         Click="WizardCancelToManual_Click" />
                             </StackPanel>
                             <WrapPanel x:Name="WizardStepTabsPanel" VerticalAlignment="Center">
-                                <Button x:Name="WizTab0" Content="1 · Pace" Tag="0" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
-                                <Button x:Name="WizTab1" Content="2 · World" Tag="1" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
-                                <Button x:Name="WizTab2" Content="3 · Scale" Tag="2" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
-                                <Button x:Name="WizTab3" Content="4 · Color" Tag="3" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
-                                <Button x:Name="WizTab4" Content="5 · OLED" Tag="4" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,2" Click="WizardStepTab_Click" />
-                                <Button x:Name="WizTab5" Content="6 · Finish" Tag="5" Style="{StaticResource DarkButton}" Height="26" Padding="8,2" FontSize="11" Margin="0,0,0,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab0" Content="1 · Pace" Tag="0" Style="{StaticResource DarkButton}" Height="26" Padding="5.5,2" FontSize="10.5" Margin="0,0,3,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab1" Content="2 · World" Tag="1" Style="{StaticResource DarkButton}" Height="26" Padding="5.5,2" FontSize="10.5" Margin="0,0,3,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab2" Content="3 · Scale" Tag="2" Style="{StaticResource DarkButton}" Height="26" Padding="5.5,2" FontSize="10.5" Margin="0,0,3,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab3" Content="4 · Color" Tag="3" Style="{StaticResource DarkButton}" Height="26" Padding="5.5,2" FontSize="10.5" Margin="0,0,3,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab4" Content="5 · OLED" Tag="4" Style="{StaticResource DarkButton}" Height="26" Padding="5.5,2" FontSize="10.5" Margin="0,0,3,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab5" Content="6 · Audio" Tag="5" Style="{StaticResource DarkButton}" Height="26" Padding="5.5,2" FontSize="10.5" Margin="0,0,3,2" Click="WizardStepTab_Click" />
+                                <Button x:Name="WizTab6" Content="7 · Finish" Tag="6" Style="{StaticResource DarkButton}" Height="26" Padding="5.5,2" FontSize="10.5" Margin="0,0,0,2" Click="WizardStepTab_Click" />
                             </WrapPanel>
                         </DockPanel>
 
@@ -698,7 +705,7 @@
                         <!-- Row 2: Step Title & Subtitle -->
                         <StackPanel Grid.Row="2" Margin="0,0,0,10">
                             <TextBlock x:Name="WizardStepBadgeText"
-                                       Text="STEP 1 OF 6 · PACING &amp; ENERGY"
+                                       Text="STEP 1 OF 7 · PACING &amp; ENERGY"
                                        FontSize="11"
                                        FontWeight="Bold"
                                        Foreground="#00E676"
@@ -866,7 +873,51 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Step 6 Final Summary & Activation -->
+                                <!-- Step 6 Audio & Beat-Reactivity Extras -->
+                                <Border x:Name="WizardAudioExtrasPanel"
+                                        Background="#16211B"
+                                        BorderBrush="#263B2F"
+                                        BorderThickness="1"
+                                        CornerRadius="5"
+                                        Padding="11,9"
+                                        Margin="0,4,0,4"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                                            <TextBlock DockPanel.Dock="Left"
+                                                       Text="MODE-MATCHED PAIRING &amp; AUDIO-REACTIVE RAIN"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#00E676"
+                                                       VerticalAlignment="Center" />
+                                            <Button x:Name="WizardAuditionButton"
+                                                    DockPanel.Dock="Right"
+                                                    Content="🔊 Audition Sound"
+                                                    Style="{StaticResource AccentOutlineButton}"
+                                                    Height="24"
+                                                    Padding="9,2"
+                                                    FontSize="11"
+                                                    Click="AuditionAudioButton_Click" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="WizardMatchedSoundtrackText"
+                                                   Text="Matched for Operator: Rob Dougan — Clubbed to Death (The Matrix 1999 OST)"
+                                                   FontSize="11"
+                                                   Foreground="#B5DEC6"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,0,0,7" />
+                                        <CheckBox x:Name="WizardBeatSyncCheck"
+                                                  Content="Audio-Reactive Rain (WASAPI Loopback pulses ripples &amp; glow to any playing music)"
+                                                  Checked="WizardAudioExtra_Changed"
+                                                  Unchecked="WizardAudioExtra_Changed"
+                                                  Margin="0,0,0,4" />
+                                        <CheckBox x:Name="WizardNowPlayingHudCheck"
+                                                  Content="Show OLED-orbiting CRT 'NOW PLAYING' terminal ticker on primary monitor"
+                                                  Checked="WizardAudioExtra_Changed"
+                                                  Unchecked="WizardAudioExtra_Changed" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Step 7 Final Summary & Activation -->
                                 <StackPanel x:Name="WizardSummaryPanel" Visibility="Collapsed">
                                     <Border Background="#16211B"
                                             BorderBrush="#2A4637"
@@ -1306,6 +1357,261 @@
                                 <Button Content="Red Pill" Style="{StaticResource DarkButton}" Tag="0,0.95" ToolTip="Deep crimson threat-mode phosphor hue (0°, 0.95)." Click="ColorSwatchPreset_Click" Margin="0,0,6,0" />
                                 <Button Content="Cyber Cyan" Style="{StaticResource DarkButton}" Tag="185,0.90" ToolTip="Cool electric ice-cyan Matrix hue (185°, 0.90)." Click="ColorSwatchPreset_Click" />
                             </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Audio, Official Matrix Soundtracks & Per-Mode Pairing -->
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="AUDIO, OFFICIAL MATRIX SOUNDTRACKS &amp; PER-MODE PAIRING" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Off by default, primary monitor only, and uses Windows Core Audio to stay silent if another app is already playing sound. Every mode pairs to its official Matrix or Animatrix release by default, with per-mode overrides below."
+                                       Style="{StaticResource SectionHint}" />
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="210" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Audio Engine Layer" FontWeight="Medium" />
+                                    <TextBlock Text="Primary display only · Off by default" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          x:Name="AudioModeCombo"
+                                          SelectedValuePath="Tag"
+                                          SelectionChanged="OnAudioControlChanged">
+                                    <ComboBoxItem Content="Off — Silent Screensaver (Default)" Tag="Off" />
+                                    <ComboBoxItem Content="Official Matrix Soundtracks (Spotify / YouTube Music / YouTube / SMTC)" Tag="OfficialCloudSoundtrack" />
+                                    <ComboBoxItem Content="Bundled 5-Track CC0 Matrix Suite (100% Offline, Mode-Matched)" Tag="BundledCc0Stems" />
+                                    <ComboBoxItem Content="Procedural Matrix Mainframe Synth (0 KB Generative Web Audio)" Tag="ProceduralSynth" />
+                                    <ComboBoxItem Content="Bring-Your-Own Local Soundtrack Folder / File (BYOA)" Tag="LocalByoa" />
+                                </ComboBox>
+                            </Grid>
+
+                            <!-- Active Mode Pairing Readout & Per-Mode Reset -->
+                            <Border x:Name="ModeMusicPairingBanner"
+                                    Background="#13261C"
+                                    BorderBrush="#294A38"
+                                    BorderThickness="1"
+                                    CornerRadius="5"
+                                    Padding="10,8"
+                                    Margin="0,0,0,8">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,3">
+                                        <TextBlock x:Name="ModeMusicHeaderText"
+                                                   DockPanel.Dock="Left"
+                                                   Text="ACTIVE MODE MUSIC · THE MATRIX (1999) — OPERATOR"
+                                                   FontSize="10.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#00E676"
+                                                   VerticalAlignment="Center" />
+                                        <Button x:Name="ResetModeMusicButton"
+                                                DockPanel.Dock="Right"
+                                                Content="↺ Reset Mode Music"
+                                                Style="{StaticResource DarkButton}"
+                                                Height="23"
+                                                Padding="8,1"
+                                                FontSize="10.5"
+                                                ToolTip="Restore this screensaver mode's default official Matrix/Animatrix soundtrack pairing."
+                                                Click="ResetModeMusic_Click" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="ModeMusicResolvedText"
+                                               Text="Official Cue: Rob Dougan — Clubbed to Death · CC0: 1999 Lobby Big-Beat &amp; Breakbeat"
+                                               FontSize="11.5"
+                                               Foreground="#D6ECE0"
+                                               TextWrapping="Wrap" />
+                                    <CheckBox x:Name="LockGlobalMusicCheck"
+                                              Content="Apply music override globally across all 16 modes (instead of per-mode pairing)"
+                                              FontSize="11"
+                                              Margin="0,6,0,0"
+                                              Checked="OnAudioControlChanged"
+                                              Unchecked="OnAudioControlChanged" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Sub-Panel A: Official Cloud Soundtracks (Spotify / YouTube Music / YouTube) -->
+                            <StackPanel x:Name="CloudMusicSubPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,4,10,4">
+                                        <TextBlock Text="Cloud Music Platform" FontWeight="Medium" />
+                                        <TextBlock Text="Uses your own signed-in app/browser" Style="{StaticResource ControlHint}" />
+                                    </StackPanel>
+                                    <ComboBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2"
+                                              x:Name="CloudProviderCombo"
+                                              SelectedValuePath="Tag"
+                                              SelectionChanged="OnAudioControlChanged">
+                                        <ComboBoxItem Content="Spotify Desktop App (Official Album/Track URI + SMTC)" Tag="SpotifyDesktop" />
+                                        <ComboBoxItem Content="YouTube Music (Hidden Background --app Window, Auto-Closes on Wake)" Tag="YouTubeMusic" />
+                                        <ComboBoxItem Content="YouTube (Hidden Background --app Window, Auto-Closes on Wake)" Tag="YouTube" />
+                                        <ComboBoxItem Content="Active Windows SMTC Session Only (Resume/Pause Already-Open Player)" Tag="ActiveSmtcSessionOnly" />
+                                    </ComboBox>
+
+                                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,4,10,4">
+                                        <TextBlock Text="Official Soundtrack for Mode" FontWeight="Medium" />
+                                        <TextBlock Text="Auto-matched by default, or override" Style="{StaticResource ControlHint}" />
+                                    </StackPanel>
+                                    <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                                              x:Name="ModeCatalogOverrideCombo"
+                                              SelectedValuePath="Tag"
+                                              MaxDropDownHeight="360"
+                                              SelectionChanged="OnModeMusicOverrideChanged" />
+
+                                    <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,4,10,4">
+                                        <TextBlock Text="Custom Spotify URI / Link" FontWeight="Medium" />
+                                        <TextBlock Text="Optional spotify: or open.spotify.com" Style="{StaticResource ControlHint}" />
+                                    </StackPanel>
+                                    <TextBox Grid.Row="2" Grid.Column="1"
+                                             x:Name="CustomSpotifyUriBox"
+                                             Height="28"
+                                             VerticalContentAlignment="Center"
+                                             Background="#18221D"
+                                             Foreground="#E8F3EC"
+                                             BorderBrush="#2E4A3B"
+                                             Padding="7,2"
+                                             Margin="0,3,6,3"
+                                             ToolTip="Optional custom Spotify link or URI for this mode (e.g. https://open.spotify.com/playlist/... or spotify:album:...). Leave blank to use the verified official soundtrack above."
+                                             LostFocus="OnModeCustomUrlBoxChanged" />
+                                    <Button Grid.Row="2" Grid.Column="2"
+                                            Content="▶ Test"
+                                            Style="{StaticResource DarkButton}"
+                                            Height="28"
+                                            Padding="10,2"
+                                            ToolTip="Open this mode's resolved Spotify URI in Spotify right now."
+                                            Click="TestSpotifyLink_Click" />
+
+                                    <StackPanel Grid.Row="3" Grid.Column="0" Margin="0,4,10,4">
+                                        <TextBlock Text="Custom YouTube Music Link" FontWeight="Medium" />
+                                        <TextBlock Text="Optional music.youtube.com / youtube.com" Style="{StaticResource ControlHint}" />
+                                    </StackPanel>
+                                    <TextBox Grid.Row="3" Grid.Column="1"
+                                             x:Name="CustomYouTubeUrlBox"
+                                             Height="28"
+                                             VerticalContentAlignment="Center"
+                                             Background="#18221D"
+                                             Foreground="#E8F3EC"
+                                             BorderBrush="#2E4A3B"
+                                             Padding="7,2"
+                                             Margin="0,3,6,3"
+                                             ToolTip="Optional custom YouTube Music or YouTube playlist/video URL for this mode. Leave blank to use the verified official release above."
+                                             LostFocus="OnModeCustomUrlBoxChanged" />
+                                    <Button Grid.Row="3" Grid.Column="2"
+                                            Content="▶ Test"
+                                            Style="{StaticResource DarkButton}"
+                                            Height="28"
+                                            Padding="10,2"
+                                            ToolTip="Open this mode's resolved YouTube Music / YouTube link right now."
+                                            Click="TestYouTubeLink_Click" />
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Sub-Panel B: Bundled 5-Track CC0 Suite Override -->
+                            <StackPanel x:Name="Cc0MusicSubPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,4,10,4">
+                                        <TextBlock Text="CC0 Stem for Active Mode" FontWeight="Medium" />
+                                        <TextBlock Text="Auto-matched or lock a specific stem" Style="{StaticResource ControlHint}" />
+                                    </StackPanel>
+                                    <ComboBox Grid.Column="1"
+                                              x:Name="ModeCc0OverrideCombo"
+                                              SelectedValuePath="Tag"
+                                              SelectionChanged="OnModeMusicOverrideChanged" />
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Sub-Panel C: Bring-Your-Own Local Folder / File (BYOA) -->
+                            <StackPanel x:Name="LocalByoaSubPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,4,10,4">
+                                        <TextBlock Text="Local Music Folder or File" FontWeight="Medium" />
+                                        <TextBlock Text=".flac, .mp3, .wav, .ogg, .m4a, .wma" Style="{StaticResource ControlHint}" />
+                                    </StackPanel>
+                                    <TextBox Grid.Column="1"
+                                             x:Name="LocalAudioPathBox"
+                                             Height="28"
+                                             VerticalContentAlignment="Center"
+                                             Background="#18221D"
+                                             Foreground="#E8F3EC"
+                                             BorderBrush="#2E4A3B"
+                                             Padding="7,2"
+                                             Margin="0,3,6,3"
+                                             LostFocus="OnLocalAudioPathChanged" />
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                        <Button Content="Folder..." Style="{StaticResource DarkButton}" Height="28" Padding="9,2" Margin="0,0,5,0" Click="BrowseLocalAudioFolder_Click" />
+                                        <Button Content="File..." Style="{StaticResource DarkButton}" Height="28" Padding="9,2" Click="BrowseLocalAudioFile_Click" />
+                                    </StackPanel>
+                                </Grid>
+                                <CheckBox x:Name="ShuffleLocalAudioCheck"
+                                          Content="Prioritize tracks matching active Matrix mode, then shuffle remaining files"
+                                          Margin="0,4,0,0"
+                                          Checked="OnAudioControlChanged"
+                                          Unchecked="OnAudioControlChanged" />
+                            </StackPanel>
+
+                            <!-- Shared Volume, Core Audio Guard & WASAPI Beat-Reactivity -->
+                            <Grid Margin="0,2,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="210" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="64" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Screensaver Audio Volume" FontWeight="Medium" />
+                                    <TextBlock Text="Volume for CC0, Synth &amp; Local BYOA" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="0" Grid.Column="1" x:Name="AudioVolumeSlider" Minimum="0.0" Maximum="1.0"
+                                        ValueChanged="OnAudioSliderChanged" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="AudioVolumeValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,4,10,4">
+                                    <TextBlock Text="Beat-Reactivity Strength" FontWeight="Medium" />
+                                    <TextBlock Text="Ripple &amp; glow pulse (OLED-capped)" Style="{StaticResource ControlHint}" />
+                                </StackPanel>
+                                <Slider Grid.Row="1" Grid.Column="1" x:Name="AudioReactivitySlider" Minimum="0.10" Maximum="1.00"
+                                        ValueChanged="OnAudioSliderChanged" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="AudioReactivityValue" HorizontalAlignment="Right" Foreground="#8BA597" />
+                            </Grid>
+
+                            <CheckBox x:Name="RespectExistingAudioCheck"
+                                      Content="Suppress screensaver audio launch if another app is already playing sound (Windows Core Audio)"
+                                      Margin="0,3,0,3"
+                                      Checked="OnAudioControlChanged"
+                                      Unchecked="OnAudioControlChanged" />
+                            <CheckBox x:Name="AudioReactiveRainCheck"
+                                      Content="Audio-Reactive Rain — pulse ripples &amp; glow live to Spotify, YouTube Music, or local audio (WASAPI Loopback)"
+                                      Margin="0,3,0,3"
+                                      Checked="OnAudioControlChanged"
+                                      Unchecked="OnAudioControlChanged" />
+                            <CheckBox x:Name="ShowNowPlayingHudCheck"
+                                      Content="Show OLED-orbiting CRT 'NOW PLAYING' terminal ticker on primary monitor"
+                                      Margin="0,3,0,0"
+                                      Checked="OnAudioControlChanged"
+                                      Unchecked="OnAudioControlChanged" />
                         </StackPanel>
                     </Border>
 

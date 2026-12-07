@@ -16,7 +16,8 @@ public enum WizardStepId
     ScaleAndGlow = 2,
     ColorAndGlyphs = 3,
     OledAndPower = 4,
-    Summary = 5
+    AudioAndSoundtrack = 5,
+    Summary = 6
 }
 
 public sealed record WizardChoiceCard(
@@ -38,6 +39,9 @@ public sealed class DemoWizardState
     public bool? MirrorGlyphsOverride { get; set; }
     public string OledPowerId { get; set; } = "auto_smart";
     public int BlankMinutes { get; set; } = 0;
+    public string AudioChoiceId { get; set; } = "silent_off";
+    public bool AudioReactiveRain { get; set; } = false;
+    public bool ShowNowPlayingHud { get; set; } = false;
 
     public static DemoWizardState FromConfig(SaverConfig cfg)
     {
@@ -64,6 +68,17 @@ public sealed class DemoWizardState
             _ => "auto_smart"
         };
 
+        string audioChoice = cfg.AudioMode switch
+        {
+            AudioSourceMode.OfficialCloudSoundtrack => cfg.CloudProvider is CloudMusicProvider.YouTubeMusic or CloudMusicProvider.YouTube
+                ? "ytmusic_official"
+                : "spotify_official",
+            AudioSourceMode.BundledCc0Stems => "cc0_suite",
+            AudioSourceMode.ProceduralSynth => "procedural_synth",
+            AudioSourceMode.LocalByoa => "local_byoa",
+            _ => "silent_off"
+        };
+
         return new DemoWizardState
         {
             CurrentStep = WizardStepId.Pacing,
@@ -74,14 +89,17 @@ public sealed class DemoWizardState
             FontOverride = cfg.FontOverride,
             MirrorGlyphsOverride = null,
             OledPowerId = oledPower,
-            BlankMinutes = cfg.BlankAfterMinutes
+            BlankMinutes = cfg.BlankAfterMinutes,
+            AudioChoiceId = audioChoice,
+            AudioReactiveRain = cfg.AudioReactiveRain,
+            ShowNowPlayingHud = cfg.ShowNowPlayingHud
         };
     }
 }
 
 public static class DemoWizardCatalog
 {
-    public const int TotalSteps = 6;
+    public const int TotalSteps = 7;
 
     public static readonly IReadOnlyList<WizardChoiceCard> PacingOptions =
     [
@@ -138,6 +156,16 @@ public static class DemoWizardCatalog
         new("eco_whisper", "Whisper Efficiency (Low Power)", "Caps frame rate at 45 FPS and 0.60x resolution on low-power GPU for cool, silent operation.", "Eco / Quiet")
     ];
 
+    public static readonly IReadOnlyList<WizardChoiceCard> AudioOptions =
+    [
+        new("silent_off", "Silent Screensaver (Off)", "100% silent operation (default). Keeps your room quiet while idle; zero audio threads run.", "Recommended"),
+        new("spotify_official", "Official Matrix Soundtracks — Spotify", "Hooks each visual mode's verified official Matrix or Animatrix soundtrack in Spotify (with offline CC0 fallback).", "Mode-Matched"),
+        new("ytmusic_official", "Official Matrix Soundtracks — YouTube Music", "Plays each mode's official soundtrack in a hidden background --app window using your signed-in YouTube Music account.", "Mode-Matched"),
+        new("cc0_suite", "Bundled 5-Track CC0 Matrix Suite (Offline)", "Plays mode-matched 1999 breakbeat, Reloaded techno, dark orchestral brass, Animatrix ambient & noir glitch loops.", "100% Offline"),
+        new("procedural_synth", "Procedural Matrix Mainframe Synth (0 KB)", "Real-time generative Web Audio CRT hum, E-Phrygian drone, data-stream ticks, and Nightmare storm thunder.", "Generative"),
+        new("local_byoa", "Local Soundtrack Folder (BYOA)", "Plays your own local .flac/.mp3/.wav music folder and prioritizes tracks matching the active Matrix mode.", "Local Files")
+    ];
+
     public static IReadOnlyList<WizardChoiceCard> GetPresetsForFilter(string? filter)
     {
         if (string.IsNullOrWhiteSpace(filter) || string.Equals(filter, "All", StringComparison.OrdinalIgnoreCase))
@@ -147,7 +175,6 @@ public static class DemoWizardCatalog
 
         if (string.Equals(filter, "Films", StringComparison.OrdinalIgnoreCase))
         {
-            // Include 3d alongside 2D film presets so all 5 movie presets appear under Films
             return PresetOptions
                 .Where(p => p.Category == "Films" || p.Id == "3d")
                 .ToList();
@@ -162,29 +189,33 @@ public static class DemoWizardCatalog
         step switch
         {
             WizardStepId.Pacing => (
-                "STEP 1 OF 6 · PACING & ENERGY",
+                "STEP 1 OF 7 · PACING & ENERGY",
                 "How calm or intense should the rain feel?",
                 "Watch each rhythm cycle live on the left, or click any card to lock in your preferred pace."),
             WizardStepId.PresetWorld => (
-                "STEP 2 OF 6 · FILM & ANIMATRIX WORLD",
+                "STEP 2 OF 7 · FILM & ANIMATRIX WORLD",
                 "Choose your Matrix visual era",
                 "Auto-rotates through all 16 film, Animatrix, 3D volumetric, and lore presets using your Step 1 pace."),
             WizardStepId.ScaleAndGlow => (
-                "STEP 3 OF 6 · GLYPH SCALE, DENSITY & GLOW",
+                "STEP 3 OF 7 · GLYPH SCALE, DENSITY & GLOW",
                 "Dial in character size and CRT phosphor halo",
                 "Calibrated automatically for your monitor DPI so ultrawide and standard displays match."),
             WizardStepId.ColorAndGlyphs => (
-                "STEP 4 OF 6 · COLOR SIGNATURE & ALPHABET",
+                "STEP 4 OF 7 · COLOR SIGNATURE & ALPHABET",
                 "Keep authentic film grading or tint the cipher",
                 "Preview custom CRT phosphor hues and optionally swap glyph alphabets or mirror katakana."),
             WizardStepId.OledAndPower => (
-                "STEP 5 OF 6 · OLED PROTECTION, POWER & SLEEP",
+                "STEP 5 OF 7 · OLED PROTECTION, POWER & SLEEP",
                 "Protect your panels and tune GPU efficiency",
                 "MatrixCalmonical probes each monitor automatically; choose your protection policy and sleep timer."),
+            WizardStepId.AudioAndSoundtrack => (
+                "STEP 6 OF 7 · AUDIO, OFFICIAL SOUNDTRACKS & BEAT-SYNC",
+                "Keep it silent or pair official Matrix music to each mode",
+                "Off by default, primary monitor only, and stays silent automatically if another app is already playing audio."),
             _ => (
-                "STEP 6 OF 6 · READY TO LAUNCH",
+                "STEP 7 OF 7 · READY TO LAUNCH",
                 "Review your custom MatrixCalmonical profile",
-                "Test fullscreen across all monitors, jump into manual sliders for fine-tuning, or save & finish.")
+                "Test fullscreen across all monitors, jump into manual sliders for per-mode music overrides, or save & finish.")
         };
 
     public static IReadOnlyList<WizardChoiceCard> GetActiveStepCards(DemoWizardState state) =>
@@ -195,6 +226,7 @@ public static class DemoWizardCatalog
             WizardStepId.ScaleAndGlow => ScaleGlowOptions,
             WizardStepId.ColorAndGlyphs => ColorOptions,
             WizardStepId.OledAndPower => OledPowerOptions,
+            WizardStepId.AudioAndSoundtrack => AudioOptions,
             _ => []
         };
 
@@ -206,6 +238,7 @@ public static class DemoWizardCatalog
             WizardStepId.ScaleAndGlow => state.ScaleGlowId,
             WizardStepId.ColorAndGlyphs => state.ColorId,
             WizardStepId.OledAndPower => state.OledPowerId,
+            WizardStepId.AudioAndSoundtrack => state.AudioChoiceId,
             _ => ""
         };
 
@@ -232,6 +265,9 @@ public static class DemoWizardCatalog
                 break;
             case WizardStepId.OledAndPower:
                 if (OledPowerOptions.Any(o => o.Id == cardId)) state.OledPowerId = cardId;
+                break;
+            case WizardStepId.AudioAndSoundtrack:
+                if (AudioOptions.Any(o => o.Id == cardId)) state.AudioChoiceId = cardId;
                 break;
         }
     }
@@ -263,10 +299,6 @@ public static class DemoWizardCatalog
         return chosen;
     }
 
-    /// <summary>
-    /// Applies the composite wizard selections deterministically onto <paramref name="target"/> and returns whether
-    /// preview OLED simulation should be active.
-    /// </summary>
     public static bool ApplyToConfig(
         DemoWizardState state,
         SaverConfig target,
@@ -392,6 +424,34 @@ public static class DemoWizardCatalog
         }
 
         target.BlankAfterMinutes = Math.Clamp(state.BlankMinutes, 0, 240);
+
+        // 6. Audio & Mode-Matched Official Soundtracks
+        switch (state.AudioChoiceId)
+        {
+            case "spotify_official":
+                target.AudioMode = AudioSourceMode.OfficialCloudSoundtrack;
+                target.CloudProvider = CloudMusicProvider.SpotifyDesktop;
+                break;
+            case "ytmusic_official":
+                target.AudioMode = AudioSourceMode.OfficialCloudSoundtrack;
+                target.CloudProvider = CloudMusicProvider.YouTubeMusic;
+                break;
+            case "cc0_suite":
+                target.AudioMode = AudioSourceMode.BundledCc0Stems;
+                break;
+            case "procedural_synth":
+                target.AudioMode = AudioSourceMode.ProceduralSynth;
+                break;
+            case "local_byoa":
+                target.AudioMode = AudioSourceMode.LocalByoa;
+                break;
+            default:
+                target.AudioMode = AudioSourceMode.Off;
+                break;
+        }
+
+        target.AudioReactiveRain = state.AudioReactiveRain;
+        target.ShowNowPlayingHud = state.ShowNowPlayingHud;
         target.Sanitize();
         return simulateOledPreview;
     }
@@ -403,6 +463,12 @@ public static class DemoWizardCatalog
         string scaleTitle = ScaleGlowOptions.FirstOrDefault(o => o.Id == state.ScaleGlowId)?.Title ?? state.ScaleGlowId;
         string colorTitle = ColorOptions.FirstOrDefault(o => o.Id == state.ColorId)?.Title ?? state.ColorId;
         string oledTitle = OledPowerOptions.FirstOrDefault(o => o.Id == state.OledPowerId)?.Title ?? state.OledPowerId;
+        string audioTitle = AudioOptions.FirstOrDefault(o => o.Id == state.AudioChoiceId)?.Title ?? state.AudioChoiceId;
+        var resolvedMusic = OfficialSoundtrackCatalog.ResolveForMode(cfg);
+        string audioExtras = cfg.AudioMode == AudioSourceMode.Off
+            ? (cfg.AudioReactiveRain ? " · WASAPI Beat-Sync ON" : "")
+            : $" → {resolvedMusic.OfficialEntry.Title}{(cfg.AudioReactiveRain ? " · Beat-Sync ON" : "")}";
+
         string fontLabel = string.IsNullOrEmpty(cfg.FontOverride) ? "Preset Default" : cfg.FontOverride;
         string sleepLabel = cfg.BlankAfterMinutes == 0
             ? "Never (Continuous)"
@@ -415,6 +481,7 @@ public static class DemoWizardCatalog
             ("Scale & Glow", $"{scaleTitle} ({cfg.SymbolSizeDip:0.0}px glyphs · Bloom {cfg.BloomStrength:0.00})"),
             ("Color & Typography", $"{colorTitle} · Font: {fontLabel}{(cfg.GlyphFlip ? " · Mirrored" : "")}"),
             ("OLED & GPU Power", oledTitle),
+            ("Audio & Soundtrack", $"{audioTitle}{audioExtras}"),
             ("Monitor Sleep Timer", sleepLabel)
         ];
     }

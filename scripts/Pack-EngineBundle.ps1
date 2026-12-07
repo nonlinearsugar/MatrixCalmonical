@@ -11,7 +11,21 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$PatchRevision = "PATCH_REV=10"
+$PatchRevision = "PATCH_REV=11"
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$mcAudioJsFull = Join-Path $repoRoot "src\MatrixCalmonical\Assets\mcAudio.js"
+$cc0AudioDirFull = Join-Path $repoRoot "src\MatrixCalmonical\Assets\Cc0Audio"
+if (-not (Test-Path $mcAudioJsFull)) {
+    throw "Missing mcAudio.js at: $mcAudioJsFull"
+}
+if (-not (Test-Path $cc0AudioDirFull)) {
+    throw "Missing Cc0Audio directory at: $cc0AudioDirFull"
+}
+$cc0Files = Get-ChildItem -Path $cc0AudioDirFull -Filter "*.ogg" -File | Sort-Object Name
+if ($cc0Files.Count -lt 5) {
+    throw "Expected 5 CC0 .ogg stems in $cc0AudioDirFull, found $($cc0Files.Count)."
+}
 
 $vendorFull = (Resolve-Path $VendorDir).Path
 $noticesFull = (Resolve-Path $NoticesPath).Path
@@ -150,7 +164,7 @@ function Get-PatchedBytes {
         "index.html" {
             $text = Apply-ExactPatch $text $RelPath `
                 "`t`t -->`n`t`t<script type=`"module`" src=`"js/main.js`"></script>`n`t</body>" `
-                "`t`t -->`n`t`t<script defer src=`"lib/regl.min.js`"></script>`n`t`t<script defer src=`"lib/gl-matrix.js`"></script>`n`t`t<script type=`"module`" src=`"js/main.js`"></script>`n`t</body>"
+                "`t`t -->`n`t`t<script defer src=`"lib/regl.min.js`"></script>`n`t`t<script defer src=`"lib/gl-matrix.js`"></script>`n`t`t<script defer src=`"js/mcAudio.js`"></script>`n`t`t<script type=`"module`" src=`"js/main.js`"></script>`n`t</body>"
         }
         "js/main.js" {
             $text = Apply-ExactPatch $text $RelPath `
@@ -189,7 +203,7 @@ function Get-PatchedBytes {
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`t// All this takes place in a full screen quad.`n`tconst fullScreenQuad = makeFullScreenQuad(regl);`n`tconst effectName = config.effect in effects ? config.effect : `"palette`";`n`tconst context = { regl, config, lkg, cameraTex, cameraAspectRatio };`n`tconst pipeline = makePipeline(context, [makeRain, makeBloomPass, effects[effectName], makeQuiltPass]);`n`tconst screenUniforms = { tex: pipeline[pipeline.length - 1].outputs.primary };`n`tconst drawToScreen = regl({ uniforms: screenUniforms });`n`tawait Promise.all(pipeline.map((step) => step.ready));`n`n`tconst targetFrameTimeMilliseconds = 1000 / config.fps;`n`tlet last = NaN;`n`n`tconst tick = regl.frame(({ viewportWidth, viewportHeight }) => {`n`t`tif (config.once) {`n`t`t`ttick.cancel();`n`t`t}`n`n`t`tconst now = regl.now() * 1000;`n`n`t`tif (isNaN(last)) {`n`t`t`tlast = now;`n`t`t}`n`n`t`tconst shouldRender = config.fps >= 60 || now - last >= targetFrameTimeMilliseconds || config.once == true;`n`n`t`tif (shouldRender) {`n`t`t`twhile (now - targetFrameTimeMilliseconds > last) {`n`t`t`t`tlast += targetFrameTimeMilliseconds;`n`t`t`t}`n`t`t}`n`n`t`tif (config.useCamera) {`n`t`t`tcameraTex(cameraCanvas);`n`t`t}`n`t`tif (dimensions.width !== viewportWidth || dimensions.height !== viewportHeight) {`n`t`t`tdimensions.width = viewportWidth;`n`t`t`tdimensions.height = viewportHeight;`n`t`t`tfor (const step of pipeline) {`n`t`t`t`tstep.setSize(viewportWidth, viewportHeight);`n`t`t`t}`n`t`t}`n`t`tfullScreenQuad(() => {`n`t`t`tfor (const step of pipeline) {`n`t`t`t`tstep.execute(shouldRender);`n`t`t`t}`n`t`t`tdrawToScreen();`n`t`t});`n`t});" `
-                "`t// All this takes place in a full screen quad.`n`tconst fullScreenQuad = makeFullScreenQuad(regl);`n`tlet activePipeline = null;`n`tconst drawToScreen = regl({ uniforms: { tex: () => activePipeline[activePipeline.length - 1].outputs.primary } });`n`tlet activeTick = null;`n`tlet isPaused = !!activeConfig.paused;`n`tlet last = NaN;`n`tlet swapSeq = 0;`n`tlet pendingSample = false;`n`tlet pendingPng = false;`n`twindow.__mcPipelineTick = 0;`n`twindow.__mcLastFrameSample = null;`n`twindow.__mcLastPng = null;`n`twindow.__mcRequestFrameSample = () => { window.__mcLastFrameSample = null; pendingSample = true; };`n`twindow.__mcRequestPng = () => { window.__mcLastPng = null; pendingPng = true; };`n`n`tstopFrameLoop = () => {`n`t`tif (activeTick) {`n`t`t`ttry { activeTick.cancel(); } catch {}`n`t`t`tactiveTick = null;`n`t`t}`n`t};`n`n`tconst startFrameLoop = () => {`n`t`tif (activeTick || isPaused || contextLost || !activePipeline || !drawToScreen) {`n`t`t`treturn;`n`t`t}`n`t`tlast = NaN;`n`t`tconst tickRef = regl.frame(({ viewportWidth, viewportHeight }) => {`n`t`t`tif (isPaused || contextLost) {`n`t`t`t`treturn;`n`t`t`t}`n`t`t`tif (activeConfig.once) {`n`t`t`t`ttickRef.cancel();`n`t`t`t`tactiveTick = null;`n`t`t`t}`n`t`t`tconst targetFrameTimeMilliseconds = 1000 / Math.max(1, activeConfig.fps);`n`t`t`tconst now = regl.now() * 1000;`n`t`t`tif (isNaN(last) || now < last) {`n`t`t`t`tlast = now;`n`t`t`t}`n`t`t`tconst shouldRender = activeConfig.fps >= 60 || now - last >= targetFrameTimeMilliseconds || activeConfig.once == true;`n`t`t`tif (shouldRender && now - last >= targetFrameTimeMilliseconds) {`n`t`t`t`tlast = now - ((now - last) % targetFrameTimeMilliseconds);`n`t`t`t}`n`t`t`tif (activeConfig.useCamera) {`n`t`t`t`tcameraTex(cameraCanvas);`n`t`t`t}`n`t`t`tconst vw = Math.max(1, viewportWidth);`n`t`t`tconst vh = Math.max(1, viewportHeight);`n`t`t`tif (dimensions.width !== vw || dimensions.height !== vh) {`n`t`t`t`tdimensions.width = vw;`n`t`t`t`tdimensions.height = vh;`n`t`t`t`tfor (const step of activePipeline) {`n`t`t`t`t`tstep.setSize(vw, vh);`n`t`t`t`t}`n`t`t`t}`n`t`t`tfullScreenQuad(() => {`n`t`t`t`tfor (const step of activePipeline) {`n`t`t`t`t`tstep.execute(shouldRender);`n`t`t`t`t}`n`t`t`t`tdrawToScreen();`n`t`t`t});`n`t`t`twindow.__mcPipelineTick = (window.__mcPipelineTick ?? 0) + 1;`n`t`t`tif (pendingSample && window.__mcPipelineTick >= 3) {`n`t`t`t`tpendingSample = false;`n`t`t`t`tconst rw = Math.min(384, vw | 0);`n`t`t`t`tconst rh = Math.min(384, vh | 0);`n`t`t`t`tif (rw > 0 && rh > 0) {`n`t`t`t`t`tconst rx = Math.max(0, Math.floor((vw - rw) / 2));`n`t`t`t`t`tconst ry = Math.max(0, Math.floor((vh - rh) / 2));`n`t`t`t`t`tconst px = regl.read({ x: rx, y: ry, width: rw, height: rh });`n`t`t`t`t`tlet nonBlackPixels = 0;`n`t`t`t`t`tlet maxChannel = 0;`n`t`t`t`t`tconst buckets = new Set();`n`t`t`t`t`tfor (let pi = 0; pi < px.length; pi += 8) {`n`t`t`t`t`t`tconst m = Math.max(px[pi], px[pi + 1], px[pi + 2]);`n`t`t`t`t`t`tif (m > 10) nonBlackPixels++;`n`t`t`t`t`t`tif (m > maxChannel) maxChannel = m;`n`t`t`t`t`t`tbuckets.add(m >> 4);`n`t`t`t`t`t}`n`t`t`t`t`twindow.__mcLastFrameSample = { width: rw, height: rh, nonBlackPixels, distinctLumBuckets: buckets.size, maxChannel, pipelineTick: window.__mcPipelineTick };`n`t`t`t`t}`n`t`t`t}`n`t`t`tif (pendingPng && window.__mcPipelineTick >= 28) {`n`t`t`t`tpendingPng = false;`n`t`t`t`twindow.__mcLastPng = canvas.toDataURL(`"image/png`");`n`t`t`t}`n`t`t});`n`t`tactiveTick = tickRef;`n`t};`n`n`tconst mountPipeline = async (nextConfig) => {`n`t`tconst mySeq = ++swapSeq;`n`t`tstopFrameLoop();`n`t`tif (activePipeline) {`n`t`t`tfor (const step of activePipeline) {`n`t`t`t`ttry { step.destroy(); } catch {}`n`t`t`t}`n`t`t`tactivePipeline = null;`n`t`t}`n`t`twindow.__mcPipelineTick = 0;`n`t`twindow.__mcLastFrameSample = null;`n`t`twindow.__mcLastPng = null;`n`t`tactiveConfig = nextConfig;`n`t`twindow.__mcConfig = nextConfig;`n`t`tresize();`n`t`tdimensions.width = 0;`n`t`tdimensions.height = 0;`n`n`t`tconst effectName = activeConfig.effect in effects ? activeConfig.effect : `"palette`";`n`t`tconst context = { regl, config: activeConfig, lkg, cameraTex, cameraAspectRatio };`n`t`tconst pipeline = makePipeline(context, [makeRain, makeBloomPass, effects[effectName], makeQuiltPass]);`n`t`tawait Promise.all(pipeline.map((step) => step.ready));`n`t`tif (mySeq !== swapSeq) {`n`t`t`tfor (const step of pipeline) {`n`t`t`t`ttry { step.destroy(); } catch {}`n`t`t`t}`n`t`t`treturn;`n`t`t}`n`t`tactivePipeline = pipeline;`n`t`tif (!isPaused) {`n`t`t`tstartFrameLoop();`n`t`t}`n`t};`n`n`twindow.__mcUpdateLive = (patch) => {`n`t`tif (patch && typeof patch === `"object`") {`n`t`t`tObject.assign(activeConfig, patch);`n`t`t}`n`t};`n`twindow.__mcUpdatePaletteFromQuery = (qs) => {`n`t`tif (!window.__mcMakeConfig || !window.__mcUpdatePalette) {`n`t`t`treturn false;`n`t`t}`n`t`tconst next = window.__mcMakeConfig(Object.fromEntries(new URLSearchParams(qs).entries()));`n`t`twindow.__mcUpdatePalette(next);`n`t`treturn true;`n`t};`n`twindow.__mcSetPaused = (p) => {`n`t`tisPaused = !!p;`n`t`tif (window.__mcNotifyPaused) window.__mcNotifyPaused(isPaused);`n`t`tif (isPaused) {`n`t`t`tstopFrameLoop();`n`t`t} else {`n`t`t`tresize();`n`t`t`tdimensions.width = 0;`n`t`t`tdimensions.height = 0;`n`t`t`tstartFrameLoop();`n`t`t}`n`t};`n`twindow.__mcHotSwapDoneId = 0;`n`tlet hotSwapId = 0;`n`twindow.__mcHotSwap = async (qs) => {`n`t`tif (!window.__mcMakeConfig) {`n`t`t`treturn false;`n`t`t}`n`t`tconst myId = ++hotSwapId;`n`t`tconst params = Object.fromEntries(new URLSearchParams(qs).entries());`n`t`tconst next = window.__mcMakeConfig(params);`n`t`tif (!(`"paused`" in params)) {`n`t`t`tnext.paused = isPaused;`n`t`t} else {`n`t`t`tisPaused = !!next.paused;`n`t`t`tif (window.__mcNotifyPaused) window.__mcNotifyPaused(isPaused);`n`t`t}`n`t`tawait mountPipeline(next);`n`t`tif (myId === hotSwapId) {`n`t`t`twindow.__mcHotSwapDoneId = myId;`n`t`t}`n`t`treturn true;`n`t};`n`twindow.__mcBeginHotSwap = (qs) => {`n`t`tif (!window.__mcMakeConfig) {`n`t`t`treturn 0;`n`t`t}`n`t`tconst expectedId = hotSwapId + 1;`n`t`twindow.__mcHotSwap(qs);`n`t`treturn expectedId;`n`t};`n`n`tawait mountPipeline(activeConfig);`n`n`tif (activeConfig.preload) {`n`t`tsetTimeout(async () => {`n`t`t`tawait preloadAssets(regl);`n`t`t`twindow.__mcPreloadDone = true;`n`t`t`ttry { window.chrome?.webview?.postMessage({ type: `"preloadComplete`" }); } catch {}`n`t`t}, 150);`n`t}"
+                "`t// All this takes place in a full screen quad.`n`tconst fullScreenQuad = makeFullScreenQuad(regl);`n`tlet activePipeline = null;`n`tconst drawToScreen = regl({ uniforms: { tex: () => activePipeline[activePipeline.length - 1].outputs.primary } });`n`tlet activeTick = null;`n`tlet isPaused = !!activeConfig.paused;`n`tlet last = NaN;`n`tlet swapSeq = 0;`n`tlet pendingSample = false;`n`tlet pendingPng = false;`n`twindow.__mcPipelineTick = 0;`n`twindow.__mcLastFrameSample = null;`n`twindow.__mcLastPng = null;`n`twindow.__mcRequestFrameSample = () => { window.__mcLastFrameSample = null; pendingSample = true; };`n`twindow.__mcRequestPng = () => { window.__mcLastPng = null; pendingPng = true; };`n`n`tstopFrameLoop = () => {`n`t`tif (activeTick) {`n`t`t`ttry { activeTick.cancel(); } catch {}`n`t`t`tactiveTick = null;`n`t`t}`n`t};`n`n`tconst startFrameLoop = () => {`n`t`tif (activeTick || isPaused || contextLost || !activePipeline || !drawToScreen) {`n`t`t`treturn;`n`t`t}`n`t`tlast = NaN;`n`t`tconst tickRef = regl.frame(({ viewportWidth, viewportHeight }) => {`n`t`t`tif (isPaused || contextLost) {`n`t`t`t`treturn;`n`t`t`t}`n`t`t`tif (activeConfig.once) {`n`t`t`t`ttickRef.cancel();`n`t`t`t`tactiveTick = null;`n`t`t`t}`n`t`t`tconst targetFrameTimeMilliseconds = 1000 / Math.max(1, activeConfig.fps);`n`t`t`tconst now = regl.now() * 1000;`n`t`t`tif (isNaN(last) || now < last) {`n`t`t`t`tlast = now;`n`t`t`t}`n`t`t`tconst shouldRender = activeConfig.fps >= 60 || now - last >= targetFrameTimeMilliseconds || activeConfig.once == true;`n`t`t`tif (shouldRender && now - last >= targetFrameTimeMilliseconds) {`n`t`t`t`tlast = now - ((now - last) % targetFrameTimeMilliseconds);`n`t`t`t}`n`t`t`tif (activeConfig.useCamera) {`n`t`t`t`tcameraTex(cameraCanvas);`n`t`t`t}`n`t`t`tconst vw = Math.max(1, viewportWidth);`n`t`t`tconst vh = Math.max(1, viewportHeight);`n`t`t`tif (dimensions.width !== vw || dimensions.height !== vh) {`n`t`t`t`tdimensions.width = vw;`n`t`t`t`tdimensions.height = vh;`n`t`t`t`tfor (const step of activePipeline) {`n`t`t`t`t`tstep.setSize(vw, vh);`n`t`t`t`t}`n`t`t`t}`n`t`t`tfullScreenQuad(() => {`n`t`t`t`tfor (const step of activePipeline) {`n`t`t`t`t`tstep.execute(shouldRender);`n`t`t`t`t}`n`t`t`t`tdrawToScreen();`n`t`t`t});`n`t`t`twindow.__mcPipelineTick = (window.__mcPipelineTick ?? 0) + 1;`n`t`t`tif (pendingSample && window.__mcPipelineTick >= 3) {`n`t`t`t`tpendingSample = false;`n`t`t`t`tconst rw = Math.min(384, vw | 0);`n`t`t`t`tconst rh = Math.min(384, vh | 0);`n`t`t`t`tif (rw > 0 && rh > 0) {`n`t`t`t`t`tconst rx = Math.max(0, Math.floor((vw - rw) / 2));`n`t`t`t`t`tconst ry = Math.max(0, Math.floor((vh - rh) / 2));`n`t`t`t`t`tconst px = regl.read({ x: rx, y: ry, width: rw, height: rh });`n`t`t`t`t`tlet nonBlackPixels = 0;`n`t`t`t`t`tlet maxChannel = 0;`n`t`t`t`t`tconst buckets = new Set();`n`t`t`t`t`tfor (let pi = 0; pi < px.length; pi += 8) {`n`t`t`t`t`t`tconst m = Math.max(px[pi], px[pi + 1], px[pi + 2]);`n`t`t`t`t`t`tif (m > 10) nonBlackPixels++;`n`t`t`t`t`t`tif (m > maxChannel) maxChannel = m;`n`t`t`t`t`t`tbuckets.add(m >> 4);`n`t`t`t`t`t}`n`t`t`t`t`twindow.__mcLastFrameSample = { width: rw, height: rh, nonBlackPixels, distinctLumBuckets: buckets.size, maxChannel, pipelineTick: window.__mcPipelineTick };`n`t`t`t`t}`n`t`t`t}`n`t`t`tif (pendingPng && window.__mcPipelineTick >= 28) {`n`t`t`t`tpendingPng = false;`n`t`t`t`twindow.__mcLastPng = canvas.toDataURL(`"image/png`");`n`t`t`t}`n`t`t});`n`t`tactiveTick = tickRef;`n`t};`n`n`tconst mountPipeline = async (nextConfig) => {`n`t`tconst mySeq = ++swapSeq;`n`t`tstopFrameLoop();`n`t`tif (activePipeline) {`n`t`t`tfor (const step of activePipeline) {`n`t`t`t`ttry { step.destroy(); } catch {}`n`t`t`t}`n`t`t`tactivePipeline = null;`n`t`t}`n`t`twindow.__mcPipelineTick = 0;`n`t`twindow.__mcLastFrameSample = null;`n`t`twindow.__mcLastPng = null;`n`t`tactiveConfig = nextConfig;`n`t`twindow.__mcConfig = nextConfig;`n`t`tresize();`n`t`tdimensions.width = 0;`n`t`tdimensions.height = 0;`n`n`t`tconst effectName = activeConfig.effect in effects ? activeConfig.effect : `"palette`";`n`t`tconst context = { regl, config: activeConfig, lkg, cameraTex, cameraAspectRatio };`n`t`tconst pipeline = makePipeline(context, [makeRain, makeBloomPass, effects[effectName], makeQuiltPass]);`n`t`tawait Promise.all(pipeline.map((step) => step.ready));`n`t`tif (mySeq !== swapSeq) {`n`t`t`tfor (const step of pipeline) {`n`t`t`t`ttry { step.destroy(); } catch {}`n`t`t`t}`n`t`t`treturn;`n`t`t}`n`t`tactivePipeline = pipeline;`n`t`tif (!isPaused) {`n`t`t`tstartFrameLoop();`n`t`t}`n`t};`n`n`twindow.__mcUpdateLive = (patch) => {`n`t`tif (patch && typeof patch === `"object`") {`n`t`t`tObject.assign(activeConfig, patch);`n`t`t}`n`t};`n`twindow.__mcUpdatePaletteFromQuery = (qs) => {`n`t`tif (!window.__mcMakeConfig || !window.__mcUpdatePalette) {`n`t`t`treturn false;`n`t`t}`n`t`tconst next = window.__mcMakeConfig(Object.fromEntries(new URLSearchParams(qs).entries()));`n`t`twindow.__mcUpdatePalette(next);`n`t`treturn true;`n`t};`n`twindow.__mcSetPaused = (p) => {`n`t`tisPaused = !!p;`n`t`tif (window.__mcNotifyPaused) window.__mcNotifyPaused(isPaused);`n`t`tif (window.__mcSetAudioPaused) window.__mcSetAudioPaused(isPaused);`n`t`tif (isPaused) {`n`t`t`tstopFrameLoop();`n`t`t} else {`n`t`t`tresize();`n`t`t`tdimensions.width = 0;`n`t`t`tdimensions.height = 0;`n`t`t`tstartFrameLoop();`n`t`t}`n`t};`n`twindow.__mcHotSwapDoneId = 0;`n`tlet hotSwapId = 0;`n`twindow.__mcHotSwap = async (qs) => {`n`t`tif (!window.__mcMakeConfig) {`n`t`t`treturn false;`n`t`t}`n`t`tconst myId = ++hotSwapId;`n`t`tconst params = Object.fromEntries(new URLSearchParams(qs).entries());`n`t`tconst next = window.__mcMakeConfig(params);`n`t`tif (!(`"paused`" in params)) {`n`t`t`tnext.paused = isPaused;`n`t`t} else {`n`t`t`tisPaused = !!next.paused;`n`t`t`tif (window.__mcNotifyPaused) window.__mcNotifyPaused(isPaused);`n`t`t}`n`t`tawait mountPipeline(next);`n`t`tif (myId === hotSwapId) {`n`t`t`twindow.__mcHotSwapDoneId = myId;`n`t`t}`n`t`treturn true;`n`t};`n`twindow.__mcBeginHotSwap = (qs) => {`n`t`tif (!window.__mcMakeConfig) {`n`t`t`treturn 0;`n`t`t}`n`t`tconst expectedId = hotSwapId + 1;`n`t`twindow.__mcHotSwap(qs);`n`t`treturn expectedId;`n`t};`n`n`tawait mountPipeline(activeConfig);`n`n`tif (activeConfig.preload) {`n`t`tsetTimeout(async () => {`n`t`t`tawait preloadAssets(regl);`n`t`t`twindow.__mcPreloadDone = true;`n`t`t`ttry { window.chrome?.webview?.postMessage({ type: `"preloadComplete`" }); } catch {}`n`t`t}, 150);`n`t}"
         }
         "js/regl/rainPass.js" {
             $text = Apply-ExactPatch $text $RelPath `
@@ -206,11 +220,11 @@ function Get-PatchedBytes {
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`tconst symbolUniforms = {`n`t`t...commonUniforms,`n`t`t...extractEntries(config, [`"cycleSpeed`", `"cycleFrameSkip`", `"loops`"]),`n`t};" `
-                "`tconst symbolUniforms = {`n`t`t...commonUniforms,`n`t`tcycleSpeed: () => config.cycleSpeed,`n`t`tcycleFrameSkip: () => config.cycleFrameSkip,`n`t`tloops: config.loops,`n`t};"
+                "`tconst symbolUniforms = {`n`t`t...commonUniforms,`n`t`tcycleSpeed: () => config.cycleSpeed * (window.__mcAudioMod?.active ? window.__mcAudioMod.cycleMul : 1.0),`n`t`tcycleFrameSkip: () => config.cycleFrameSkip,`n`t`tloops: config.loops,`n`t};"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`tconst effectUniforms = {`n`t`t...commonUniforms,`n`t`t...extractEntries(config, [`"hasThunder`", `"rippleScale`", `"rippleSpeed`", `"rippleThickness`", `"rippleIntensity`", `"canonicalRipple`", `"loops`"]),`n`t`trippleType,`n`t};" `
-                "`tconst effectUniforms = {`n`t`t...commonUniforms,`n`t`thasThunder: () => config.hasThunder,`n`t`trippleScale: () => config.rippleScale,`n`t`trippleSpeed: () => config.rippleSpeed,`n`t`trippleThickness: () => config.rippleThickness,`n`t`trippleIntensity: () => config.rippleIntensity,`n`t`tcanonicalRipple: () => config.canonicalRipple,`n`t`tloops: config.loops,`n`t`trippleType,`n`t};"
+                "`tconst effectUniforms = {`n`t`t...commonUniforms,`n`t`thasThunder: () => config.hasThunder,`n`t`trippleScale: () => config.rippleScale,`n`t`trippleSpeed: () => config.rippleSpeed,`n`t`trippleThickness: () => config.rippleThickness,`n`t`trippleIntensity: () => Math.min(1.0, config.rippleIntensity + (window.__mcAudioMod?.active ? window.__mcAudioMod.rippleAdd : 0.0)),`n`t`tcanonicalRipple: () => config.canonicalRipple,`n`t`tloops: config.loops,`n`t`trippleType,`n`t};"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`t`t...extractEntries(config, [`n`t`t`t// vertex`n`t`t`t`"forwardSpeed`"," `
@@ -247,7 +261,7 @@ function Get-PatchedBytes {
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`t`tuniforms: {`n`t`t`tbloomStrength,`n`t`t`t...Object.fromEntries" `
-                "`t`tuniforms: {`n`t`t`tbloomStrength: () => config.bloomStrength,`n`t`t`t...Object.fromEntries"
+                "`t`tuniforms: {`n`t`t`tbloomStrength: () => { const m = window.__mcAudioMod; return (m && m.active) ? Math.min(m.maxBloom, config.bloomStrength * m.bloomMul + m.bloomAdd) : config.bloomStrength; },`n`t`t`t...Object.fromEntries"
 
             $text = Apply-ExactPatch $text $RelPath `
                 "`t`tPromise.all([highPassFrag.loaded, blurFrag.loaded])," `
@@ -319,6 +333,11 @@ foreach ($f in $files) {
 }
 $noticesItem = Get-Item $noticesFull
 [void]$manifestBuilder.AppendLine("THIRD_PARTY_NOTICES.md|$($noticesItem.Length)|$($noticesItem.LastWriteTimeUtc.Ticks)")
+$mcAudioItem = Get-Item $mcAudioJsFull
+[void]$manifestBuilder.AppendLine("js/mcAudio.js|$($mcAudioItem.Length)|$($mcAudioItem.LastWriteTimeUtc.Ticks)")
+foreach ($af in $cc0Files) {
+    [void]$manifestBuilder.AppendLine("audio/$($af.Name)|$($af.Length)|$($af.LastWriteTimeUtc.Ticks)")
+}
 $manifestBytes = [System.Text.Encoding]::UTF8.GetBytes($manifestBuilder.ToString())
 $manifestHash = [System.BitConverter]::ToString($sha.ComputeHash($manifestBytes)).Replace("-", "").ToLowerInvariant()
 function Get-FileSha256 {
@@ -347,7 +366,7 @@ if ((Test-Path $OutputZip) -and (Test-Path $stampFile)) {
         if (-not (Test-Path $bundleHashFile)) {
             Set-Content -Path $bundleHashFile -Value (Get-FileSha256 $OutputZip) -NoNewline -Encoding ascii
         }
-        Write-Host "EngineBundle.zip is up-to-date ($($files.Count + 1) entries, $PatchRevision)."
+        Write-Host "EngineBundle.zip is up-to-date ($($files.Count + 2 + $cc0Files.Count) entries, $PatchRevision)."
         exit 0
     }
 }
@@ -386,6 +405,23 @@ try {
         "THIRD_PARTY_NOTICES.md",
         [System.IO.Compression.CompressionLevel]::Optimal
     ) | Out-Null
+
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+        $zip,
+        $mcAudioJsFull,
+        "js/mcAudio.js",
+        [System.IO.Compression.CompressionLevel]::Optimal
+    ) | Out-Null
+
+    foreach ($af in $cc0Files) {
+        # Ogg Vorbis files are already entropy-coded; NoCompression avoids wasted deflate passes
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip,
+            $af.FullName,
+            "audio/$($af.Name)",
+            [System.IO.Compression.CompressionLevel]::NoCompression
+        ) | Out-Null
+    }
 }
 finally {
     $zip.Dispose()
@@ -396,4 +432,4 @@ if (Test-Path $OutputZip) { Remove-Item $OutputZip -Force }
 Move-Item -Path $tempZip -Destination $OutputZip -Force
 Set-Content -Path $stampFile -Value $manifestHash -NoNewline -Encoding ascii
 Set-Content -Path $bundleHashFile -Value (Get-FileSha256 $OutputZip) -NoNewline -Encoding ascii
-Write-Host "Packed EngineBundle.zip ($($files.Count + 1) entries, $PatchRevision) -> $OutputZip"
+Write-Host "Packed EngineBundle.zip ($($files.Count + 2 + $cc0Files.Count) entries, $PatchRevision) -> $OutputZip"

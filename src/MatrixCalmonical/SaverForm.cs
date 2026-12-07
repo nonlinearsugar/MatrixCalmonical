@@ -37,10 +37,16 @@ public sealed class SaverForm : Form
     private bool _revealed;
     private bool _disposed;
     private bool _isStandbyMode;
+    private bool _desiredMuted = true;
+    private string? _pendingWebAudioConfigJson;
 
     public bool IsWarmReady { get; private set; }
     public DisplayDescriptor Display => _profile.Display;
     public event Action? UserInputDetected;
+
+    [System.ComponentModel.Browsable(false)]
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<bool>? AllowMediaKeysPredicate { get; set; }
 
     /// <summary>
     /// In-memory configuration of the running session. Used for renderer fallback so unsaved /c test settings are
@@ -117,6 +123,11 @@ public sealed class SaverForm : Form
 
     private void HandleWinFormsKeyDown(object? sender, KeyEventArgs e)
     {
+        if (AllowMediaKeysPredicate?.Invoke() == true &&
+            InputExitHook.IsMediaOrVolumeVirtualKey((uint)e.KeyCode))
+        {
+            return;
+        }
         if (ShouldAcceptInputExit(_sessionTimer.ElapsedMilliseconds, e.KeyCode == Keys.Escape))
         {
             UserInputDetected?.Invoke();
@@ -184,6 +195,7 @@ public sealed class SaverForm : Form
             }
 
             var core = webView.CoreWebView2;
+            try { core.IsMuted = true; } catch { }
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
@@ -330,11 +342,14 @@ public sealed class SaverForm : Form
                 return;
             }
 
+            string allowMediaJs = AllowMediaKeysPredicate?.Invoke() == true ? "true" : "false";
             string postScript =
+                $"window.__mcAllowMediaKeys = {allowMediaJs}; " +
                 $"if (window.__mcUpdateProtection) window.__mcUpdateProtection({profile.LiveProtectionJson}); " +
                 "if (window.__mcResetInputGrace) window.__mcResetInputGrace(); " +
                 "if (window.__mcSetPaused) window.__mcSetPaused(false);";
             await _webView.CoreWebView2.ExecuteScriptAsync(postScript);
+            ApplyPendingWebAudioIfReady();
             if (_disposed || IsDisposed || _isStandbyMode || Volatile.Read(ref _activationGeneration) != activationGen)
             {
                 return;
@@ -474,6 +489,7 @@ public sealed class SaverForm : Form
             }
 
             var core = webView.CoreWebView2;
+            try { core.IsMuted = _desiredMuted; } catch { }
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
@@ -582,6 +598,209 @@ public sealed class SaverForm : Form
         if (e.IsSuccess && !_revealed && !_isStandbyMode)
         {
             _revealFallbackTimer.Start();
+            ApplyPendingWebAudioIfReady();
+        }
+    }
+
+    public void SetWebViewMuted(bool muted)
+    {
+        _desiredMuted = muted;
+        void Apply()
+        {
+            if (_disposed || IsDisposed)
+            {
+                return;
+            }
+            try
+            {
+                if (_webView?.CoreWebView2 is not null)
+                {
+                    _webView.CoreWebView2.IsMuted = muted;
+                }
+            }
+            catch { }
+        }
+
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(Apply)); } catch { }
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    public Task ConfigureWebAudioAsync(bool enabled, string mode, string preset, string stemUrl, double volume)
+    {
+        _pendingWebAudioConfigJson = JsonSerializer.Serialize(new
+        {
+            enabled,
+            mode,
+            preset,
+            stemUrl,
+            volume
+        });
+
+        ApplyPendingWebAudioIfReady();
+        return Task.CompletedTask;
+    }
+
+    private void ApplyPendingWebAudioIfReady()
+    {
+        string? cfgJson = _pendingWebAudioConfigJson;
+        bool allowMedia = AllowMediaKeysPredicate?.Invoke() == true;
+
+        void Apply()
+        {
+            if (_disposed || IsDisposed || _isStandbyMode || _webView?.CoreWebView2 is null)
+            {
+                return;
+            }
+            try
+            {
+                _webView.CoreWebView2.IsMuted = _desiredMuted;
+                string script = $"window.__mcAllowMediaKeys = {(allowMedia ? "true" : "false")};";
+                if (!string.IsNullOrEmpty(cfgJson))
+                {
+                    script += $" if (window.__mcConfigureAudio) window.__mcConfigureAudio({cfgJson});";
+                }
+                _ = _webView.CoreWebView2.ExecuteScriptAsync(script);
+            }
+            catch { }
+        }
+
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(Apply)); } catch { }
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    internal void PushAudioEnvelope(CoreAudioController.AudioEnvelopeSnapshot snap, double strength, double maxBloom)
+    {
+        void Apply()
+        {
+            if (_disposed || IsDisposed || _isStandbyMode || _webView?.CoreWebView2 is null)
+            {
+                return;
+            }
+            try
+            {
+                string payload = JsonSerializer.Serialize(new
+                {
+                    active = snap.Active,
+                    bass = Math.Round(snap.Bass, 4),
+                    mid = Math.Round(snap.Mid, 4),
+                    onset = Math.Round(snap.Onset, 4),
+                    strength = Math.Round(strength, 3),
+                    maxBloom = Math.Round(maxBloom, 3)
+                });
+                _ = _webView.CoreWebView2.ExecuteScriptAsync(
+                    $"if (window.__mcUpdateAudioEnvelope) window.__mcUpdateAudioEnvelope({payload});");
+            }
+            catch { }
+        }
+
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(Apply)); } catch { }
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    public void UpdateNowPlayingHud(bool visible, string text)
+    {
+        void Apply()
+        {
+            if (_disposed || IsDisposed || _isStandbyMode || _webView?.CoreWebView2 is null)
+            {
+                return;
+            }
+            try
+            {
+                string payload = JsonSerializer.Serialize(new { visible, text });
+                _ = _webView.CoreWebView2.ExecuteScriptAsync(
+                    $"if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying({payload});");
+            }
+            catch { }
+        }
+
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(Apply)); } catch { }
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    public void ResetAudioEffectsOnStandby()
+    {
+        _pendingWebAudioConfigJson = null;
+        void Apply()
+        {
+            if (_disposed || IsDisposed || _webView?.CoreWebView2 is null)
+            {
+                return;
+            }
+            try
+            {
+                _webView.CoreWebView2.IsMuted = true;
+                _ = _webView.CoreWebView2.ExecuteScriptAsync(
+                    "if (window.__mcConfigureAudio) window.__mcConfigureAudio({ enabled: false, mode: 'off' }); " +
+                    "if (window.__mcUpdateAudioEnvelope) window.__mcUpdateAudioEnvelope({ active: false }); " +
+                    "if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying({ visible: false, text: '' });");
+            }
+            catch { }
+        }
+
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(Apply)); } catch { }
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    public void ReassertTopMostNoActivate()
+    {
+        void Apply()
+        {
+            if (_disposed || IsDisposed || _isStandbyMode || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                NativeWin32.SetWindowPos(
+                    Handle,
+                    NativeWin32.HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    NativeWin32.SWP_NOMOVE | NativeWin32.SWP_NOSIZE | NativeWin32.SWP_NOACTIVATE);
+            }
+            catch { }
+        }
+
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(Apply)); } catch { }
+        }
+        else
+        {
+            Apply();
         }
     }
 

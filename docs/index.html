@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MatrixCalmonical — 60fps Showcase &amp; Interactive 16-Mode Preset Gallery</title>
+  <meta name="description" content="Standalone, zero-daemon, 100% offline Windows 11 GPU digital-rain screensaver (.scr) with 120Hz+ VSync, per-monitor OLED protection, 16 Matrix &amp; Animatrix modes, and mode-matched official soundtracks." />
+  <style>
+    :root {
+      --bg: #050907;
+      --surface: #0d1611;
+      --surface-hover: #132219;
+      --border: #21382b;
+      --accent: #00e676;
+      --accent-dim: #00c853;
+      --text: #e8f3ec;
+      --muted: #8ba597;
+      --pill-bg: #13291d;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 50% 0%, #0d1f15 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(12px);
+      background: rgba(5, 9, 7, 0.86);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      font-size: 1.05rem;
+    }
+    .badge-ver {
+      font-family: Consolas, monospace;
+      font-size: 0.78rem;
+      color: #a8dbc0;
+      background: var(--pill-bg);
+      border: 1px solid #2b4e3b;
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+    .nav-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+      text-decoration: none !important;
+    }
+    .btn:hover {
+      border-color: var(--accent);
+      background: var(--surface-hover);
+    }
+    .btn-primary {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+      color: #03130a;
+      font-weight: 700;
+    }
+    .btn-primary:hover {
+      background: var(--accent);
+      color: #021008;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    .hero-head {
+      text-align: center;
+      max-width: 900px;
+      margin: 0 auto 22px;
+    }
+    .hero-head h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.7rem, 3.2vw, 2.5rem);
+      letter-spacing: -0.01em;
+    }
+    .hero-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 1rem;
+    }
+
+    /* Full-Resolution 64s Showcase Player */
+    .showcase-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      margin-bottom: 44px;
+    }
+    .showcase-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .showcase-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .showcase-meta {
+      font-family: Consolas, monospace;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .video-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #1c3125;
+    }
+    .video-stage video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: contain;
+      background: #000;
+    }
+    .big-play-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(2, 8, 5, 0.38);
+      cursor: pointer;
+      transition: opacity 0.2s, background 0.2s;
+    }
+    .big-play-overlay:hover {
+      background: rgba(2, 8, 5, 0.2);
+    }
+    .big-play-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .big-play-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 22px;
+      border-radius: 999px;
+      background: rgba(8, 24, 15, 0.92);
+      border: 1.5px solid var(--accent);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 0.98rem;
+      box-shadow: 0 8px 30px rgba(0, 230, 118, 0.25);
+    }
+    .chapter-strip {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chapter-btn {
+      font-family: Consolas, monospace;
+      font-size: 0.75rem;
+      padding: 4px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: #101b15;
+      color: #b5d3c2;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .chapter-btn:hover,
+    .chapter-btn.active {
+      border-color: var(--accent);
+      background: #163524;
+      color: #fff;
+    }
+
+    /* 16-Mode Hover-to-Play Visual Presets Gallery */
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .section-head h2 {
+      margin: 0 0 4px;
+      font-size: 1.45rem;
+    }
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .filter-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .filter-pill:hover,
+    .filter-pill.active {
+      border-color: var(--accent);
+      background: #163524;
+      color: var(--text);
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(370px, 1fr));
+      gap: 18px;
+    }
+    @media (max-width: 440px) {
+      .preset-grid { grid-template-columns: 1fr; }
+    }
+    .preset-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.18s, transform 0.18s, box-shadow 0.18s;
+    }
+    .preset-card:hover,
+    .preset-card.is-playing {
+      border-color: var(--accent);
+      box-shadow: 0 10px 30px rgba(0, 230, 118, 0.12);
+    }
+    .preset-media {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .preset-media img,
+    .preset-media video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .preset-media video {
+      opacity: 0;
+      transition: opacity 0.22s ease;
+      pointer-events: none;
+    }
+    .preset-card.is-playing .preset-media video {
+      opacity: 1;
+    }
+    .rank-chip {
+      position: absolute;
+      top: 9px;
+      left: 9px;
+      z-index: 4;
+      font-family: Consolas, monospace;
+      font-size: 0.73rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(5, 14, 9, 0.85);
+      border: 1px solid rgba(0, 230, 118, 0.55);
+      color: var(--accent);
+    }
+    .hover-hint {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      z-index: 4;
+      font-family: Consolas, monospace;
+      font-size: 0.73rem;
+      padding: 3px 9px;
+      border-radius: 4px;
+      background: rgba(5, 12, 8, 0.86);
+      border: 1px solid #2b4c39;
+      color: #cfe8d9;
+      transition: border-color 0.15s, color 0.15s;
+    }
+    .preset-card.is-playing .hover-hint {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .hover-progress {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 3px;
+      width: 0%;
+      z-index: 5;
+      background: var(--accent);
+      transition: width 0.1s linear;
+    }
+    .preset-body {
+      padding: 13px 15px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+    .preset-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .preset-title {
+      font-weight: 700;
+      font-size: 0.98rem;
+      color: var(--text);
+    }
+    .preset-code {
+      font-family: Consolas, monospace;
+      font-size: 0.78rem;
+      color: var(--accent);
+      background: var(--pill-bg);
+      padding: 1px 7px;
+      border-radius: 4px;
+      border: 1px solid #264836;
+    }
+    .preset-desc {
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .preset-music {
+      margin-top: auto;
+      padding-top: 7px;
+      border-top: 1px solid #192b21;
+      font-size: 0.78rem;
+      color: #a9d6bc;
+      font-family: Consolas, monospace;
+    }
+
+    footer {
+      margin-top: 54px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span>MATRIX CALMONICAL</span>
+        <span class="badge-ver">v1.5.0 · 60fps Interactive Showcase</span>
+      </div>
+      <nav class="nav-actions">
+        <a class="btn" href="#showcase">64s Full Showcase</a>
+        <a class="btn" href="#presets">16-Mode Hover Gallery</a>
+        <a class="btn" href="https://github.com/nonlinearsugar/MatrixCalmonical">GitHub Repo</a>
+        <a class="btn btn-primary" href="https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest">Download .scr (Win 11)</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="hero-head">
+      <h1>Calm by Default. 1:1 Canonical on Demand.</h1>
+      <p>Standalone, zero-daemon, 100% offline Windows 11 GPU screensaver (<code>.scr</code>) with 120Hz+ VSync, hardware-probed OLED burn-in protection, all 16 <em>Matrix</em> &amp; <em>Animatrix</em> worlds, and mode-matched official soundtracks.</p>
+    </div>
+
+    <!-- 1. Full-Resolution 64-Second 60fps 16-Mode Showcase -->
+    <section id="showcase" class="showcase-card">
+      <div class="showcase-header">
+        <div class="showcase-title" id="nowShowingLabel">▶ Full-Resolution 60fps Showcase · All 16 Modes (4.0s per mode, Popularity Order)</div>
+        <div class="showcase-meta">1280×720 · 60.00 fps · 64.0s · H.264</div>
+      </div>
+      <div class="video-stage">
+        <video id="showcaseVideo"
+               src="video/matrixcalmonical-showcase-60fps.mp4"
+               poster="images/hero-operator.webp"
+               controls
+               muted
+               playsinline
+               preload="metadata"></video>
+        <div id="showcasePlayOverlay" class="big-play-overlay">
+          <div class="big-play-pill">▶ Play Full-Resolution 60fps Showcase (64s · All 16 Modes)</div>
+        </div>
+      </div>
+      <div id="chapterStrip" class="chapter-strip" aria-label="Jump to preset in showcase video"></div>
+    </section>
+
+    <!-- 2. Interactive 16-Mode Visual Presets Gallery (15s Video on Mouseover) -->
+    <section id="presets">
+      <div class="section-head">
+        <div>
+          <h2>Visual Presets Gallery — 16 Modes (Ordered by Popularity)</h2>
+          <p><strong>Mouse over any screenshot</strong> (or tap on touch devices) to play <strong>15 seconds of live 60fps GPU video</strong> for that mode.</p>
+        </div>
+        <div class="filter-bar" id="filterBar">
+          <button class="filter-pill active" data-filter="all">All Modes (16)</button>
+          <button class="filter-pill" data-filter="films">Matrix Films (5)</button>
+          <button class="filter-pill" data-filter="animatrix">The Animatrix (3)</button>
+          <button class="filter-pill" data-filter="3d">3D Volumetric (4)</button>
+          <button class="filter-pill" data-filter="lore">Lore &amp; Variants (5)</button>
+        </div>
+      </div>
+
+      <div id="presetGrid" class="preset-grid"></div>
+    </section>
+
+    <footer>
+      <p>
+        <a href="https://github.com/nonlinearsugar/MatrixCalmonical">MatrixCalmonical</a> (MIT) · Powered by Jeremy Sachs'
+        <a href="https://github.com/Rezmason/matrix">Rezmason/matrix</a> shader engine · Zero background daemon · Zero telemetry.
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    const PRESETS = [
+      {
+        id: "operator",
+        rank: 1,
+        title: "The Matrix (1999) — Operator",
+        category: "films",
+        desc: "Iconic 1999 P39 teal-green CRT phosphor cascade with organic expanding box ripples and leading cursor glow.",
+        music: "♫ Default Soundtrack: Rob Dougan — Clubbed to Death / Propellerheads — Spybreak!"
+      },
+      {
+        id: "classic",
+        rank: 2,
+        title: "The Matrix Reloaded (2003) — Classic 2D",
+        category: "films",
+        desc: "Crisp high-contrast emerald sequel title rain over a stationary mirrored half-width katakana grid.",
+        music: "♫ Default Soundtrack: Linkin Park — Session (The Matrix Reloaded OST)"
+      },
+      {
+        id: "3d",
+        rank: 3,
+        title: "The Matrix Reloaded (2003) — 3D Volumetric",
+        category: "3d",
+        alsoFilms: true,
+        desc: "Multi-layered 3D perspective camera flying continuously through volumetric curtains of glowing green code.",
+        music: "♫ Default Soundtrack: Juno Reactor & Don Davis — Mona Lisa Overdrive"
+      },
+      {
+        id: "resurrections",
+        rank: 4,
+        title: "The Matrix Resurrections (2021)",
+        category: "films",
+        desc: "135 high-definition MSDF symbols with dual-layer metallic specular glints and golden-emerald cursor trails.",
+        music: "♫ Default Soundtrack: Johnny Klimek & Tom Tykwer — Opening (Resurrections OST)"
+      },
+      {
+        id: "megacity",
+        rank: 5,
+        title: "The Matrix Revolutions (2003) — Megacity",
+        category: "films",
+        desc: "Bold architectural Revolutions opening-title skyline glyphs with dense bright gold-green energy leaders.",
+        music: "♫ Default Soundtrack: Juno Reactor vs. Don Davis — Navras"
+      },
+      {
+        id: "beyond",
+        rank: 6,
+        title: "The Animatrix — Beyond",
+        category: "animatrix",
+        desc: "Koji Morimoto's haunted-house gravity anomaly: floating rounded cipher glyphs in lavender, cyan & sunlit white.",
+        music: "♫ Default Soundtrack: Juno Reactor — Masters of the Universe (The Animatrix)"
+      },
+      {
+        id: "second_renaissance",
+        rank: 7,
+        title: "The Animatrix — The Second Renaissance",
+        category: "animatrix",
+        desc: "Radial polar Zion Archive mandala rendered in ancient Coptic script with brushed amber-gold metallic texture.",
+        music: "♫ Default Soundtrack: Overseer — Supermoves (The Animatrix)"
+      },
+      {
+        id: "detective_noir",
+        rank: 8,
+        title: "The Animatrix — A Detective Story",
+        category: "animatrix",
+        desc: "Shinichiro Watanabe's slanted 12° monochrome silver-ink cyber-noir rain textured with fine halftone pixel grain.",
+        music: "♫ Default Soundtrack: Death in Vegas — Hands Around My Throat (The Animatrix)"
+      },
+      {
+        id: "trinity",
+        rank: 9,
+        title: "Resurrections 3D — Trinity",
+        category: "3d",
+        desc: "Volumetric 3D emerald digital rain accented by warm brushed-gold metallic specular glint flashes.",
+        music: "♫ Default Soundtrack: Klimek & Tykwer — Neo and Trinity Theme (Exomorph Remix)"
+      },
+      {
+        id: "morpheus",
+        rank: 10,
+        title: "Resurrections 3D — Morpheus",
+        category: "3d",
+        desc: "Deep crimson-magenta 3D volumetric cipher columns interwoven with emerald mesh specular highlights.",
+        music: "♫ Default Soundtrack: Johnny Klimek & Tom Tykwer — The Dojo"
+      },
+      {
+        id: "bugs",
+        rank: 11,
+        title: "Resurrections 3D — Bugs",
+        category: "3d",
+        desc: "High-energy volumetric amber-gold rain illuminated by electric cyan sand-textured glints.",
+        music: "♫ Default Soundtrack: Johnny Klimek & Tom Tykwer — Simulatte Brawl"
+      },
+      {
+        id: "nightmare",
+        rank: 12,
+        title: "Architect's Lore — Nightmare Matrix",
+        category: "lore",
+        desc: "22.5° wind-slanted crimson medieval Gothic runes punctuated by rolling sheet-lightning flashes.",
+        music: "♫ Default Soundtrack: Rob Dougan — Chateau (The Matrix Reloaded)"
+      },
+      {
+        id: "paradise",
+        rank: 13,
+        title: "Architect's Lore — Paradise Matrix",
+        category: "lore",
+        desc: "Serene golden Coptic sunburst radiating downward from a polar dome in smooth concentric waves.",
+        music: "♫ Default Soundtrack: Don Davis — The Matrix Original Motion Picture Score"
+      },
+      {
+        id: "twilight",
+        rank: 14,
+        title: "Upstream Variant — Twilight",
+        category: "lore",
+        desc: "Atmospheric dusk cipher blending deep indigo, twilight violet, and warm horizon gold.",
+        music: "♫ Default Soundtrack: Don Davis — Neodämmerung (The Matrix Revolutions)"
+      },
+      {
+        id: "palimpsest",
+        rank: 15,
+        title: "Upstream Variant — Palimpsest",
+        category: "lore",
+        desc: "Diagonal parchment-gold and slate-blue manuscript cascade inspired by Rob Dougan's Furious Angels.",
+        music: "♫ Default Soundtrack: Rob Dougan — Furious Angels (Instrumental)"
+      },
+      {
+        id: "neomatrixology",
+        rank: 16,
+        title: "Upstream Variant — NeoMatrixology",
+        category: "lore",
+        desc: "Minimalist geometric golden-lime block cipher distilling Matrix rain down to pure architectural shapes.",
+        music: "♫ Default Soundtrack: Meat Beat Manifesto — Prime Audio Soup"
+      }
+    ];
+
+    const showcaseVideo = document.getElementById("showcaseVideo");
+    const showcaseOverlay = document.getElementById("showcasePlayOverlay");
+    const nowShowingLabel = document.getElementById("nowShowingLabel");
+    const chapterStrip = document.getElementById("chapterStrip");
+    const presetGrid = document.getElementById("presetGrid");
+
+    // 1. Build 16-chapter jump buttons (4.0s per mode)
+    const chapterButtons = PRESETS.map((p, idx) => {
+      const startSec = idx * 4;
+      const mm = Math.floor(startSec / 60);
+      const ss = String(startSec % 60).padStart(2, "0");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chapter-btn";
+      btn.textContent = `${mm}:${ss} #${p.rank} ${p.id}`;
+      btn.title = `Jump to ${p.title} (${mm}:${ss})`;
+      btn.addEventListener("click", () => {
+        showcaseVideo.currentTime = startSec + 0.02;
+        showcaseVideo.play().catch(() => {});
+      });
+      chapterStrip.appendChild(btn);
+      return btn;
+    });
+
+    showcaseOverlay.addEventListener("click", () => {
+      showcaseVideo.play().catch(() => {});
+    });
+    showcaseVideo.addEventListener("play", () => showcaseOverlay.classList.add("hidden"));
+    showcaseVideo.addEventListener("pause", () => {
+      if (!showcaseVideo.seeking && showcaseVideo.currentTime < showcaseVideo.duration) {
+        showcaseOverlay.classList.remove("hidden");
+      }
+    });
+    showcaseVideo.addEventListener("timeupdate", () => {
+      const idx = Math.min(PRESETS.length - 1, Math.max(0, Math.floor(showcaseVideo.currentTime / 4.0)));
+      chapterButtons.forEach((b, i) => b.classList.toggle("active", i === idx));
+      const active = PRESETS[idx];
+      if (active) {
+        nowShowingLabel.textContent = `▶ Showing [${idx + 1}/16]: #${active.rank} ${active.title} (${active.id})`;
+      }
+    });
+
+    // 2. Build 16 hover-to-play 15s preset cards
+    const cardMap = new Map();
+    PRESETS.forEach((p) => {
+      const card = document.createElement("article");
+      card.className = "preset-card";
+      card.id = `preset-${p.id}`;
+      card.dataset.category = p.category;
+      card.dataset.alsoFilms = p.alsoFilms ? "1" : "0";
+
+      card.innerHTML = `
+        <div class="preset-media" tabindex="0" role="button" aria-label="Hover or click to play 15-second 60fps video of ${p.title}">
+          <span class="rank-chip">#${p.rank} Popular</span>
+          <img src="images/preview-${p.id}.png" alt="${p.title} screenshot" loading="lazy" />
+          <video muted loop playsinline preload="none" data-src="video/presets/preset-${p.id}.mp4"></video>
+          <span class="hover-hint">▶ Hover for 15s 60fps video</span>
+          <div class="hover-progress"></div>
+        </div>
+        <div class="preset-body">
+          <div class="preset-title-row">
+            <span class="preset-title">${p.title}</span>
+            <span class="preset-code">${p.id}</span>
+          </div>
+          <p class="preset-desc">${p.desc}</p>
+          <div class="preset-music">${p.music}</div>
+        </div>
+      `;
+
+      const media = card.querySelector(".preset-media");
+      const video = card.querySelector("video");
+      const hint = card.querySelector(".hover-hint");
+      const bar = card.querySelector(".hover-progress");
+
+      const startHoverVideo = () => {
+        if (!video.getAttribute("src")) {
+          video.setAttribute("src", video.dataset.src);
+        }
+        card.classList.add("is-playing");
+        hint.textContent = "● Playing 60fps (0.0s / 15.0s)";
+        video.play().catch(() => {});
+      };
+
+      const stopHoverVideo = () => {
+        card.classList.remove("is-playing");
+        video.pause();
+        try { video.currentTime = 0; } catch {}
+        bar.style.width = "0%";
+        hint.textContent = "▶ Hover for 15s 60fps video";
+      };
+
+      video.addEventListener("timeupdate", () => {
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 15.0;
+        const pct = Math.min(100, (video.currentTime / dur) * 100);
+        bar.style.width = `${pct.toFixed(1)}%`;
+        if (card.classList.contains("is-playing")) {
+          hint.textContent = `● 60fps (${video.currentTime.toFixed(1)}s / ${dur.toFixed(0)}.0s)`;
+        }
+      });
+
+      media.addEventListener("mouseenter", startHoverVideo);
+      media.addEventListener("mouseleave", stopHoverVideo);
+      media.addEventListener("focusin", startHoverVideo);
+      media.addEventListener("focusout", stopHoverVideo);
+      media.addEventListener("click", () => {
+        if (card.classList.contains("is-playing")) {
+          stopHoverVideo();
+        } else {
+          startHoverVideo();
+        }
+      });
+
+      presetGrid.appendChild(card);
+      cardMap.set(`preset-${p.id}`, { card, startHoverVideo });
+    });
+
+    // 3. Category filters
+    document.querySelectorAll("#filterBar .filter-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        document.querySelectorAll("#filterBar .filter-pill").forEach((x) => x.classList.remove("active"));
+        pill.classList.add("active");
+        const f = pill.dataset.filter;
+        document.querySelectorAll(".preset-card").forEach((c) => {
+          const show = f === "all" || c.dataset.category === f || (f === "films" && c.dataset.alsoFilms === "1");
+          c.style.display = show ? "" : "none";
+        });
+      });
+    });
+
+    // 4. Deep-link auto-play from GitHub README (?play=showcase or #preset-<mode>)
+    window.addEventListener("DOMContentLoaded", () => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("play") === "showcase") {
+        showcaseVideo.play().catch(() => {});
+      }
+      const hash = (window.location.hash || "").replace(/^#/, "");
+      if (cardMap.has(hash)) {
+        const target = cardMap.get(hash);
+        setTimeout(() => {
+          target.card.scrollIntoView({ behavior: "smooth", block: "center" });
+          target.startHoverVideo();
+        }, 120);
+      }
+    });
+  </script>
+</body>
+</html>

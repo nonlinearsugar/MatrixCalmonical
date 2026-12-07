@@ -101,3 +101,11 @@ SOFTWARE.
 - **Author:** Microsoft Corporation
 - **Package:** `Microsoft.Web.WebView2`
 - **License:** Microsoft WebView2 SDK License (redistributable `WebView2Loader.dll` and managed bindings; targets the system Microsoft Edge WebView2 Runtime).
+
+---
+
+## 5. MatrixCalmonical Bundled 5-Stem Original Synth & Breakbeat Suite (`CC0 1.0 Universal`)
+- **Author:** `nonlinearsugar` (`scripts/Generate-Cc0AudioStems.py`)
+- **Bundled Files:** `audio/cc0_lobby_breakbeat.ogg`, `audio/cc0_chateau_techno.ogg`, `audio/cc0_architect_orchestral.ogg`, `audio/cc0_animatrix_ambient.ogg`, `audio/cc0_detective_glitch.ogg`
+- **License:** Creative Commons CC0 1.0 Universal (Public Domain Dedication) — https://creativecommons.org/publicdomain/zero/1.0/
+- **Provenance:** 100% original mathematical DSP synthesis generated deterministically from `scripts/Generate-Cc0AudioStems.py` (contains zero third-party audio samples and zero copyrighted musical compositions). Dedicated to the public domain under CC0 1.0 Universal.

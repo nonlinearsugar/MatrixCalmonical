@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.5.0] - 2026-12-07
+
+### Added
+- **Mode-Matched Official *Matrix* & *Animatrix* Soundtracks + 4-Tier Audio Engine (`OfficialSoundtrackCatalog.cs`, `AudioSessionCoordinator.cs`, `CoreAudioController.cs`, `SmtcMediaBridge.cs`, `LocalByoaPlayer.cs`, `Assets/mcAudio.js`, `PATCH_REV=11`):**
+  - **Off (Muted) by Default & Primary Monitor Only:** `CoreWebView2.IsMuted = true` is strictly enforced across all secondary monitors and on the primary display whenever WebView audio is disabled.
+  - **Windows Core Audio Active-Sound Guard (`mmdevapi.dll`):** Probes `IAudioMeterInformation::GetPeakValue` before starting audio (`RespectExistingAudio = true`) so the screensaver stays automatically silent if another app, call, or video is already playing audio.
+  - **Official Cloud Soundtracks (Spotify & YouTube Music Out of the Box):** Pairs all **16 visual modes** (plus *Calm* vs. *Canonical* on `operator`) with live `oEmbed`-verified official *Matrix* trilogy, *Resurrections*, and *The Animatrix* releases on **Spotify Desktop** (`spotify:album:` / `spotify:track:`) and **YouTube Music** (`https://music.youtube.com/watch?...`, launched in a lowered background `--app` window using the user's signed-in browser profile and closed cleanly via `HWND`-diff tracking + `SMTC TryPauseAsync()` on wake), with per-mode custom overrides (`PresetMusicOverrides`), global lock, and automatic 4.0-second offline fallback (`Local BYOA -> Mode-Matched CC0 Stem`).
+  - **Bundled 5-Track `CC0 1.0 Universal` Offline Suite (`Assets/Cc0Audio/`):** Ships 5 gapless stereo Ogg Vorbis loops (`cc0_lobby_breakbeat.ogg`, `cc0_chateau_techno.ogg`, `cc0_architect_orchestral.ogg`, `cc0_animatrix_ambient.ogg`, `cc0_detective_glitch.ogg`) dedicated to the public domain (`CC0 1.0`) and auto-matched to each visual preset.
+  - **Procedural Matrix Mainframe Synth (`0 KB`) & Local BYOA Folder/File Player:** Adds 5 preset-coupled real-time Web Audio voices (*Mainframe*, *Meditative*, *Volumetric*, *Zion Archive*, *Sentinel Storm* with procedural thunder) plus a `.flac`/`.mp3`/`.wav`/`.ogg`/`.m4a`/`.wma` local player with cosine fade-in and mode-matched filename prioritization.
+  - **OLED-Clamped `WASAPI Loopback` Audio-Reactive Rain & Orbiting `"NOW PLAYING"` HUD:** Optional 30 Hz `AUDCLNT_STREAMFLAGS_LOOPBACK` beat/bass/mid envelope modulates `rippleIntensity`, `bloomStrength` (hard-clamped to `<= 0.22` on OLED `operator` and `<= 0.30` on other OLED modes), and `cycleSpeed`, paired with an optional Lissajous-orbiting `#__mc_now_playing` CRT ticker and dynamic hardware Media/Volume key (`0xAD`–`0xB3`) passthrough (`InputExitHook.cs`).
+- **7-Step Guided Demo Wizard & Live Preview Audition:** Added Step 6 (**Audio, Official Soundtracks & Beat-Sync**) to the Interactive Demo & Setup Wizard (`TotalSteps = 7`), a **`🔊 Audition`** toggle in the live preview card, and the full per-mode pairing/override studio in `/c` Settings.
+- **64-Second 16-Mode 60fps Showcase & Interactive 15-Second Hover-Video Gallery (`docs/index.html`):**
+  - Re-rendered `docs/video/matrixcalmonical-showcase-60fps.mp4` (`64.0s @ 60fps`) covering **all 16 modes** at an exact `4.0s` per mode ordered by popularity, hosted on GitHub Pages for instant full-resolution click-to-play playback from `README.md`.
+  - Added sixteen `15.0s @ 60fps` mode clips (`docs/video/presets/preset-*.mp4`) to the interactive **Visual Presets Gallery**, playing 15 seconds of live 60fps video when any preset screenshot is moused over.
+
+---
+
 ## [1.4.0] - 2026-12-06
 
 ### Added
@@ -137,6 +154,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.5.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.1.6...v1.2.0

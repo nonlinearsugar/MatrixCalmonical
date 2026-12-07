@@ -38,7 +38,13 @@ public static class EngineExtractor
         "assets/megacity_msdf.png",
         "assets/resurrections_msdf.png",
         "lib/regl.min.js",
-        "lib/gl-matrix.js"
+        "lib/gl-matrix.js",
+        "js/mcAudio.js",
+        "audio/cc0_lobby_breakbeat.ogg",
+        "audio/cc0_chateau_techno.ogg",
+        "audio/cc0_architect_orchestral.ogg",
+        "audio/cc0_animatrix_ambient.ogg",
+        "audio/cc0_detective_glitch.ogg"
     ];
 
     private static string GetLocalAppDataRoot()

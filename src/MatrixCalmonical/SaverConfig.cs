@@ -25,6 +25,48 @@ public enum SaverBehaviorMode
     Canonical
 }
 
+public enum AudioSourceMode
+{
+    Off = 0,
+    OfficialCloudSoundtrack = 1,
+    BundledCc0Stems = 2,
+    ProceduralSynth = 3,
+    LocalByoa = 4
+}
+
+public enum CloudMusicProvider
+{
+    SpotifyDesktop = 0,
+    YouTubeMusic = 1,
+    YouTube = 2,
+    ActiveSmtcSessionOnly = 3
+}
+
+public sealed class PresetMusicOverride
+{
+    public string CatalogEntryId { get; set; } = "auto";
+    public string CustomSpotifyUri { get; set; } = "";
+    public string CustomYouTubeUrl { get; set; } = "";
+    public string Cc0StemId { get; set; } = "auto";
+    public string LocalPathOverride { get; set; } = "";
+
+    public bool IsDefaultAuto =>
+        (string.IsNullOrWhiteSpace(CatalogEntryId) || string.Equals(CatalogEntryId, "auto", StringComparison.OrdinalIgnoreCase)) &&
+        string.IsNullOrWhiteSpace(CustomSpotifyUri) &&
+        string.IsNullOrWhiteSpace(CustomYouTubeUrl) &&
+        (string.IsNullOrWhiteSpace(Cc0StemId) || string.Equals(Cc0StemId, "auto", StringComparison.OrdinalIgnoreCase)) &&
+        string.IsNullOrWhiteSpace(LocalPathOverride);
+
+    public PresetMusicOverride Clone() => new()
+    {
+        CatalogEntryId = CatalogEntryId ?? "auto",
+        CustomSpotifyUri = CustomSpotifyUri ?? "",
+        CustomYouTubeUrl = CustomYouTubeUrl ?? "",
+        Cc0StemId = Cc0StemId ?? "auto",
+        LocalPathOverride = LocalPathOverride ?? ""
+    };
+}
+
 public sealed record PresetVisualDefaults(
     string Preset,
     string DisplayName,
@@ -90,6 +132,20 @@ public sealed class SaverConfig
     public int OledOrbitPeriodSec { get; set; } = 180;
 
     public Dictionary<string, MonitorPanelOverride> MonitorOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // --- Audio, Official Matrix Soundtracks & WASAPI Beat-Reactivity (Off by default) ---
+    public AudioSourceMode AudioMode { get; set; } = AudioSourceMode.Off;
+    public CloudMusicProvider CloudProvider { get; set; } = CloudMusicProvider.SpotifyDesktop;
+    public bool LockGlobalMusicSelection { get; set; } = false;
+    public PresetMusicOverride GlobalMusicOverride { get; set; } = new();
+    public Dictionary<string, PresetMusicOverride> PresetMusicOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public double AudioVolume { get; set; } = 0.55;
+    public bool RespectExistingAudio { get; set; } = true;
+    public bool AudioReactiveRain { get; set; } = false;
+    public double AudioReactivityStrength { get; set; } = 0.50;
+    public bool ShowNowPlayingHud { get; set; } = false;
+    public string LocalAudioPath { get; set; } = "";
+    public bool ShuffleLocalAudio { get; set; } = true;
 
     private static string GetAppDataRoot()
     {
@@ -273,6 +329,7 @@ public sealed class SaverConfig
                     if (cfg is not null)
                     {
                         cfg.MonitorOverrides = NormalizeMonitorOverrides(cfg.MonitorOverrides);
+                        cfg.PresetMusicOverrides = NormalizePresetMusicOverrides(cfg.PresetMusicOverrides);
                         if (diskVersion < CurrentConfigVersion)
                         {
                             cfg.ApplyPresetDefaults(cfg.Preset);
@@ -351,7 +408,91 @@ public sealed class SaverConfig
     {
         var copy = (SaverConfig)MemberwiseClone();
         copy.MonitorOverrides = new Dictionary<string, MonitorPanelOverride>(MonitorOverrides, StringComparer.OrdinalIgnoreCase);
+        copy.GlobalMusicOverride = (GlobalMusicOverride ?? new PresetMusicOverride()).Clone();
+        var pmCopy = new Dictionary<string, PresetMusicOverride>(StringComparer.OrdinalIgnoreCase);
+        if (PresetMusicOverrides is not null)
+        {
+            foreach (var (k, v) in PresetMusicOverrides)
+            {
+                if (!string.IsNullOrWhiteSpace(k) && v is not null)
+                {
+                    pmCopy[k] = v.Clone();
+                }
+            }
+        }
+        copy.PresetMusicOverrides = pmCopy;
         return copy;
+    }
+
+    internal static Dictionary<string, PresetMusicOverride> NormalizePresetMusicOverrides(
+        IReadOnlyDictionary<string, PresetMusicOverride>? source)
+    {
+        var result = new Dictionary<string, PresetMusicOverride>(StringComparer.OrdinalIgnoreCase);
+        if (source is null)
+        {
+            return result;
+        }
+
+        foreach (var (key, val) in source)
+        {
+            if (string.IsNullOrWhiteSpace(key) || val is null)
+            {
+                continue;
+            }
+            if (!CanonicalPresets.Any(p => string.Equals(p.Preset, key, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            var cleaned = SanitizeMusicOverride(val);
+            if (!cleaned.IsDefaultAuto)
+            {
+                result[key.ToLowerInvariant()] = cleaned;
+            }
+        }
+        return result;
+    }
+
+    internal static PresetMusicOverride SanitizeMusicOverride(PresetMusicOverride? raw)
+    {
+        if (raw is null)
+        {
+            return new PresetMusicOverride();
+        }
+
+        string catId = string.IsNullOrWhiteSpace(raw.CatalogEntryId) ? "auto" : raw.CatalogEntryId.Trim();
+        if (!string.Equals(catId, "auto", StringComparison.OrdinalIgnoreCase) &&
+            !OfficialSoundtrackCatalog.Entries.Any(e => string.Equals(e.Id, catId, StringComparison.OrdinalIgnoreCase)))
+        {
+            catId = "auto";
+        }
+
+        string spot = (raw.CustomSpotifyUri ?? "").Trim();
+        if (!string.IsNullOrEmpty(spot) && !OfficialSoundtrackCatalog.IsAllowedMusicUri(spot))
+        {
+            spot = "";
+        }
+
+        string yt = (raw.CustomYouTubeUrl ?? "").Trim();
+        if (!string.IsNullOrEmpty(yt) && !OfficialSoundtrackCatalog.IsAllowedMusicUri(yt))
+        {
+            yt = "";
+        }
+
+        string stem = string.IsNullOrWhiteSpace(raw.Cc0StemId) ? "auto" : raw.Cc0StemId.Trim();
+        if (!string.Equals(stem, "auto", StringComparison.OrdinalIgnoreCase) &&
+            !OfficialSoundtrackCatalog.Cc0Stems.Any(s => string.Equals(s.Id, stem, StringComparison.OrdinalIgnoreCase)))
+        {
+            stem = "auto";
+        }
+
+        return new PresetMusicOverride
+        {
+            CatalogEntryId = catId,
+            CustomSpotifyUri = spot,
+            CustomYouTubeUrl = yt,
+            Cc0StemId = stem,
+            LocalPathOverride = (raw.LocalPathOverride ?? "").Trim()
+        };
     }
 
     /// <summary>
@@ -431,5 +572,19 @@ public sealed class SaverConfig
         OledOrbitXPx = Math.Clamp(OledOrbitXPx, 0, 120);
         OledOrbitYPx = Math.Clamp(OledOrbitYPx, 0, 90);
         OledOrbitPeriodSec = Math.Clamp(OledOrbitPeriodSec, 30, 900);
+
+        if (!Enum.IsDefined(AudioMode))
+        {
+            AudioMode = AudioSourceMode.Off;
+        }
+        if (!Enum.IsDefined(CloudProvider))
+        {
+            CloudProvider = CloudMusicProvider.SpotifyDesktop;
+        }
+        AudioVolume = ClampFinite(AudioVolume, 0.0, 1.0, 0.55);
+        AudioReactivityStrength = ClampFinite(AudioReactivityStrength, 0.10, 1.0, 0.50);
+        LocalAudioPath = (LocalAudioPath ?? "").Trim();
+        GlobalMusicOverride = SanitizeMusicOverride(GlobalMusicOverride);
+        PresetMusicOverrides = NormalizePresetMusicOverrides(PresetMusicOverrides);
     }
 }

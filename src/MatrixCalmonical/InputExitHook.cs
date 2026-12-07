@@ -12,6 +12,7 @@ public sealed class InputExitHook : IDisposable
     private readonly NativeWin32.LowLevelHookProc _keyboardProc;
     private readonly NativeWin32.LowLevelHookProc _mouseProc;
     private readonly Stopwatch _uptime = new();
+    private readonly Func<bool>? _allowMediaKeysPredicate;
 
     private Thread? _hookThread;
     private uint _hookThreadId;
@@ -25,10 +26,31 @@ public sealed class InputExitHook : IDisposable
 
     public event Action? ExitRequested;
 
-    public InputExitHook()
+    public InputExitHook(Func<bool>? allowMediaKeysPredicate = null)
     {
+        _allowMediaKeysPredicate = allowMediaKeysPredicate;
         _keyboardProc = KeyboardHookCallback;
         _mouseProc = MouseHookCallback;
+    }
+
+    internal static bool IsMediaOrVolumeVirtualKey(uint vkCode) =>
+        vkCode is >= NativeWin32.VK_VOLUME_MUTE and <= NativeWin32.VK_MEDIA_PLAY_PAUSE;
+
+    internal static bool ShouldTriggerKeyboardExit(
+        uint vkCode,
+        uint flags,
+        long elapsedMs,
+        bool allowMediaKeys)
+    {
+        if ((flags & NativeWin32.LLKHF_INJECTED) != 0)
+        {
+            return false;
+        }
+        if (allowMediaKeys && IsMediaOrVolumeVirtualKey(vkCode))
+        {
+            return false;
+        }
+        return vkCode == NativeWin32.VK_ESCAPE || elapsedMs >= GracePeriodMs;
     }
 
     public void Install()
@@ -112,7 +134,9 @@ public sealed class InputExitHook : IDisposable
             if (msg == NativeWin32.WM_KEYDOWN || msg == NativeWin32.WM_SYSKEYDOWN)
             {
                 var kb = Marshal.PtrToStructure<NativeWin32.KBDLLHOOKSTRUCT>(lParam);
-                if (kb.vkCode == NativeWin32.VK_ESCAPE || _uptime.ElapsedMilliseconds >= GracePeriodMs)
+                bool allowMedia = false;
+                try { allowMedia = _allowMediaKeysPredicate?.Invoke() == true; } catch { }
+                if (ShouldTriggerKeyboardExit(kb.vkCode, kb.flags, _uptime.ElapsedMilliseconds, allowMedia))
                 {
                     TriggerExit();
                 }
@@ -128,6 +152,10 @@ public sealed class InputExitHook : IDisposable
         {
             int msg = wParam.ToInt32();
             var info = Marshal.PtrToStructure<NativeWin32.MSLLHOOKSTRUCT>(lParam);
+            if ((info.flags & NativeWin32.LLMHF_INJECTED) != 0)
+            {
+                return NativeWin32.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
+            }
 
             if (msg is NativeWin32.WM_LBUTTONDOWN
                 or NativeWin32.WM_RBUTTONDOWN

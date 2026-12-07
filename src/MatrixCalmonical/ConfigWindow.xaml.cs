@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -55,6 +57,8 @@ public partial class ConfigWindow : Window
     private readonly bool _enablePreload;
     private readonly bool _forceWizardOnOpen;
     private readonly FullscreenTestPool? _testPool;
+    private readonly LocalByoaPlayer _auditionByoaPlayer = new();
+    private bool _auditionPreviewAudio;
 
     private ConfigSurfaceMode _surfaceMode = ConfigSurfaceMode.ManualStudio;
     private DemoWizardState _wizardState = new();
@@ -109,6 +113,7 @@ public partial class ConfigWindow : Window
         BuildStampText.ToolTip = buildMeta.FullTooltipText;
 
         _workingConfig = SaverConfig.Load();
+        PopulateAudioOverrideCombos();
         _demoRotateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DemoRotationTickMs) };
         _demoRotateTimer.Tick += DemoRotateTimer_Tick;
 
@@ -343,6 +348,7 @@ public partial class ConfigWindow : Window
             _displayEventsHooked = false;
         }
         DetachPreviewCoreHandlers();
+        try { _auditionByoaPlayer.Dispose(); } catch { }
         try { _testPool?.Dispose(); } catch { }
         try { PreviewWebView.Dispose(); } catch { }
     }
@@ -528,6 +534,7 @@ public partial class ConfigWindow : Window
         if (navArgs.IsSuccess)
         {
             PreviewFallbackOverlay.Visibility = Visibility.Collapsed;
+            SyncPreviewAuditionState();
         }
     }
 
@@ -569,6 +576,7 @@ public partial class ConfigWindow : Window
 
             DetachPreviewCoreHandlers();
             _previewCore = core;
+            core.IsMuted = !_auditionPreviewAudio;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
@@ -753,6 +761,19 @@ public partial class ConfigWindow : Window
             OrbitYSlider.Value = _workingConfig.OledOrbitYPx;
             OrbitPeriodSlider.Value = _workingConfig.OledOrbitPeriodSec;
 
+            AudioModeCombo.SelectedValue = _workingConfig.AudioMode.ToString();
+            CloudProviderCombo.SelectedValue = _workingConfig.CloudProvider.ToString();
+            LockGlobalMusicCheck.IsChecked = _workingConfig.LockGlobalMusicSelection;
+            LocalAudioPathBox.Text = _workingConfig.LocalAudioPath ?? "";
+            ShuffleLocalAudioCheck.IsChecked = _workingConfig.ShuffleLocalAudio;
+            AudioVolumeSlider.Value = _workingConfig.AudioVolume;
+            AudioReactivitySlider.Value = _workingConfig.AudioReactivityStrength;
+            RespectExistingAudioCheck.IsChecked = _workingConfig.RespectExistingAudio;
+            AudioReactiveRainCheck.IsChecked = _workingConfig.AudioReactiveRain;
+            ShowNowPlayingHudCheck.IsChecked = _workingConfig.ShowNowPlayingHud;
+
+            SyncModeMusicOverrideControlsCore();
+            UpdateAudioSubPanelVisibility();
             UpdateValueLabels();
         }
         finally
@@ -811,6 +832,26 @@ public partial class ConfigWindow : Window
         _workingConfig.OledOrbitYPx = (int)Math.Round(OrbitYSlider.Value);
         _workingConfig.OledOrbitPeriodSec = (int)Math.Round(OrbitPeriodSlider.Value);
 
+        if (AudioModeCombo.SelectedValue is string audioStr &&
+            Enum.TryParse<AudioSourceMode>(audioStr, out var am))
+        {
+            _workingConfig.AudioMode = am;
+        }
+        if (CloudProviderCombo.SelectedValue is string cpStr &&
+            Enum.TryParse<CloudMusicProvider>(cpStr, out var cp))
+        {
+            _workingConfig.CloudProvider = cp;
+        }
+        _workingConfig.LockGlobalMusicSelection = LockGlobalMusicCheck.IsChecked == true;
+        _workingConfig.LocalAudioPath = (LocalAudioPathBox.Text ?? "").Trim();
+        _workingConfig.ShuffleLocalAudio = ShuffleLocalAudioCheck.IsChecked == true;
+        _workingConfig.AudioVolume = Math.Round(AudioVolumeSlider.Value, 2);
+        _workingConfig.AudioReactivityStrength = Math.Round(AudioReactivitySlider.Value, 2);
+        _workingConfig.RespectExistingAudio = RespectExistingAudioCheck.IsChecked == true;
+        _workingConfig.AudioReactiveRain = AudioReactiveRainCheck.IsChecked == true;
+        _workingConfig.ShowNowPlayingHud = ShowNowPlayingHudCheck.IsChecked == true;
+
+        CommitCustomUrlBoxesToWorkingConfig();
         _workingConfig.Sanitize();
     }
 
@@ -840,6 +881,9 @@ public partial class ConfigWindow : Window
         OrbitXValue.Text = $"±{(int)Math.Round(OrbitXSlider.Value)}px";
         OrbitYValue.Text = $"±{(int)Math.Round(OrbitYSlider.Value)}px";
         OrbitPeriodValue.Text = $"{(int)Math.Round(OrbitPeriodSlider.Value)}s";
+
+        AudioVolumeValue.Text = $"{(int)Math.Round(AudioVolumeSlider.Value * 100.0)}%";
+        AudioReactivityValue.Text = $"{(int)Math.Round(AudioReactivitySlider.Value * 100.0)}%";
     }
 
     private void RefreshMonitorCards(bool redetectDisplays = false)
@@ -1152,6 +1196,7 @@ public partial class ConfigWindow : Window
         _workingConfig.BehaviorMode = nextMode;
         _workingConfig.ApplyPresetDefaults(_workingConfig.Preset);
         SyncControlsFromConfig();
+        SyncPreviewAuditionState();
         SchedulePreviewRefresh(immediate: true);
         InvalidateAndRewarmTestPool();
     }
@@ -1168,6 +1213,7 @@ public partial class ConfigWindow : Window
             _previewRecoveryTimestampsMs.Clear();
             _workingConfig.ApplyPresetDefaults(preset);
             SyncControlsFromConfig();
+            SyncPreviewAuditionState();
             SchedulePreviewRefresh(immediate: true);
         }
     }
@@ -1304,10 +1350,17 @@ public partial class ConfigWindow : Window
             return;
         }
 
-        // Pause the embedded preview WebGL loop instead of destroying its warm GPU context
+        // Pause the embedded preview WebGL loop and mute preview audition during fullscreen test
+        _auditionByoaPlayer.Stop();
         if (_previewReady && PreviewWebView.CoreWebView2 is not null && _previewLoaded)
         {
-            try { _ = PreviewWebView.CoreWebView2.ExecuteScriptAsync("if (window.__mcSetPaused) window.__mcSetPaused(true);"); } catch { }
+            try
+            {
+                PreviewWebView.CoreWebView2.IsMuted = true;
+                _ = PreviewWebView.CoreWebView2.ExecuteScriptAsync(
+                    "if (window.__mcSetPaused) window.__mcSetPaused(true); if (window.__mcSetAudioPaused) window.__mcSetAudioPaused(true);");
+            }
+            catch { }
         }
 
         Hide();
@@ -1349,7 +1402,11 @@ public partial class ConfigWindow : Window
                 }
                 if (_previewReady && PreviewWebView.CoreWebView2 is not null && _previewLoaded)
                 {
-                    try { _ = PreviewWebView.CoreWebView2.ExecuteScriptAsync("if (window.__mcSetPaused) window.__mcSetPaused(false);"); }
+                    try
+                    {
+                        _ = PreviewWebView.CoreWebView2.ExecuteScriptAsync("if (window.__mcSetPaused) window.__mcSetPaused(false);");
+                        SyncPreviewAuditionState();
+                    }
                     catch { NavigatePreview(); }
                 }
                 else
@@ -1394,26 +1451,15 @@ public partial class ConfigWindow : Window
     private void ResetDefaults_Click(object sender, RoutedEventArgs e)
     {
         var fresh = new SaverConfig();
-        _workingConfig.BehaviorMode = fresh.BehaviorMode;
-        _workingConfig.ApplyPresetDefaults(fresh.Preset);
-        _workingConfig.Renderer = fresh.Renderer;
-        _workingConfig.GlyphFlip = fresh.GlyphFlip;
-        _workingConfig.MasterOpacity = fresh.MasterOpacity;
-        _workingConfig.UseCustomColor = fresh.UseCustomColor;
-        _workingConfig.CustomHueDegrees = fresh.CustomHueDegrees;
-        _workingConfig.CustomSaturation = fresh.CustomSaturation;
-        _workingConfig.PowerMode = fresh.PowerMode;
-        _workingConfig.BlankAfterMinutes = fresh.BlankAfterMinutes;
-        _workingConfig.OledOrbitXPx = fresh.OledOrbitXPx;
-        _workingConfig.OledOrbitYPx = fresh.OledOrbitYPx;
-        _workingConfig.OledOrbitPeriodSec = fresh.OledOrbitPeriodSec;
-        _workingConfig.MonitorOverrides.Clear();
+        CopyConfigValues(fresh, _workingConfig, preserveFirstRun: true);
+        _auditionPreviewAudio = false;
 
         _previewWebGpuFallbackAttempted = false;
         _previewRendererOverride = null;
         _previewRecoveryTimestampsMs.Clear();
 
         SyncControlsFromConfig();
+        SyncPreviewAuditionState();
         SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
         InvalidateAndRewarmTestPool();
     }
@@ -1510,21 +1556,9 @@ public partial class ConfigWindow : Window
     {
         _demoRotateTimer.Stop();
         var fresh = new SaverConfig { FirstRunCompleted = true };
-        _workingConfig.BehaviorMode = fresh.BehaviorMode;
-        _workingConfig.ApplyPresetDefaults(fresh.Preset);
-        _workingConfig.Renderer = fresh.Renderer;
-        _workingConfig.GlyphFlip = fresh.GlyphFlip;
-        _workingConfig.MasterOpacity = fresh.MasterOpacity;
-        _workingConfig.UseCustomColor = fresh.UseCustomColor;
-        _workingConfig.CustomHueDegrees = fresh.CustomHueDegrees;
-        _workingConfig.CustomSaturation = fresh.CustomSaturation;
-        _workingConfig.PowerMode = fresh.PowerMode;
-        _workingConfig.BlankAfterMinutes = fresh.BlankAfterMinutes;
-        _workingConfig.OledOrbitXPx = fresh.OledOrbitXPx;
-        _workingConfig.OledOrbitYPx = fresh.OledOrbitYPx;
-        _workingConfig.OledOrbitPeriodSec = fresh.OledOrbitPeriodSec;
-        _workingConfig.MonitorOverrides.Clear();
+        CopyConfigValues(fresh, _workingConfig, preserveFirstRun: false);
         _workingConfig.FirstRunCompleted = true;
+        _auditionPreviewAudio = false;
 
         _suppressEvents = true;
         SimulateOledPreviewCheck.IsChecked = false;
@@ -1534,6 +1568,7 @@ public partial class ConfigWindow : Window
         _installNote = "Applied recommended Calm Ambient defaults";
         SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
         SyncControlsFromConfig();
+        SyncPreviewAuditionState();
         SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
         InvalidateAndRewarmTestPool();
     }
@@ -1548,36 +1583,7 @@ public partial class ConfigWindow : Window
         _demoRotateTimer.Stop();
         if (_preWizardSnapshot is not null)
         {
-            _workingConfig.BehaviorMode = _preWizardSnapshot.BehaviorMode;
-            _workingConfig.Preset = _preWizardSnapshot.Preset;
-            _workingConfig.FontOverride = _preWizardSnapshot.FontOverride;
-            _workingConfig.Renderer = _preWizardSnapshot.Renderer;
-            _workingConfig.SymbolSizeDip = _preWizardSnapshot.SymbolSizeDip;
-            _workingConfig.AnimationSpeed = _preWizardSnapshot.AnimationSpeed;
-            _workingConfig.Density = _preWizardSnapshot.Density;
-            _workingConfig.FallSpeed = _preWizardSnapshot.FallSpeed;
-            _workingConfig.CycleSpeed = _preWizardSnapshot.CycleSpeed;
-            _workingConfig.RaindropLength = _preWizardSnapshot.RaindropLength;
-            _workingConfig.BloomSize = _preWizardSnapshot.BloomSize;
-            _workingConfig.BloomStrength = _preWizardSnapshot.BloomStrength;
-            _workingConfig.DitherMagnitude = _preWizardSnapshot.DitherMagnitude;
-            _workingConfig.SlantDegrees = _preWizardSnapshot.SlantDegrees;
-            _workingConfig.GlyphFlip = _preWizardSnapshot.GlyphFlip;
-            _workingConfig.ForwardSpeed = _preWizardSnapshot.ForwardSpeed;
-            _workingConfig.RippleSpeed = _preWizardSnapshot.RippleSpeed;
-            _workingConfig.RippleIntensity = _preWizardSnapshot.RippleIntensity;
-            _workingConfig.MasterOpacity = _preWizardSnapshot.MasterOpacity;
-            _workingConfig.UseCustomColor = _preWizardSnapshot.UseCustomColor;
-            _workingConfig.CustomHueDegrees = _preWizardSnapshot.CustomHueDegrees;
-            _workingConfig.CustomSaturation = _preWizardSnapshot.CustomSaturation;
-            _workingConfig.PowerMode = _preWizardSnapshot.PowerMode;
-            _workingConfig.BlankAfterMinutes = _preWizardSnapshot.BlankAfterMinutes;
-            _workingConfig.OledOrbitXPx = _preWizardSnapshot.OledOrbitXPx;
-            _workingConfig.OledOrbitYPx = _preWizardSnapshot.OledOrbitYPx;
-            _workingConfig.OledOrbitPeriodSec = _preWizardSnapshot.OledOrbitPeriodSec;
-            _workingConfig.MonitorOverrides = new Dictionary<string, MonitorPanelOverride>(
-                _preWizardSnapshot.MonitorOverrides,
-                StringComparer.OrdinalIgnoreCase);
+            CopyConfigValues(_preWizardSnapshot, _workingConfig, preserveFirstRun: true);
 
             _suppressEvents = true;
             SimulateOledPreviewCheck.IsChecked = _preWizardSimOled;
@@ -1587,6 +1593,7 @@ public partial class ConfigWindow : Window
         PersistFirstRunDismissedBestEffort();
         SwitchSurfaceMode(ConfigSurfaceMode.ManualStudio);
         SyncControlsFromConfig();
+        SyncPreviewAuditionState();
         SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
         InvalidateAndRewarmTestPool();
     }
@@ -1812,6 +1819,20 @@ public partial class ConfigWindow : Window
         }
     }
 
+    private void WizardAudioExtra_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed || _surfaceMode != ConfigSurfaceMode.InteractiveWizard)
+        {
+            return;
+        }
+
+        _wizardState.AudioReactiveRain = WizardBeatSyncCheck.IsChecked == true;
+        _wizardState.ShowNowPlayingHud = WizardNowPlayingHudCheck.IsChecked == true;
+        _wizardAutoRotatePausedOnStep = true;
+        ApplyWizardStateAndRefreshUi(redetectDisplays: false, immediatePreview: false);
+        SyncAutoRotateTimerState();
+    }
+
     private void ApplyWizardStateAndRefreshUi(bool redetectDisplays, bool immediatePreview)
     {
         bool simOled = DemoWizardCatalog.ApplyToConfig(_wizardState, _workingConfig, _displays);
@@ -1826,6 +1847,8 @@ public partial class ConfigWindow : Window
 
             WizardFontCombo.SelectedValue = _wizardState.FontOverride;
             WizardMirrorCheck.IsChecked = _workingConfig.GlyphFlip;
+            WizardBeatSyncCheck.IsChecked = _wizardState.AudioReactiveRain;
+            WizardNowPlayingHudCheck.IsChecked = _wizardState.ShowNowPlayingHud;
         }
         finally
         {
@@ -1833,6 +1856,10 @@ public partial class ConfigWindow : Window
         }
 
         SyncControlsFromConfig();
+        var resolvedWizardMusic = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
+        string wizPresetName = DemoWizardCatalog.PresetOptions.FirstOrDefault(p => p.Id == _wizardState.PresetId)?.Title ?? _workingConfig.Preset;
+        WizardMatchedSoundtrackText.Text =
+            $"Matched for {wizPresetName}: {resolvedWizardMusic.OfficialEntry.Title} ({resolvedWizardMusic.OfficialEntry.ReleaseAlbum}) · Offline CC0: {resolvedWizardMusic.EffectiveCc0Stem.DisplayName}";
 
         var (stepNum, title, subtitle) = DemoWizardCatalog.GetStepHeader(_wizardState.CurrentStep);
         WizardStepBadgeText.Text = stepNum;
@@ -1845,6 +1872,7 @@ public partial class ConfigWindow : Window
         WizardPresetFilterPanel.Visibility = _wizardState.CurrentStep == WizardStepId.PresetWorld ? Visibility.Visible : Visibility.Collapsed;
         WizardTypographyExtrasPanel.Visibility = _wizardState.CurrentStep == WizardStepId.ColorAndGlyphs ? Visibility.Visible : Visibility.Collapsed;
         WizardSleepExtrasPanel.Visibility = _wizardState.CurrentStep == WizardStepId.OledAndPower ? Visibility.Visible : Visibility.Collapsed;
+        WizardAudioExtrasPanel.Visibility = _wizardState.CurrentStep == WizardStepId.AudioAndSoundtrack ? Visibility.Visible : Visibility.Collapsed;
         WizardSummaryPanel.Visibility = isSummary ? Visibility.Visible : Visibility.Collapsed;
 
         WizardPrevStepButton.IsEnabled = _wizardState.CurrentStep != WizardStepId.Pacing;
@@ -1854,7 +1882,7 @@ public partial class ConfigWindow : Window
         Style activeBtnStyle = (Style)FindResource("AccentOutlineButton");
         Style normalBtnStyle = (Style)FindResource("DarkButton");
 
-        System.Windows.Controls.Button[] stepTabs = [WizTab0, WizTab1, WizTab2, WizTab3, WizTab4, WizTab5];
+        System.Windows.Controls.Button[] stepTabs = [WizTab0, WizTab1, WizTab2, WizTab3, WizTab4, WizTab5, WizTab6];
         for (int i = 0; i < stepTabs.Length; i++)
         {
             stepTabs[i].Style = (i == (int)_wizardState.CurrentStep) ? activeBtnStyle : normalBtnStyle;
@@ -1914,11 +1942,493 @@ public partial class ConfigWindow : Window
         DemoShowcaseTitleText.Text = $"{presetLabel} · {paceLabel}";
         DemoShowcaseBanner.Visibility = Visibility.Visible;
 
+        SyncPreviewAuditionState();
         SchedulePreviewRefresh(redetectDisplays: redetectDisplays, immediate: immediatePreview);
         if (redetectDisplays)
         {
             InvalidateAndRewarmTestPool();
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Audio, Official Matrix Soundtracks & Per-Mode Pairing Handlers
+    // -------------------------------------------------------------------------
+
+    private void PopulateAudioOverrideCombos()
+    {
+        ModeCatalogOverrideCombo.Items.Clear();
+        ModeCatalogOverrideCombo.Items.Add(new ComboBoxItem
+        {
+            Content = "Auto — Mode's Default Official Matrix / Animatrix Release",
+            Tag = "auto"
+        });
+        foreach (var entry in OfficialSoundtrackCatalog.Entries)
+        {
+            ModeCatalogOverrideCombo.Items.Add(new ComboBoxItem
+            {
+                Content = $"{entry.Title}  [{entry.ReleaseAlbum}]",
+                Tag = entry.Id
+            });
+        }
+
+        ModeCc0OverrideCombo.Items.Clear();
+        ModeCc0OverrideCombo.Items.Add(new ComboBoxItem
+        {
+            Content = "Auto — Mode-Matched CC0 Stem",
+            Tag = "auto"
+        });
+        foreach (var stem in OfficialSoundtrackCatalog.Cc0Stems)
+        {
+            ModeCc0OverrideCombo.Items.Add(new ComboBoxItem
+            {
+                Content = stem.DisplayName,
+                Tag = stem.Id
+            });
+        }
+    }
+
+    private PresetMusicOverride GetOrCreateEditableOverrideSlot()
+    {
+        if (_workingConfig.LockGlobalMusicSelection)
+        {
+            _workingConfig.GlobalMusicOverride ??= new PresetMusicOverride();
+            return _workingConfig.GlobalMusicOverride;
+        }
+
+        string key = (_workingConfig.Preset ?? "operator").Trim().ToLowerInvariant();
+        if (!_workingConfig.PresetMusicOverrides.TryGetValue(key, out var slot) || slot is null)
+        {
+            slot = new PresetMusicOverride();
+            _workingConfig.PresetMusicOverrides[key] = slot;
+        }
+        return slot;
+    }
+
+    private void PruneEditableOverrideIfDefault()
+    {
+        if (_workingConfig.LockGlobalMusicSelection)
+        {
+            return;
+        }
+
+        string key = (_workingConfig.Preset ?? "operator").Trim().ToLowerInvariant();
+        if (_workingConfig.PresetMusicOverrides.TryGetValue(key, out var slot) && (slot is null || slot.IsDefaultAuto))
+        {
+            _workingConfig.PresetMusicOverrides.Remove(key);
+        }
+    }
+
+    private void SyncModeMusicOverrideControlsCore()
+    {
+        string key = (_workingConfig.Preset ?? "operator").Trim().ToLowerInvariant();
+        PresetMusicOverride? activeOv = _workingConfig.LockGlobalMusicSelection
+            ? _workingConfig.GlobalMusicOverride
+            : (_workingConfig.PresetMusicOverrides.TryGetValue(key, out var pm) ? pm : null);
+
+        string catTag = string.IsNullOrWhiteSpace(activeOv?.CatalogEntryId) ? "auto" : activeOv!.CatalogEntryId;
+        string stemTag = string.IsNullOrWhiteSpace(activeOv?.Cc0StemId) ? "auto" : activeOv!.Cc0StemId;
+
+        ModeCatalogOverrideCombo.SelectedValue = catTag;
+        if (ModeCatalogOverrideCombo.SelectedValue is null)
+        {
+            ModeCatalogOverrideCombo.SelectedValue = "auto";
+        }
+
+        ModeCc0OverrideCombo.SelectedValue = stemTag;
+        if (ModeCc0OverrideCombo.SelectedValue is null)
+        {
+            ModeCc0OverrideCombo.SelectedValue = "auto";
+        }
+
+        CustomSpotifyUriBox.Text = activeOv?.CustomSpotifyUri ?? "";
+        CustomYouTubeUrlBox.Text = activeOv?.CustomYouTubeUrl ?? "";
+
+        var resolved = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
+        string presetTitle = DemoWizardCatalog.PresetOptions.FirstOrDefault(p => p.Id == key)?.Title ?? key.ToUpperInvariant();
+        string scopeBadge = _workingConfig.LockGlobalMusicSelection
+            ? "GLOBAL LOCK"
+            : (resolved.IsOverridden ? "CUSTOM OVERRIDE" : "DEFAULT MODE PAIRING");
+        ModeMusicHeaderText.Text = $"ACTIVE MODE MUSIC · {presetTitle.ToUpperInvariant()} [{scopeBadge}]";
+        ModeMusicResolvedText.Text =
+            $"Official Cue: {resolved.OfficialEntry.Title} · Offline CC0: {resolved.EffectiveCc0Stem.DisplayName}";
+        ResetModeMusicButton.IsEnabled = resolved.IsOverridden || _workingConfig.LockGlobalMusicSelection;
+    }
+
+    private void UpdateAudioSubPanelVisibility()
+    {
+        CloudMusicSubPanel.Visibility = _workingConfig.AudioMode == AudioSourceMode.OfficialCloudSoundtrack
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        Cc0MusicSubPanel.Visibility = _workingConfig.AudioMode == AudioSourceMode.BundledCc0Stems
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        LocalByoaSubPanel.Visibility = _workingConfig.AudioMode == AudioSourceMode.LocalByoa
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void CommitCustomUrlBoxesToWorkingConfig()
+    {
+        string rawSpot = (CustomSpotifyUriBox.Text ?? "").Trim();
+        string rawYt = (CustomYouTubeUrlBox.Text ?? "").Trim();
+
+        string key = (_workingConfig.Preset ?? "operator").Trim().ToLowerInvariant();
+        bool hasExistingSlot = _workingConfig.LockGlobalMusicSelection || _workingConfig.PresetMusicOverrides.ContainsKey(key);
+        if (!hasExistingSlot && string.IsNullOrEmpty(rawSpot) && string.IsNullOrEmpty(rawYt))
+        {
+            return;
+        }
+
+        var slot = GetOrCreateEditableOverrideSlot();
+        slot.CustomSpotifyUri = string.IsNullOrEmpty(rawSpot) || OfficialSoundtrackCatalog.IsAllowedSpotifyUri(rawSpot)
+            ? rawSpot
+            : "";
+        slot.CustomYouTubeUrl = string.IsNullOrEmpty(rawYt) || OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(rawYt)
+            ? rawYt
+            : "";
+        PruneEditableOverrideIfDefault();
+    }
+
+    private void OnAudioControlChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        SyncConfigFromControls();
+        _suppressEvents = true;
+        try
+        {
+            SyncModeMusicOverrideControlsCore();
+            UpdateAudioSubPanelVisibility();
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+        SyncPreviewAuditionState();
+    }
+
+    private void OnAudioSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        SyncConfigFromControls();
+        UpdateValueLabels();
+        if (_auditionPreviewAudio)
+        {
+            SyncPreviewAuditionState();
+        }
+    }
+
+    private void OnModeMusicOverrideChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        var slot = GetOrCreateEditableOverrideSlot();
+        if (ModeCatalogOverrideCombo.SelectedValue is string catId)
+        {
+            slot.CatalogEntryId = catId;
+        }
+        if (ModeCc0OverrideCombo.SelectedValue is string stemId)
+        {
+            slot.Cc0StemId = stemId;
+        }
+        PruneEditableOverrideIfDefault();
+        _workingConfig.Sanitize();
+
+        _suppressEvents = true;
+        try
+        {
+            SyncModeMusicOverrideControlsCore();
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+        SyncPreviewAuditionState();
+    }
+
+    private void OnModeCustomUrlBoxChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        CommitCustomUrlBoxesToWorkingConfig();
+        _workingConfig.Sanitize();
+        _suppressEvents = true;
+        try
+        {
+            SyncModeMusicOverrideControlsCore();
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+    }
+
+    private void ResetModeMusic_Click(object sender, RoutedEventArgs e)
+    {
+        if (_workingConfig.LockGlobalMusicSelection)
+        {
+            _workingConfig.GlobalMusicOverride = new PresetMusicOverride();
+            _workingConfig.LockGlobalMusicSelection = false;
+        }
+        else
+        {
+            string key = (_workingConfig.Preset ?? "operator").Trim().ToLowerInvariant();
+            _workingConfig.PresetMusicOverrides.Remove(key);
+        }
+
+        SyncControlsFromConfig();
+        SyncPreviewAuditionState();
+    }
+
+    private void OnLocalAudioPathChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressEvents || _isClosed)
+        {
+            return;
+        }
+
+        _workingConfig.LocalAudioPath = (LocalAudioPathBox.Text ?? "").Trim();
+        SyncPreviewAuditionState();
+    }
+
+    private void BrowseLocalAudioFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog
+        {
+            Title = "Select Local Matrix Soundtrack Folder"
+        };
+        if (!string.IsNullOrWhiteSpace(_workingConfig.LocalAudioPath) && Directory.Exists(_workingConfig.LocalAudioPath))
+        {
+            dlg.InitialDirectory = _workingConfig.LocalAudioPath;
+        }
+        if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
+        {
+            _workingConfig.LocalAudioPath = dlg.FolderName;
+            LocalAudioPathBox.Text = dlg.FolderName;
+            SyncPreviewAuditionState();
+        }
+    }
+
+    private void BrowseLocalAudioFile_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Select Local Audio Track",
+            Filter = "Audio Files (*.flac;*.mp3;*.wav;*.ogg;*.m4a;*.aac;*.wma)|*.flac;*.mp3;*.wav;*.ogg;*.m4a;*.aac;*.wma|All Files (*.*)|*.*"
+        };
+        if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+        {
+            _workingConfig.LocalAudioPath = dlg.FileName;
+            LocalAudioPathBox.Text = dlg.FileName;
+            SyncPreviewAuditionState();
+        }
+    }
+
+    private void TestSpotifyLink_Click(object sender, RoutedEventArgs e)
+    {
+        CommitCustomUrlBoxesToWorkingConfig();
+        var resolved = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
+        if (!OfficialSoundtrackCatalog.IsAllowedSpotifyUri(resolved.EffectiveSpotifyUri))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = resolved.EffectiveSpotifyUri,
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = resolved.OfficialEntry.SpotifyWebUrl,
+                    UseShellExecute = true
+                });
+            }
+            catch { }
+        }
+    }
+
+    private void TestYouTubeLink_Click(object sender, RoutedEventArgs e)
+    {
+        CommitCustomUrlBoxesToWorkingConfig();
+        var resolved = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
+        string url = _workingConfig.CloudProvider == CloudMusicProvider.YouTube
+            ? resolved.EffectiveYouTubeUrl
+            : resolved.EffectiveYouTubeMusicUrl;
+        if (!OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(url))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch { }
+    }
+
+    private void AuditionAudioButton_Click(object sender, RoutedEventArgs e)
+    {
+        _auditionPreviewAudio = !_auditionPreviewAudio;
+        SyncPreviewAuditionState();
+    }
+
+    private void SyncPreviewAuditionState()
+    {
+        AuditionAudioButton.Content = _auditionPreviewAudio ? "🔊 Audition: ON" : "🔇 Audition: OFF";
+        WizardAuditionButton.Content = _auditionPreviewAudio ? "🔊 Audition: ON" : "🔊 Audition Sound";
+
+        var core = _previewCore;
+        var resolved = OfficialSoundtrackCatalog.ResolveForMode(_workingConfig);
+
+        if (_previewReady && core is not null && _previewLoaded)
+        {
+            if (_workingConfig.ShowNowPlayingHud)
+            {
+                string hudLine = _workingConfig.AudioMode switch
+                {
+                    AudioSourceMode.BundledCc0Stems => $"> CC0 SUITE // {resolved.EffectiveCc0Stem.DisplayName}",
+                    AudioSourceMode.ProceduralSynth => $"> SYNTH // MATRIX MAINFRAME ({resolved.Preset.ToUpperInvariant()})",
+                    _ => $"> SOUNDTRACK // {resolved.OfficialEntry.Title}"
+                };
+                _ = core.ExecuteScriptAsync(
+                    $"if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying(true, {JsonSerializer.Serialize(hudLine)});");
+            }
+            else
+            {
+                _ = core.ExecuteScriptAsync("if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying(false, '');");
+            }
+        }
+
+        if (!_auditionPreviewAudio)
+        {
+            _auditionByoaPlayer.Stop();
+            if (core is not null)
+            {
+                try
+                {
+                    core.IsMuted = true;
+                    if (_previewLoaded)
+                    {
+                        _ = core.ExecuteScriptAsync("if (window.__mcConfigureAudio) window.__mcConfigureAudio({enabled:false});");
+                    }
+                }
+                catch { }
+            }
+            return;
+        }
+
+        if (_workingConfig.AudioMode == AudioSourceMode.LocalByoa &&
+            _auditionByoaPlayer.TryStart(resolved, _workingConfig.AudioVolume, _workingConfig.ShuffleLocalAudio))
+        {
+            if (core is not null)
+            {
+                try
+                {
+                    core.IsMuted = true;
+                    if (_previewLoaded)
+                    {
+                        _ = core.ExecuteScriptAsync("if (window.__mcConfigureAudio) window.__mcConfigureAudio({enabled:false});");
+                    }
+                }
+                catch { }
+            }
+            return;
+        }
+
+        _auditionByoaPlayer.Stop();
+        if (!_previewReady || core is null || !_previewLoaded)
+        {
+            return;
+        }
+
+        try
+        {
+            core.IsMuted = false;
+            string webMode = _workingConfig.AudioMode == AudioSourceMode.ProceduralSynth ? "procedural" : "cc0";
+            string payload = JsonSerializer.Serialize(new
+            {
+                enabled = true,
+                mode = webMode,
+                preset = resolved.Preset,
+                stemUrl = resolved.EffectiveCc0Stem.RelativeBundleUrl,
+                volume = Math.Clamp(_workingConfig.AudioVolume, 0.0, 1.0)
+            });
+            _ = core.ExecuteScriptAsync($"if (window.__mcConfigureAudio) window.__mcConfigureAudio({payload});");
+        }
+        catch { }
+    }
+
+    private static void CopyConfigValues(SaverConfig source, SaverConfig dest, bool preserveFirstRun)
+    {
+        bool prevFirstRun = dest.FirstRunCompleted;
+        var clone = source.Clone();
+        dest.ConfigVersion = clone.ConfigVersion;
+        dest.FirstRunCompleted = preserveFirstRun ? prevFirstRun : clone.FirstRunCompleted;
+        dest.BehaviorMode = clone.BehaviorMode;
+        dest.Preset = clone.Preset;
+        dest.FontOverride = clone.FontOverride;
+        dest.Renderer = clone.Renderer;
+        dest.SymbolSizeDip = clone.SymbolSizeDip;
+        dest.AnimationSpeed = clone.AnimationSpeed;
+        dest.Density = clone.Density;
+        dest.FallSpeed = clone.FallSpeed;
+        dest.CycleSpeed = clone.CycleSpeed;
+        dest.RaindropLength = clone.RaindropLength;
+        dest.BloomSize = clone.BloomSize;
+        dest.BloomStrength = clone.BloomStrength;
+        dest.DitherMagnitude = clone.DitherMagnitude;
+        dest.SlantDegrees = clone.SlantDegrees;
+        dest.GlyphFlip = clone.GlyphFlip;
+        dest.ForwardSpeed = clone.ForwardSpeed;
+        dest.RippleSpeed = clone.RippleSpeed;
+        dest.RippleIntensity = clone.RippleIntensity;
+        dest.MasterOpacity = clone.MasterOpacity;
+        dest.UseCustomColor = clone.UseCustomColor;
+        dest.CustomHueDegrees = clone.CustomHueDegrees;
+        dest.CustomSaturation = clone.CustomSaturation;
+        dest.PowerMode = clone.PowerMode;
+        dest.BlankAfterMinutes = clone.BlankAfterMinutes;
+        dest.OledOrbitXPx = clone.OledOrbitXPx;
+        dest.OledOrbitYPx = clone.OledOrbitYPx;
+        dest.OledOrbitPeriodSec = clone.OledOrbitPeriodSec;
+        dest.MonitorOverrides = clone.MonitorOverrides;
+        dest.AudioMode = clone.AudioMode;
+        dest.CloudProvider = clone.CloudProvider;
+        dest.LockGlobalMusicSelection = clone.LockGlobalMusicSelection;
+        dest.GlobalMusicOverride = clone.GlobalMusicOverride;
+        dest.PresetMusicOverrides = clone.PresetMusicOverrides;
+        dest.AudioVolume = clone.AudioVolume;
+        dest.RespectExistingAudio = clone.RespectExistingAudio;
+        dest.AudioReactiveRain = clone.AudioReactiveRain;
+        dest.AudioReactivityStrength = clone.AudioReactivityStrength;
+        dest.ShowNowPlayingHud = clone.ShowNowPlayingHud;
+        dest.LocalAudioPath = clone.LocalAudioPath;
+        dest.ShuffleLocalAudio = clone.ShuffleLocalAudio;
     }
 
     private static System.Windows.Media.Color HslToMediaColor(double h, double s, double l)

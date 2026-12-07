@@ -453,7 +453,7 @@ internal static class Program
 
                 bool stepValid = step < DemoWizardCatalog.TotalSteps - 1
                     ? win.WizardCardsItemsControl.Items.Count > 0
-                    : win.WizardSummaryItemsControl.Items.Count == 6;
+                    : win.WizardSummaryItemsControl.Items.Count == 7;
                 if (stepValid)
                 {
                     wizardStepsOk++;
@@ -567,6 +567,7 @@ internal static class Program
                     core = compController.CoreWebView2;
                 }
 
+                try { core.IsMuted = true; } catch { }
                 core.SetVirtualHostNameToFolderMapping(
                     ShaderProfileBuilder.VirtualHostName,
                     engineDir,
@@ -670,7 +671,10 @@ internal static class Program
                                               typeof window.__mcUpdateProtection === 'function' &&
                                               typeof window.__mcHotSwap === 'function' &&
                                               typeof window.__mcUpdatePaletteFromQuery === 'function' &&
-                                              typeof window.__mcSetPaused === 'function';
+                                              typeof window.__mcSetPaused === 'function' &&
+                                              typeof window.__mcConfigureAudio === 'function' &&
+                                              typeof window.__mcUpdateAudioEnvelope === 'function' &&
+                                              typeof window.__mcUpdateNowPlaying === 'function';
                                 return JSON.stringify({
                                     hasCanvas: !!c,
                                     width: c ? c.width : 0,

@@ -424,8 +424,10 @@ public static class ShaderProfileBuilder
         string cursorCss = hideCursor ? "cursor: none !important;" : "";
         string inputTrapJs = hideCursor ? """
   let startWall = performance.now();
+  const MEDIA_KEYS = new Set(['AudioVolumeUp','AudioVolumeDown','AudioVolumeMute','MediaTrackNext','MediaTrackPrevious','MediaPlayPause','MediaStop']);
   window.__mcResetInputGrace = () => { startWall = performance.now(); };
   window.addEventListener('keydown', (ev) => {
+    if (window.__mcAllowMediaKeys && MEDIA_KEYS.has(ev.key)) return;
     if (ev.key === 'Escape' || (performance.now() - startWall) >= 1500) {
       post({ type: 'userInput' });
     }
@@ -511,6 +513,25 @@ public static class ShaderProfileBuilder
         filter: ${filterCss} !important;
         opacity: ${o} !important;
       }
+      #__mc_now_playing {
+        position: fixed !important;
+        left: 28px !important;
+        bottom: 24px !important;
+        z-index: 9999 !important;
+        pointer-events: none !important;
+        font-family: Consolas, "Cascadia Mono", monospace !important;
+        font-size: 12.5px !important;
+        letter-spacing: 0.06em !important;
+        color: #7CEAA8 !important;
+        background: rgba(6, 14, 10, 0.72) !important;
+        border: 1px solid rgba(0, 230, 118, 0.28) !important;
+        border-radius: 4px !important;
+        padding: 5px 10px !important;
+        text-shadow: 0 0 8px rgba(0, 230, 118, 0.35) !important;
+        filter: ${filterCss} !important;
+        transition: opacity 0.45s ease !important;
+        opacity: 0;
+      }
     `;
   };
 
@@ -529,9 +550,11 @@ public static class ShaderProfileBuilder
       return;
     }
     const canvas = document.querySelector('canvas');
+    const hud = document.getElementById('__mc_now_playing');
     if (canvas) {
       if (state.mode === 'LcdCanonical') {
         if (canvas.style.transform) canvas.style.transform = '';
+        if (hud && hud.style.transform) hud.style.transform = '';
       } else {
         const vw = Math.max(window.innerWidth, 1);
         const vh = Math.max(window.innerHeight, 1);
@@ -544,6 +567,7 @@ public static class ShaderProfileBuilder
           const tx = Math.sin((2.0 * Math.PI * elapsed) / op) * ox;
           const ty = Math.sin((2.0 * Math.PI * elapsed) / Math.max(1, op * 0.61803398875)) * oy;
           canvas.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${overscan.toFixed(4)})`;
+          if (hud) hud.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
         } else if (state.mode === 'Oled3dVolumetricDrift') {
           const dp = Number(state.driftPct) || 0;
           const dPer = Math.max(1, Number(state.driftPeriod) || 240);
@@ -551,6 +575,7 @@ public static class ShaderProfileBuilder
           const dx = Math.sin((2.0 * Math.PI * elapsed) / dPer) * dp;
           const dy = Math.sin((2.0 * Math.PI * elapsed) / Math.max(1, dPer * 0.61803398875)) * (dp * 0.72);
           canvas.style.transform = `translate3d(${dx.toFixed(3)}vw, ${dy.toFixed(3)}vh, 0) scale(${overscan.toFixed(4)})`;
+          if (hud) hud.style.transform = `translate3d(${dx.toFixed(3)}vw, ${dy.toFixed(3)}vh, 0)`;
         }
       }
     }
@@ -583,6 +608,22 @@ public static class ShaderProfileBuilder
     } else {
       ensureOrbit();
     }
+  };
+
+  window.__mcUpdateNowPlaying = (info) => {
+    if (!document.body) return;
+    let hud = document.getElementById('__mc_now_playing');
+    if (!info || !info.visible || !info.text) {
+      if (hud) hud.style.opacity = '0';
+      return;
+    }
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.id = '__mc_now_playing';
+      document.body.appendChild(hud);
+    }
+    hud.textContent = String(info.text);
+    hud.style.opacity = '0.86';
   };
 
   window.__mcUpdateProtection = (patch) => {

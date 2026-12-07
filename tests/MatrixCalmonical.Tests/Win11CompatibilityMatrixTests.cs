@@ -1143,10 +1143,20 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Equal(MonitorPanelOverride.ForceOLED, cfg.MonitorOverrides["MON\\A"]);
         Assert.Equal(MonitorPanelOverride.ForceOLED, cfg.MonitorOverrides["MON\\B"]);
 
-        // Summary rows & FromConfig round-trip
+        // Summary rows & FromConfig round-trip (7 rows including Audio & Soundtrack)
+        customState.AudioChoiceId = "ytmusic_official";
+        customState.AudioReactiveRain = true;
+        customState.ShowNowPlayingHud = true;
+        DemoWizardCatalog.ApplyToConfig(customState, cfg, displays);
+        Assert.Equal(AudioSourceMode.OfficialCloudSoundtrack, cfg.AudioMode);
+        Assert.Equal(CloudMusicProvider.YouTubeMusic, cfg.CloudProvider);
+        Assert.True(cfg.AudioReactiveRain);
+        Assert.True(cfg.ShowNowPlayingHud);
+
         var summary = DemoWizardCatalog.BuildSummaryRows(customState, cfg);
-        Assert.Equal(6, summary.Count);
+        Assert.Equal(7, summary.Count);
         Assert.Contains(summary, r => r.Label == "Visual World" && r.Value.Contains("Beyond", StringComparison.Ordinal));
+        Assert.Contains(summary, r => r.Label == "Audio & Soundtrack" && r.Value.Contains("YouTube Music", StringComparison.Ordinal));
         Assert.Contains(summary, r => r.Label == "Monitor Sleep Timer" && r.Value.Contains("30 min", StringComparison.Ordinal));
 
         var recovered = DemoWizardState.FromConfig(cfg);
@@ -1154,5 +1164,201 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Equal("beyond", recovered.PresetId);
         Assert.Equal("amber_terminal", recovered.ColorId);
         Assert.Equal(30, recovered.BlankMinutes);
+        Assert.Equal("ytmusic_official", recovered.AudioChoiceId);
+        Assert.True(recovered.AudioReactiveRain);
+        Assert.True(recovered.ShowNowPlayingHud);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. v1.5.0 Audio, Official Matrix Soundtracks, Per-Mode Overrides & Input
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void OfficialSoundtrackCatalog_All16ModesPairDistinctlyAndAllowPerModeAndGlobalOverrides()
+    {
+        var cfg = new SaverConfig();
+        Assert.Equal(AudioSourceMode.Off, cfg.AudioMode);
+        Assert.True(cfg.RespectExistingAudio);
+        Assert.False(cfg.AudioReactiveRain);
+        Assert.False(cfg.ShowNowPlayingHud);
+
+        // Operator Calm vs Canonical resolves Clubbed to Death vs Spybreak!/1999 OST
+        var calmOp = OfficialSoundtrackCatalog.ResolveForMode(cfg, "operator");
+        Assert.Equal("matrix_1999_clubbed", calmOp.OfficialEntry.Id);
+        Assert.False(calmOp.IsOverridden);
+
+        cfg.BehaviorMode = SaverBehaviorMode.Canonical;
+        var canonOp = OfficialSoundtrackCatalog.ResolveForMode(cfg, "operator");
+        Assert.Equal("matrix_1999_spybreak_ost", canonOp.OfficialEntry.Id);
+
+        // Every one of the 16 canonical presets resolves valid Spotify & YouTube Music URIs and CC0 stems
+        foreach (var preset in SaverConfig.CanonicalPresets)
+        {
+            var resolved = OfficialSoundtrackCatalog.ResolveForMode(cfg, preset.Preset);
+            Assert.True(OfficialSoundtrackCatalog.IsAllowedSpotifyUri(resolved.EffectiveSpotifyUri));
+            Assert.True(OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(resolved.EffectiveYouTubeMusicUrl));
+            Assert.True(OfficialSoundtrackCatalog.IsAllowedYouTubeUrl(resolved.EffectiveYouTubeUrl));
+            Assert.StartsWith("audio/cc0_", resolved.EffectiveCc0Stem.RelativeBundleUrl, StringComparison.Ordinal);
+        }
+
+        // Per-mode override applies ONLY to the overridden preset
+        cfg.PresetMusicOverrides["detective_noir"] = new PresetMusicOverride
+        {
+            CatalogEntryId = "reloaded_chateau",
+            CustomSpotifyUri = "https://open.spotify.com/album/6RjA1eIgIas30qqvsu0X9W",
+            CustomYouTubeUrl = "https://www.youtube.com/watch?v=OwGuSPXPyX4",
+            Cc0StemId = "lobby_breakbeat"
+        };
+        var noirResolved = OfficialSoundtrackCatalog.ResolveForMode(cfg, "detective_noir");
+        Assert.True(noirResolved.IsOverridden);
+        Assert.Equal("reloaded_chateau", noirResolved.OfficialEntry.Id);
+        Assert.Equal("spotify:album:6RjA1eIgIas30qqvsu0X9W", noirResolved.EffectiveSpotifyUri);
+        Assert.Equal("https://music.youtube.com/watch?v=OwGuSPXPyX4", noirResolved.EffectiveYouTubeMusicUrl);
+        Assert.Equal("https://www.youtube.com/watch?v=OwGuSPXPyX4", noirResolved.EffectiveYouTubeUrl);
+        Assert.Equal("lobby_breakbeat", noirResolved.EffectiveCc0Stem.Id);
+
+        var beyondUnchanged = OfficialSoundtrackCatalog.ResolveForMode(cfg, "beyond");
+        Assert.False(beyondUnchanged.IsOverridden);
+        Assert.Equal("animatrix_beyond", beyondUnchanged.OfficialEntry.Id);
+
+        // Global lock overrides across all 16 modes
+        cfg.LockGlobalMusicSelection = true;
+        cfg.GlobalMusicOverride = new PresetMusicOverride { CatalogEntryId = "revolutions_neodammerung" };
+        Assert.Equal("revolutions_neodammerung", OfficialSoundtrackCatalog.ResolveForMode(cfg, "beyond").OfficialEntry.Id);
+        Assert.Equal("revolutions_neodammerung", OfficialSoundtrackCatalog.ResolveForMode(cfg, "detective_noir").OfficialEntry.Id);
+    }
+
+    [Theory]
+    [InlineData("spotify:album:5BofYSCt13mhMt4WkIJr7O", true)]
+    [InlineData("spotify:track:5xdcu6GzK7PhjKbkj7iuDZ", true)]
+    [InlineData("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", true)]
+    [InlineData("https://music.youtube.com/watch?v=OwGuSPXPyX4", true)]
+    [InlineData("https://www.youtube.com/playlist?list=PLgjDtL79oYmRgt9rNT1mRY6yhOtpTrNF0", true)]
+    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("cmd.exe /c whoami", false)]
+    [InlineData("http://open.spotify.com/album/5BofYSCt13mhMt4WkIJr7O", false)]
+    [InlineData("https://evil.example.com/watch?v=OwGuSPXPyX4", false)]
+    [InlineData("spotify:track:bad;rm -rf", false)]
+    public void OfficialSoundtrackCatalog_IsAllowedMusicUri_EnforcesStrictProtocolAndHostAllowlist(
+        string candidate,
+        bool expectedAllowed)
+    {
+        Assert.Equal(expectedAllowed, OfficialSoundtrackCatalog.IsAllowedMusicUri(candidate));
+    }
+
+    [Fact]
+    public void OfficialSoundtrackCatalog_OrderLocalTracksForPreset_PrioritizesModeMatchedTracksAndPersistsOverrides()
+    {
+        var files = new[]
+        {
+            @"C:\Music\Ambient\01_Random_Track.flac",
+            @"C:\Music\Matrix\04_Rob_Dougan_Clubbed_to_Death.flac",
+            @"C:\Music\Animatrix\09_Hands_Around_My_Throat_Death_In_Vegas.mp3"
+        };
+
+        var noirEntry = OfficialSoundtrackCatalog.GetDefaultEntryForPreset("detective_noir", SaverBehaviorMode.Calm);
+        var orderedNoir = OfficialSoundtrackCatalog.OrderLocalTracksForPreset(files, noirEntry, shuffleRemainder: false);
+        Assert.EndsWith("09_Hands_Around_My_Throat_Death_In_Vegas.mp3", orderedNoir[0], StringComparison.OrdinalIgnoreCase);
+
+        var opEntry = OfficialSoundtrackCatalog.GetDefaultEntryForPreset("operator", SaverBehaviorMode.Calm);
+        var orderedOp = OfficialSoundtrackCatalog.OrderLocalTracksForPreset(files, opEntry, shuffleRemainder: false);
+        Assert.EndsWith("04_Rob_Dougan_Clubbed_to_Death.flac", orderedOp[0], StringComparison.OrdinalIgnoreCase);
+
+        // SaverConfig JSON persistence & sanitization strips malicious custom URLs and preserves valid overrides
+        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_aud_cfg_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string path = Path.Combine(tempDir, "config.json");
+            var cfg = new SaverConfig
+            {
+                AudioMode = AudioSourceMode.OfficialCloudSoundtrack,
+                CloudProvider = CloudMusicProvider.YouTubeMusic,
+                AudioVolume = 1.8, // must clamp to 1.0
+                AudioReactivityStrength = -0.5 // must clamp to 0.10
+            };
+            cfg.PresetMusicOverrides["beyond"] = new PresetMusicOverride
+            {
+                CatalogEntryId = "reloaded_furious_angels",
+                CustomSpotifyUri = "file:///C:/Windows/System32/cmd.exe", // must be scrubbed
+                CustomYouTubeUrl = "https://music.youtube.com/watch?v=HaxHKd381u4"
+            };
+            cfg.PresetMusicOverrides["unknown_fake_preset"] = new PresetMusicOverride { CatalogEntryId = "reloaded_chateau" };
+            cfg.SaveToPath(path);
+
+            var reloaded = SaverConfig.LoadFromPath(path);
+            Assert.Equal(AudioSourceMode.OfficialCloudSoundtrack, reloaded.AudioMode);
+            Assert.Equal(CloudMusicProvider.YouTubeMusic, reloaded.CloudProvider);
+            Assert.Equal(1.0, reloaded.AudioVolume);
+            Assert.Equal(0.10, reloaded.AudioReactivityStrength);
+            Assert.False(reloaded.PresetMusicOverrides.ContainsKey("unknown_fake_preset"));
+            Assert.True(reloaded.PresetMusicOverrides.TryGetValue("beyond", out var bOv));
+            Assert.Equal("", bOv!.CustomSpotifyUri);
+            Assert.Equal("https://music.youtube.com/watch?v=HaxHKd381u4", bOv.CustomYouTubeUrl);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void InputExitHook_AndOledAudioBloomCaps_EnforceMediaKeyPassthroughSyntheticFilterAndBurnInSafety()
+    {
+        // Hardware Volume (0xAD..0xAF) and Media (0xB0..0xB3) virtual keys
+        for (uint vk = 0xAD; vk <= 0xB3; vk++)
+        {
+            Assert.True(InputExitHook.IsMediaOrVolumeVirtualKey(vk));
+            Assert.False(InputExitHook.ShouldTriggerKeyboardExit(vk, flags: 0u, elapsedMs: 5_000, allowMediaKeys: true));
+            Assert.True(InputExitHook.ShouldTriggerKeyboardExit(vk, flags: 0u, elapsedMs: 5_000, allowMediaKeys: false));
+        }
+
+        // Synthetic LLKHF_INJECTED (0x10) keystrokes must never wake the screensaver
+        Assert.False(InputExitHook.ShouldTriggerKeyboardExit(0x20u, flags: NativeWin32.LLKHF_INJECTED, elapsedMs: 5_000, allowMediaKeys: false));
+
+        // Physical Escape triggers exit immediately even at 0 ms grace period
+        Assert.True(InputExitHook.ShouldTriggerKeyboardExit(0x1Bu, flags: 0u, elapsedMs: 0, allowMediaKeys: true));
+        Assert.False(InputExitHook.ShouldTriggerKeyboardExit(0x20u, flags: 0u, elapsedMs: 500, allowMediaKeys: true));
+
+        // OLED beat-reactive bloom caps
+        var lcd = MakeDisplay(tech: PanelTech.LCD);
+        var oled = MakeDisplay(tech: PanelTech.OLED);
+        Assert.Equal(1.0, AudioSessionCoordinator.ComputeMaxAllowedBloom(lcd, "operator"));
+        Assert.Equal(0.22, AudioSessionCoordinator.ComputeMaxAllowedBloom(oled, "operator"));
+        Assert.Equal(0.30, AudioSessionCoordinator.ComputeMaxAllowedBloom(oled, "beyond"));
+    }
+
+    [Fact]
+    public void EmbeddedEngineBundle_Contains5Cc0OggStemsMcAudioJsAndCc0Dedication()
+    {
+        var asm = typeof(EngineExtractor).Assembly;
+        using var stream = asm.GetManifestResourceStream("MatrixCalmonical.Assets.EngineBundle.zip");
+        Assert.NotNull(stream);
+
+        using var archive = new ZipArchive(stream!, ZipArchiveMode.Read);
+        foreach (var stem in OfficialSoundtrackCatalog.Cc0Stems)
+        {
+            var entry = archive.GetEntry(stem.RelativeBundleUrl);
+            Assert.NotNull(entry);
+            Assert.True(entry!.Length > 100_000, $"Expected {stem.RelativeBundleUrl} > 100 KB, got {entry.Length}");
+        }
+
+        var mcAudioEntry = archive.GetEntry("js/mcAudio.js");
+        Assert.NotNull(mcAudioEntry);
+        using (var sr = new StreamReader(mcAudioEntry!.Open(), Encoding.UTF8))
+        {
+            string js = sr.ReadToEnd();
+            Assert.Contains("__mcConfigureAudio", js);
+            Assert.Contains("__mcUpdateAudioEnvelope", js);
+        }
+
+        var noticesEntry = archive.GetEntry("THIRD_PARTY_NOTICES.md");
+        Assert.NotNull(noticesEntry);
+        using (var sr = new StreamReader(noticesEntry!.Open(), Encoding.UTF8))
+        {
+            string notices = sr.ReadToEnd();
+            Assert.Contains("CC0 1.0 Universal", notices);
+        }
     }
 }

@@ -170,7 +170,8 @@ public static class ScreensaverRunner
         var uiContext = SynchronizationContext.Current;
         var forms = pool.Forms.ToList();
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var exitHook = new InputExitHook();
+        var audioCoordinator = new AudioSessionCoordinator(config, forms);
+        var exitHook = new InputExitHook(() => audioCoordinator.AllowMediaKeyPassthrough);
         var initGate = new SemaphoreSlim(1, 1);
         System.Windows.Forms.Timer? blankTimer = null;
 
@@ -197,6 +198,7 @@ public static class ScreensaverRunner
             Interlocked.Increment(ref initGeneration);
             try { blankTimer?.Stop(); blankTimer?.Dispose(); } catch { }
             try { exitHook.Dispose(); } catch { }
+            try { audioCoordinator.Dispose(); } catch { }
 
             if (eventsHooked)
             {
@@ -267,6 +269,7 @@ public static class ScreensaverRunner
                 }
 
                 await Task.WhenAll(attachTasks);
+                audioCoordinator.ApplyInitialMutePolicy();
             }
             catch
             {
@@ -321,11 +324,14 @@ public static class ScreensaverRunner
         foreach (var f in forms)
         {
             f.SessionConfig = config;
+            f.AllowMediaKeysPredicate = () => audioCoordinator.AllowMediaKeyPassthrough;
             f.UserInputDetected += inputHandler;
         }
 
         Cursor.Hide();
         cursorHidden = true;
+
+        _ = audioCoordinator.StartAsync();
 
         exitHook.ExitRequested += inputHandler;
         exitHook.Install();
@@ -402,6 +408,7 @@ public static class ScreensaverRunner
                 }
 
                 Volatile.Write(ref dpmsBlanked, 1);
+                try { audioCoordinator.PauseForDisplaySleep(); } catch { }
                 foreach (var f in forms)
                 {
                     f.PauseForDisplaySleep();
@@ -441,7 +448,8 @@ public static class ScreensaverRunner
         SynchronizationContext? uiContext = SynchronizationContext.Current;
         var currentPower = ShaderProfileBuilder.ResolvePowerProfile(config);
         var forms = new List<SaverForm>(displays.Count);
-        var exitHook = new InputExitHook();
+        AudioSessionCoordinator? audioCoordinator = null;
+        var exitHook = new InputExitHook(() => audioCoordinator?.AllowMediaKeyPassthrough == true);
         var initGate = new SemaphoreSlim(1, 1);
         System.Windows.Forms.Timer? blankTimer = null;
 
@@ -466,6 +474,7 @@ public static class ScreensaverRunner
             Interlocked.Increment(ref initGeneration);
             try { blankTimer?.Stop(); blankTimer?.Dispose(); } catch { }
             try { exitHook.Dispose(); } catch { }
+            try { audioCoordinator?.Dispose(); } catch { }
 
             if (eventsHooked)
             {
@@ -540,6 +549,7 @@ public static class ScreensaverRunner
                 }
 
                 await Task.WhenAll(attachTasks);
+                audioCoordinator?.ApplyInitialMutePolicy();
             }
             catch
             {
@@ -577,16 +587,23 @@ public static class ScreensaverRunner
         foreach (var display in displays)
         {
             var initialProfile = ShaderProfileBuilder.Build(config, display, currentPower);
-            var form = new SaverForm(engineDir, initialProfile) { SessionConfig = config };
+            var form = new SaverForm(engineDir, initialProfile)
+            {
+                SessionConfig = config,
+                AllowMediaKeysPredicate = () => audioCoordinator?.AllowMediaKeyPassthrough == true
+            };
             form.UserInputDetected += requestExit;
             forms.Add(form);
             form.Show();
         }
 
         uiContext ??= SynchronizationContext.Current;
+        audioCoordinator = new AudioSessionCoordinator(config, forms);
 
         Cursor.Hide();
         cursorHidden = true;
+
+        _ = audioCoordinator.StartAsync();
 
         exitHook.ExitRequested += requestExit;
         exitHook.Install();
@@ -671,6 +688,7 @@ public static class ScreensaverRunner
                 }
 
                 Volatile.Write(ref dpmsBlanked, 1);
+                try { audioCoordinator?.PauseForDisplaySleep(); } catch { }
                 foreach (var f in forms)
                 {
                     f.DisposeWebViewOnly();

@@ -5,13 +5,16 @@
 [![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCalmonical/MatrixCalmonical.csproj)
 [![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
 [![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.4.0-00C853.svg)](CHANGELOG.md)
+[![60fps Showcase](https://img.shields.io/badge/Interactive%20Gallery-64s%20Showcase%20%2B%2015s%20Hover%20Video-00E676.svg)](https://nonlinearsugar.github.io/MatrixCalmonical/)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.5.0-00C853.svg)](CHANGELOG.md)
 
-A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, and **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants.
+A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants, and an optional **Windows Core Audio & Official *Matrix* Soundtrack layer** (off by default).
 
-![MatrixCalmonical Live Digital Rain](docs/images/hero-operator.webp)
+[![Click to Play Full-Resolution 64-Second 60fps Showcase (All 16 Modes)](docs/images/hero-operator.webp)](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase)
 
-> **60fps Full-Resolution Video:** Watch the [**15-second 60fps H.264 Showcase Clip (`docs/video/matrixcalmonical-showcase-60fps.mp4`)**](docs/video/matrixcalmonical-showcase-60fps.mp4).
+> **▶ Play Full-Resolution 60fps Video (`64s` · All 16 Modes @ `4.0s` each, Ordered by Popularity):**
+> - [**Click here (or click the preview above) to play the full-resolution 64-second 60fps Showcase immediately in your browser**](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase) *(with clickable chapter jumps for all 16 modes)*.
+> - [**Open the Interactive 16-Mode Hover-Video Gallery (`15 seconds` of 60fps video per mode on mouseover)**](https://nonlinearsugar.github.io/MatrixCalmonical/#presets).
 
 ---
 
@@ -21,10 +24,11 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 - **Zero background daemon:** Packaged as a single portable `.scr` file. Nothing runs in the system tray or background when the screensaver or Settings window is closed.
 - **Calm by default, 1:1 Canonical on demand:** Ships in **Calm Ambient** mode for peaceful everyday screensaver viewing, with a prominent toggle at the top of Settings to switch instantly to **Canonical (1:1 Film / Upstream)** speeds, density, and CRT bloom.
-- **Guided Interactive Demo & Setup Wizard:** First launch asks how you want to start — launch a **6-step auto-rotating live GPU showcase** to dial in pacing, film/*Animatrix* world, scale/glow, color/alphabet, and OLED/sleep policy effortlessly, apply **Full Recommended Defaults** in one click, or jump straight to **Full Manual** sliders (and re-open `✦ Demo & Wizard` anytime).
+- **Guided 7-Step Interactive Demo & Setup Wizard:** First launch asks how you want to start — launch a **7-step auto-rotating live GPU showcase** to dial in pacing, film/*Animatrix* world, scale/glow, color/alphabet, OLED/sleep policy, and mode-matched official *Matrix* music effortlessly, apply **Full Recommended Defaults** in one click, or jump straight to **Full Manual** sliders (and re-open `✦ Demo & Wizard` anytime).
+- **Mode-Matched Official *Matrix* & *Animatrix* Soundtracks (Off by Default):** Silent out of the box, primary monitor only, and backed by Windows Core Audio so it never interrupts existing audio. Opt in to pair every mode automatically with its official release on **Spotify** or **YouTube Music** (with per-mode custom overrides), a **5-track `CC0 1.0` offline suite**, a **`0 KB` procedural mainframe synth**, **local BYOA `.flac`/`.mp3` folders**, and **OLED-safe `WASAPI Loopback` beat-reactive rain**.
 - **Automatic per-monitor OLED protection:** Reads DisplayID 2.x, EDID, and DXGI HDR hardware telemetry on every display — keeping Mini-LED/IPS/VA monitors at full brightness while applying irrational Lissajous pixel-orbiting (2D), volumetric camera drift (3D), and calibrated SDR/HDR luminance caps on OLED panels.
 - **Built for 120Hz+ & mixed-DPI ultrawides:** Locks every display to its native refresh rate without secondary-monitor frame throttling, calibrating glyph sizes uniformly across 16:9 laptops, 21:9 ultrawides, and 32:9 super-ultrawides.
-- **100% offline & zero telemetry:** Every shader, MSDF font atlas, texture, and JS library is embedded inside the `.scr` binary with Chromium network subsystems disabled.
+- **100% offline & zero telemetry:** Every shader, MSDF font atlas, texture, CC0 audio stem, and JS library is embedded inside the `.scr` binary with Chromium network subsystems disabled.
 
 ---
 
@@ -49,9 +53,9 @@ On first launch — or anytime via the prominent **`✦ Demo & Wizard`** buttons
 ![MatrixCalmonical Interactive Demo & Setup Wizard](docs/images/wizard-demo.png)
 
 - **First-Launch Choice (Non-Mandatory):** Asks how you want to proceed on day one — launch the **Guided Demo & Setup Wizard**, apply **Full Recommended Defaults** immediately, or jump straight to **Full Manual** controls. Inside the wizard, **Use Full Defaults** and **Cancel → Full Manual** remain one click away at the top of every step.
-- **6-Step Live GPU Turntable:** Automatically cycles options every `3.6s` on the live GPU preview (`1 · Pacing & Energy` → `2 · Film & Animatrix World` → `3 · Scale, Density & Glow` → `4 · Color Signature & Alphabet` → `5 · OLED Protection, Power & Sleep` → `6 · Summary & Registration`). Clicking any option card locks your choice on that step while keeping previous steps composed live.
+- **7-Step Live GPU Turntable:** Automatically cycles options every `3.6s` on the live GPU preview (`1 · Pacing & Energy` → `2 · Film & Animatrix World` → `3 · Scale, Density & Glow` → `4 · Color Signature & Alphabet` → `5 · OLED Protection, Power & Sleep` → `6 · Audio, Official Soundtracks & Beat-Sync` → `7 · Summary & Registration`). Clicking any option card locks your choice on that step while keeping previous steps composed live.
 
-Prefer full granular control? The **Full Manual Settings Studio** gives you instant sliders, per-monitor overrides, and the top-level **Calm vs. Canonical** switch:
+Prefer full granular control? The **Full Manual Settings Studio** gives you instant sliders, per-mode official soundtrack overrides, live `🔊 Audition`, per-monitor panel controls, and the top-level **Calm vs. Canonical** switch:
 
 ![MatrixCalmonical Settings UI](docs/images/settings-ui.png)
 
@@ -61,40 +65,41 @@ Prefer full granular control? The **Full Manual Settings Studio** gives you inst
 
 ---
 
-## Visual Presets Gallery (16 Included)
+## Audio, Official *Matrix* Soundtracks & Beat-Reactive Rain (`v1.5.0`)
 
-### Core Film Trilogy & *Resurrections*
+Audio is **Off (Muted) by default**, runs **only on your primary monitor** (`CoreWebView2.IsMuted = true` across all secondary monitors), and uses **Windows Core Audio (`mmdevapi.dll`)** to check `IAudioMeterInformation` before launch — staying completely silent if another app, call, or media player is already playing audio.
 
-| *The Matrix* (1999) — `operator` | *The Matrix Reloaded* (2003) — `classic` |
+- **Official *Matrix* & *Animatrix* Soundtracks (Spotify & YouTube Music):** Hooks verified official soundtrack releases out of the box using your own signed-in **Spotify Desktop** client or **YouTube Music** browser session (launched in a lowered background `--app` window and closed cleanly via `HWND` tracking + Windows `SMTC` pause on wake — zero OAuth keys or bundled copyrighted tracks).
+- **Per-Mode Music Pairing + User Override:** Every one of the **16 visual modes** targets its own signature *Matrix* or *Animatrix* cue by default (*Clubbed to Death* / *Spybreak!* on `operator`, *Session* on `classic`, *Mona Lisa Overdrive* on `3d`, *Navras* on `megacity`, *Supermoves* on `second_renaissance`, *Masters of the Universe* on `beyond`, *Hands Around My Throat* on `detective_noir`, *Chateau* on `nightmare`, *Furious Angels* on `palimpsest`, *Neodämmerung* on `twilight`, etc.), with per-mode dropdown/URL overrides and automatic `4.0s` offline fallback (`Local BYOA` → `Mode-Matched CC0 Stem`).
+- **Offline Audio Layers Included:**
+  - **Bundled 5-Track `CC0 1.0` Matrix Suite:** Five gapless stereo Ogg loops (*1999 Lobby Big-Beat*, *Reloaded Cyber-Techno*, *Dark Symphonic Brass & Timpani*, *Animatrix Floating Ambient*, and *Watanabe Cyber-Noir Trip-Hop*) matched automatically to each mode.
+  - **Procedural Matrix Mainframe Synth (`0 KB`):** Real-time Web Audio generative CRT hum, E-Phrygian drone, data-stream ticks, and *Nightmare* procedural thunder.
+  - **Bring-Your-Own Local Folder / File (`BYOA`):** Plays local `.flac`, `.mp3`, `.wav`, `.ogg`, `.m4a`, or `.wma` libraries with smooth cosine fade-in and mode-matched filename prioritization.
+- **OLED-Safe `WASAPI Loopback` Beat-Sync & Orbiting CRT HUD:** Optional 30 Hz `AUDCLNT_STREAMFLAGS_LOOPBACK` envelope pulses `rippleIntensity`, `bloomStrength` (clamped to `<= 0.22` / `<= 0.30` on OLED displays), and `cycleSpeed` to any playing music, alongside an optional Lissajous-orbiting `"NOW PLAYING"` terminal ticker and hardware Volume/Media key passthrough.
+
+---
+
+## Visual Presets Gallery (All 16 Modes — Ordered by Popularity)
+
+> **▶ Hover-to-Play `15s` 60fps Video Per Mode:** GitHub disables `<video>` hover scripts inside Markdown READMEs — open the [**Interactive Visual Presets Gallery (`nonlinearsugar.github.io/MatrixCalmonical/#presets`)**](https://nonlinearsugar.github.io/MatrixCalmonical/#presets) to play **15 seconds of live 60fps GPU video whenever you mouse over any screenshot**, or click any preset card below to jump straight to its live 15-second video!
+
+| `#1` *The Matrix* (1999) — `operator` | `#2` *The Matrix Reloaded* (2003) — `classic` |
 | :---: | :---: |
-| ![Operator 1999](docs/images/preview-operator.png) | ![Reloaded Classic](docs/images/preview-classic.png) |
-| ***The Matrix Reloaded* (2003) — `3d`** | ***The Matrix Revolutions* (2003) — `megacity`** |
-| ![Reloaded 3D](docs/images/preview-3d.png) | ![Revolutions Megacity](docs/images/preview-megacity.png) |
-| ***The Matrix Resurrections* (2021) — `resurrections`** | **Older Matrix Lore — `paradise`** |
-| ![Resurrections 2021](docs/images/preview-resurrections.png) | ![Paradise Matrix](docs/images/preview-paradise.png) |
-
-### *The Animatrix* (2003) & Architect's Lore Collection
-
-| *The Second Renaissance* — `second_renaissance` | *Beyond* (Haunted Glitch) — `beyond` |
-| :---: | :---: |
-| ![Second Renaissance](docs/images/preview-second_renaissance.png) | ![Beyond](docs/images/preview-beyond.png) |
-| ***A Detective Story* — `detective_noir`** | **Older Matrix Lore — `nightmare`** |
-| ![Detective Noir](docs/images/preview-detective_noir.png) | ![Nightmare Matrix](docs/images/preview-nightmare.png) |
-
-<details>
-<summary><strong>View 6 Additional Upstream &amp; 3D Character Variants (<code>trinity</code>, <code>morpheus</code>, <code>bugs</code>, <code>palimpsest</code>, <code>twilight</code>, <code>neomatrixology</code>)</strong></summary>
-
-<br>
-
-| *Resurrections* 3D — `trinity` | *Resurrections* 3D — `morpheus` |
-| :---: | :---: |
-| ![Trinity 3D](docs/images/preview-trinity.png) | ![Morpheus 3D](docs/images/preview-morpheus.png) |
-| ***Resurrections* 3D — `bugs`** | **Upstream Variant — `palimpsest` (*Furious Angels*)** |
-| ![Bugs 3D](docs/images/preview-bugs.png) | ![Palimpsest](docs/images/preview-palimpsest.png) |
-| **Upstream Variant — `twilight`** | **Upstream Variant — `neomatrixology`** |
-| ![Twilight](docs/images/preview-twilight.png) | ![NeoMatrixology](docs/images/preview-neomatrixology.png) |
-
-</details>
+| [![Operator 1999 — Click for 15s 60fps Video](docs/images/preview-operator.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-operator) | [![Reloaded Classic — Click for 15s 60fps Video](docs/images/preview-classic.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-classic) |
+| **`#3` *The Matrix Reloaded* (2003) — `3d`** | **`#4` *The Matrix Resurrections* (2021) — `resurrections`** |
+| [![Reloaded 3D — Click for 15s 60fps Video](docs/images/preview-3d.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-3d) | [![Resurrections 2021 — Click for 15s 60fps Video](docs/images/preview-resurrections.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-resurrections) |
+| **`#5` *The Matrix Revolutions* (2003) — `megacity`** | **`#6` *The Animatrix* — *Beyond* (`beyond`)** |
+| [![Revolutions Megacity — Click for 15s 60fps Video](docs/images/preview-megacity.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-megacity) | [![Animatrix Beyond — Click for 15s 60fps Video](docs/images/preview-beyond.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-beyond) |
+| **`#7` *The Animatrix* — *Second Renaissance* (`second_renaissance`)** | **`#8` *The Animatrix* — *A Detective Story* (`detective_noir`)** |
+| [![Second Renaissance — Click for 15s 60fps Video](docs/images/preview-second_renaissance.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-second_renaissance) | [![Detective Noir — Click for 15s 60fps Video](docs/images/preview-detective_noir.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-detective_noir) |
+| **`#9` *Resurrections* 3D — `trinity`** | **`#10` *Resurrections* 3D — `morpheus`** |
+| [![Trinity 3D — Click for 15s 60fps Video](docs/images/preview-trinity.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-trinity) | [![Morpheus 3D — Click for 15s 60fps Video](docs/images/preview-morpheus.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-morpheus) |
+| **`#11` *Resurrections* 3D — `bugs`** | **`#12` Architect's Lore — `nightmare`** |
+| [![Bugs 3D — Click for 15s 60fps Video](docs/images/preview-bugs.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-bugs) | [![Nightmare Matrix — Click for 15s 60fps Video](docs/images/preview-nightmare.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-nightmare) |
+| **`#13` Architect's Lore — `paradise`** | **`#14` Upstream Variant — `twilight`** |
+| [![Paradise Matrix — Click for 15s 60fps Video](docs/images/preview-paradise.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-paradise) | [![Twilight — Click for 15s 60fps Video](docs/images/preview-twilight.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-twilight) |
+| **`#15` Upstream Variant — `palimpsest` (*Furious Angels*)** | **`#16` Upstream Variant — `neomatrixology`** |
+| [![Palimpsest — Click for 15s 60fps Video](docs/images/preview-palimpsest.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-palimpsest) | [![NeoMatrixology — Click for 15s 60fps Video](docs/images/preview-neomatrixology.png)](https://nonlinearsugar.github.io/MatrixCalmonical/#preset-neomatrixology) |
 
 ---
 
@@ -110,6 +115,12 @@ Run `.\MatrixCalmonical-win-x64.scr --uninstall` in PowerShell (or pick **None**
 <summary><strong>What happens on a mixed multi-monitor setup (e.g., one OLED + two IPS/VA/Mini-LED displays)?</strong></summary>
 
 `MatrixCalmonical` probes every connected monitor independently. Your LCD and Mini-LED displays run at full uncapped brightness (`LcdCanonical`), while your OLED display simultaneously runs pixel-orbiting (on 2D presets) or volumetric camera drift (on 3D presets) with calibrated SDR/HDR luminance and bloom caps. Every monitor can also be manually set to `Auto (Hardware)`, `Force OLED`, or `Force IPS-VA` in Settings.
+</details>
+
+<details>
+<summary><strong>How does Official Matrix Soundtrack playback work without bundled copyrighted tracks or API keys?</strong></summary>
+
+When you opt into **Official Matrix Soundtracks** in Settings (or Step 6 of the Wizard), `MatrixCalmonical` pairs each of the 16 modes with its official release on **Spotify** (`spotify:album:` / `spotify:track:`) or **YouTube Music** (`https://music.youtube.com/watch?...`) and delegates playback directly to your own signed-in Spotify Desktop app or browser (`--app` window, closed automatically when the screensaver exits). If you're offline or signed out, it falls back automatically within `4.0s` to your local BYOA folder or the mode-matched `CC0 1.0` stem.
 </details>
 
 <details>
@@ -140,28 +151,28 @@ Each active `HMONITOR` is correlated across `EnumDisplayMonitors`, `QueryDisplay
 | Detected Panel | Active Preset Type | Geometry & Motion | Luminance & Glow Safeguards |
 | :--- | :--- | :--- | :--- |
 | **LCD / IPS / VA / Mini-LED** | Any 2D or 3D preset | Canonical 2D/polar/slanted grid or 3D perspective | Uncapped brightness (`Gain 1.00`), anti-banding dither |
-| **OLED** | `operator` (1999) | Canonical 2D grid + square ripples + irrational Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `75`-nit HDR cap (or `0.52` sRGB gain), `bloomStrength <= 0.22` |
-| **OLED** | Other 2D / Polar presets (`classic`, `megacity`, `resurrections`, *Animatrix*, `nightmare`, `paradise`, etc.) | Canonical 2D / polar / slanted geometry + Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
-| **OLED** | 3D Volumetric presets (`3d`, `trinity`, `morpheus`, `bugs`) | 3D volumetric perspective + irrational camera drift (`±2.4%` over `240s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` |
+| **OLED** | `operator` (1999) | Canonical 2D grid + square ripples + irrational Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `75`-nit HDR cap (or `0.52` sRGB gain), `bloomStrength <= 0.22` (including WASAPI beat-sync) |
+| **OLED** | Other 2D / Polar presets (`classic`, `megacity`, `resurrections`, *Animatrix*, `nightmare`, `paradise`, etc.) | Canonical 2D / polar / slanted geometry + Lissajous pixel-orbit (`±28px` X / `±20px` Y / `180s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` (including WASAPI beat-sync) |
+| **OLED** | 3D Volumetric presets (`3d`, `trinity`, `morpheus`, `bugs`) | 3D volumetric perspective + irrational camera drift (`±2.4%` over `240s`) | `100`-nit HDR cap (or `0.68` sRGB gain), `bloomStrength <= 0.30` (including WASAPI beat-sync) |
 
 ### 2. Power Profiles, Multi-Monitor VSync & DPMS Sleep
 
 - **Shared Per-Profile GPU Environment:** All monitor surfaces share a single `CoreWebView2Environment` with `--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows` so Windows/Chromium never throttles secondary 120Hz–240Hz monitors.
 - **AC / Battery Power Modes:** `Auto` tracks `SystemEvents.PowerModeChanged` live (`Performance` on AC = high-perf dGPU, native Hz, `1.0x` scale; `Efficiency` on Battery = low-power iGPU, `min(45, Hz)` FPS cap, `0.60x` scale).
-- **Hardware DPMS Timer:** Optional `BlankAfterMinutes` disposes active GPU contexts and sends `SC_MONITORPOWER = 2` so monitors enter hardware sleep cleanly.
+- **Hardware DPMS Timer:** Optional `BlankAfterMinutes` pauses audio, disposes active GPU contexts, and sends `SC_MONITORPOWER = 2` so monitors enter hardware sleep cleanly.
 
 ### 3. Command-Line Switches
 
 | Command | Description |
 | :--- | :--- |
 | `MatrixCalmonical.scr /c` *(or double-click)* | Opens the live GPU Configuration & Preview studio (shows onboarding chooser on first run) |
-| `MatrixCalmonical.scr --wizard` *(or `--demo`)* | Opens Settings directly into the 6-step auto-rotating Interactive Demo & Setup Wizard |
+| `MatrixCalmonical.scr --wizard` *(or `--demo`)* | Opens Settings directly into the 7-step auto-rotating Interactive Demo & Setup Wizard |
 | `MatrixCalmonical.scr /s [--simulate-oled]` | Launches fullscreen multi-monitor screensaver mode |
 | `MatrixCalmonical.scr /p <HWND>` | Embeds lightweight DPI-aware GDI+ preview inside `desk.cpl` |
 | `MatrixCalmonical.scr --install` | Registers `.scr` in `HKCU\Control Panel\Desktop` (zero UAC) |
 | `MatrixCalmonical.scr --uninstall` | Unregisters current-user Windows screensaver integration |
 | `MatrixCalmonical.scr --version` *(or `-v`)* | Prints version string and exits (`0`) |
-| `MatrixCalmonical.scr --self-test [--simulate-oled]` | Runs headless JSON diagnostics (bundle integrity, display probing, offscreen WebGL pixel readback, hot-swap & WPF UI checks) |
+| `MatrixCalmonical.scr --self-test [--simulate-oled]` | Runs headless JSON diagnostics (bundle integrity, display probing, offscreen WebGL pixel readback, hot-swap, audio hooks & 7-step WPF UI checks) |
 
 ### 4. Cryptographic Verification & Security
 
@@ -180,7 +191,7 @@ gh attestation verify .\MatrixCalmonical-win-x64.scr --repo nonlinearsugar/Matri
 
 ## Building from Source
 
-Requires the **.NET 10 SDK** (`net10.0-windows`) on Windows 11:
+Requires the **.NET 10 SDK** (`net10.0-windows10.0.19041.0`) on Windows 11:
 
 ```powershell
 # 1. Clone Rezmason/matrix at the pinned audited commit
@@ -211,7 +222,7 @@ Get-Content self-test.json
 
 ## License & Upstream Attribution
 
-`MatrixCalmonical` is released under the [MIT License](LICENSE). See [CHANGELOG.md](CHANGELOG.md) for version history.
+`MatrixCalmonical` is released under the [MIT License](LICENSE). The 5 bundled procedural Ogg Vorbis audio stems (`src/MatrixCalmonical/Assets/Cc0Audio/cc0_*.ogg`) are dedicated to the public domain under [**CC0 1.0 Universal**](https://creativecommons.org/publicdomain/zero/1.0/). See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 This project gratefully bundles and attributes the following MIT-licensed upstream software (full license texts in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and inside Settings → **MIT Credits**):
 - [**Rezmason/matrix**](https://github.com/Rezmason/matrix) — Jeremy Sachs (`Copyright (c) 2018 Rezmason`, MIT)
