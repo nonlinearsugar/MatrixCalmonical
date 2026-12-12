@@ -28,6 +28,9 @@ internal static class UnixDesktopInstaller
     public static string GetMacAppBundlePath(string? homeOverride = null) =>
         Path.Combine(homeOverride ?? GetUserHomeDirectory(), "Applications", "MatrixCalmonical.app");
 
+    public static string GetMacIdleLaunchAgentPath(string? homeOverride = null) =>
+        Path.Combine(homeOverride ?? GetUserHomeDirectory(), "Library", "LaunchAgents", "io.github.nonlinearsugar.matrixcalmonical.idle.plist");
+
     public static bool IsInstalledForCurrentUser(string? homeOverride = null, bool? forceMacOs = null)
     {
         bool isMac = forceMacOs ?? OperatingSystem.IsMacOS();
@@ -61,6 +64,7 @@ internal static class UnixDesktopInstaller
 
             if (isMac)
             {
+                UninstallMacIdleLaunchAgent(home);
                 string appDir = GetMacAppBundlePath(home);
                 string contentsDir = Path.Combine(appDir, "Contents");
                 string macOsDir = Path.Combine(contentsDir, "MacOS");
@@ -128,6 +132,7 @@ internal static class UnixDesktopInstaller
 
             if (isMac)
             {
+                UninstallMacIdleLaunchAgent(home);
                 string appDir = GetMacAppBundlePath(home);
                 if (Directory.Exists(appDir))
                 {
@@ -210,6 +215,114 @@ internal static class UnixDesktopInstaller
             Categories=Settings;DesktopSettings;Utility;
             Keywords=Matrix;Screensaver;OLED;Settings;
             """;
+    }
+
+    public static UnixInstallResult InstallMacIdleLaunchAgent(
+        int idleMinutes,
+        string? homeOverride = null,
+        string? cliExeOverride = null)
+    {
+        try
+        {
+            int clampedMin = Math.Clamp(idleMinutes, 1, 240);
+            string home = homeOverride ?? GetUserHomeDirectory();
+            string cliPath = !string.IsNullOrWhiteSpace(cliExeOverride)
+                ? cliExeOverride
+                : GetCanonicalCliPath(home);
+
+            if (!File.Exists(cliPath))
+            {
+                var baseRes = InstallCurrentUser(homeOverride: home, forceMacOs: true);
+                if (!baseRes.Success)
+                {
+                    return baseRes;
+                }
+            }
+
+            string plistPath = GetMacIdleLaunchAgentPath(home);
+            Directory.CreateDirectory(Path.GetDirectoryName(plistPath)!);
+            File.WriteAllText(plistPath, BuildMacIdleLaunchAgentPlist(cliPath, clampedMin), new UTF8Encoding(false));
+
+            if (OperatingSystem.IsMacOS())
+            {
+                TryRunLaunchCtl($"unload \"{plistPath}\"");
+                TryRunLaunchCtl($"load -w \"{plistPath}\"");
+            }
+
+            return new UnixInstallResult(
+                true,
+                $"Installed macOS idle LaunchAgent ({clampedMin} min) at {plistPath}",
+                plistPath);
+        }
+        catch (Exception ex)
+        {
+            return new UnixInstallResult(false, $"Failed to install macOS idle LaunchAgent: {ex.Message}", null);
+        }
+    }
+
+    public static UnixInstallResult UninstallMacIdleLaunchAgent(string? homeOverride = null)
+    {
+        try
+        {
+            string plistPath = GetMacIdleLaunchAgentPath(homeOverride);
+            if (File.Exists(plistPath))
+            {
+                if (OperatingSystem.IsMacOS())
+                {
+                    TryRunLaunchCtl($"unload \"{plistPath}\"");
+                }
+                try { File.Delete(plistPath); } catch { }
+            }
+            return new UnixInstallResult(true, "Removed macOS idle LaunchAgent.", null);
+        }
+        catch (Exception ex)
+        {
+            return new UnixInstallResult(false, $"Failed to remove macOS idle LaunchAgent: {ex.Message}", null);
+        }
+    }
+
+    internal static string BuildMacIdleLaunchAgentPlist(string cliPath, int idleMinutes) => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Label</key>
+            <string>io.github.nonlinearsugar.matrixcalmonical.idle</string>
+            <key>ProgramArguments</key>
+            <array>
+                <string>{System.Security.SecurityElement.Escape(cliPath)}</string>
+                <string>--idle-check</string>
+                <string>{idleMinutes}</string>
+            </array>
+            <key>StartInterval</key>
+            <integer>30</integer>
+            <key>LimitLoadToSessionType</key>
+            <string>Aqua</string>
+            <key>ProcessType</key>
+            <string>Interactive</string>
+        </dict>
+        </plist>
+        """;
+
+    private static void TryRunLaunchCtl(string arguments)
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return;
+        }
+        try
+        {
+            var psi = new ProcessStartInfo("launchctl", arguments)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(2000);
+        }
+        catch { }
     }
 
     private static void CopyExecutableAtomic(string sourcePath, string targetPath)

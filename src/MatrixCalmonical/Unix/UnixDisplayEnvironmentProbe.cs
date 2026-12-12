@@ -1,11 +1,20 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace MatrixCalmonical;
+
+internal sealed record MacEdidRecord(
+    ushort VendorId,
+    ushort ProductId,
+    uint SerialNumber,
+    string? MonitorName,
+    byte[] RawEdid);
 
 internal sealed record ParsedUnixDisplay(
     string ConnectorName,
@@ -514,16 +523,162 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
     }
 
     // -------------------------------------------------------------------------
-    // macOS Hardware Probing (system_profiler SPDisplaysDataType -json fallback)
+    // macOS Hardware Probing (IOKit ioreg raw EDID/DisplayID 2.x + SPDisplaysDataType)
     // -------------------------------------------------------------------------
 
     private static List<ParsedUnixDisplay> ProbeMacDisplays()
     {
+        var edids = ProbeMacIoregEdids();
         string? json = RunQuickCommand("system_profiler", "SPDisplaysDataType -json", timeoutMs: 2500);
-        return string.IsNullOrWhiteSpace(json) ? [] : ParseMacSystemProfilerJson(json);
+        return string.IsNullOrWhiteSpace(json) ? [] : ParseMacSystemProfilerJson(json, edids);
     }
 
-    internal static List<ParsedUnixDisplay> ParseMacSystemProfilerJson(string json)
+    internal static List<MacEdidRecord> ProbeMacIoregEdids()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return [];
+        }
+
+        // Apple Silicon exposes raw EDID on AppleCLCD2 / DCPAVServiceProxy; Intel & TB bridges expose IODisplayConnect
+        var sb = new StringBuilder();
+        string? clcd = RunQuickCommand("ioreg", "-lw0 -r -c AppleCLCD2", timeoutMs: 1800);
+        if (!string.IsNullOrWhiteSpace(clcd)) sb.AppendLine(clcd);
+
+        string? iod = RunQuickCommand("ioreg", "-lw0 -r -c IODisplayConnect", timeoutMs: 1800);
+        if (!string.IsNullOrWhiteSpace(iod)) sb.AppendLine(iod);
+
+        return ParseMacIoregEdidOutput(sb.ToString());
+    }
+
+    internal static List<MacEdidRecord> ParseMacIoregEdidOutput(string? ioregText)
+    {
+        var records = new List<MacEdidRecord>();
+        if (string.IsNullOrWhiteSpace(ioregText))
+        {
+            return records;
+        }
+
+        var seenHex = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rx = new Regex("\"(?:IODisplayEDID|EDID)\"\\s*=\\s*<(?<hex>[0-9a-fA-F\\s]+)>", RegexOptions.Compiled);
+        foreach (Match m in rx.Matches(ioregText))
+        {
+            string cleanHex = Regex.Replace(m.Groups["hex"].Value, "\\s+", "");
+            if (cleanHex.Length < 256 || (cleanHex.Length % 2) != 0)
+            {
+                continue;
+            }
+            if (!cleanHex.StartsWith("00ffffffffffff00", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (!seenHex.Add(cleanHex))
+            {
+                continue;
+            }
+
+            byte[] raw;
+            try
+            {
+                raw = Convert.FromHexString(cleanHex);
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (raw.Length < 128)
+            {
+                continue;
+            }
+
+            ushort vendorId = BinaryPrimitives.ReadUInt16BigEndian(raw.AsSpan(8, 2));
+            ushort productId = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(10, 2));
+            uint serial = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(12, 4));
+            string? monName = PanelDetector.ParseEdidMonitorName(raw);
+            records.Add(new MacEdidRecord(vendorId, productId, serial, monName, raw));
+        }
+
+        return records;
+    }
+
+    internal static byte[]? MatchMacEdidRecord(
+        IReadOnlyList<MacEdidRecord>? edids,
+        uint? vendorId,
+        uint? productId,
+        uint? serialNumber,
+        string? displayName,
+        bool isBuiltin = false)
+    {
+        if (edids is null || edids.Count == 0 || isBuiltin)
+        {
+            return null;
+        }
+
+        if (vendorId is > 0 && productId is > 0)
+        {
+            if (serialNumber is > 0)
+            {
+                var exactSerial = edids.FirstOrDefault(e =>
+                    e.VendorId == (ushort)vendorId.Value &&
+                    e.ProductId == (ushort)productId.Value &&
+                    e.SerialNumber == serialNumber.Value);
+                if (exactSerial is not null)
+                {
+                    return exactSerial.RawEdid;
+                }
+            }
+
+            var exactModel = edids.FirstOrDefault(e =>
+                e.VendorId == (ushort)vendorId.Value &&
+                e.ProductId == (ushort)productId.Value);
+            if (exactModel is not null)
+            {
+                return exactModel.RawEdid;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            var byName = edids.FirstOrDefault(e =>
+                !string.IsNullOrWhiteSpace(e.MonitorName) &&
+                (displayName.Contains(e.MonitorName, StringComparison.OrdinalIgnoreCase) ||
+                 e.MonitorName.Contains(displayName, StringComparison.OrdinalIgnoreCase)));
+            if (byName is not null)
+            {
+                return byName.RawEdid;
+            }
+        }
+
+        if (edids.Count == 1 &&
+            (string.IsNullOrWhiteSpace(displayName) ||
+             (!displayName.Contains("Built-in", StringComparison.OrdinalIgnoreCase) &&
+              !displayName.Contains("Color LCD", StringComparison.OrdinalIgnoreCase) &&
+              !displayName.Contains("Liquid Retina", StringComparison.OrdinalIgnoreCase))))
+        {
+            return edids[0].RawEdid;
+        }
+
+        return null;
+    }
+
+    private static uint? TryParseHexOrDecUInt(JsonElement parent, string propName)
+    {
+        if (!parent.TryGetProperty(propName, out var el) || el.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+        string raw = (el.GetString() ?? "").Trim();
+        if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            return uint.TryParse(raw[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hv) ? hv : null;
+        }
+        return uint.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint dv) ? dv : null;
+    }
+
+    internal static List<ParsedUnixDisplay> ParseMacSystemProfilerJson(
+        string json,
+        IReadOnlyList<MacEdidRecord>? ioregEdids = null)
     {
         var results = new List<ParsedUnixDisplay>();
         if (string.IsNullOrWhiteSpace(json))
@@ -610,10 +765,20 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
                     bool hdr = d.TryGetProperty("spdisplays_hdr", out var hdrProp) &&
                                hdrProp.GetString()?.Contains("spdisplays_on", StringComparison.OrdinalIgnoreCase) == true;
 
+                    uint? spVendor = TryParseHexOrDecUInt(d, "_spdisplays_display-vendor-id");
+                    uint? spProd = TryParseHexOrDecUInt(d, "_spdisplays_display-product-id");
+                    uint? spSerial = TryParseHexOrDecUInt(d, "_spdisplays_display-serial-number");
+                    bool isBuiltin = d.TryGetProperty("spdisplays_connection_type", out var ctProp) &&
+                                     ctProp.GetString()?.Contains("internal", StringComparison.OrdinalIgnoreCase) == true;
+                    byte[]? matchedEdid = MatchMacEdidRecord(ioregEdids, spVendor, spProd, spSerial, name, isBuiltin);
+                    string? edidName = PanelDetector.ParseEdidMonitorName(matchedEdid);
+
                     // Apple Liquid Retina XDR panels are Mini-LED (not OLED); keep canonical full brightness unless user overrides
                     string friendly = name.Contains("Liquid Retina XDR", StringComparison.OrdinalIgnoreCase)
                         ? $"{name} Mini-LED"
-                        : name;
+                        : (!string.IsNullOrWhiteSpace(edidName) && !name.Contains(edidName, StringComparison.OrdinalIgnoreCase)
+                            ? $"{name} ({edidName})"
+                            : name);
 
                     int idx = results.Count + 1;
                     results.Add(new ParsedUnixDisplay(
@@ -624,7 +789,7 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
                         IsPrimary: isMain,
                         RefreshRateHz: Math.Round(hz, 2),
                         HdrActive: hdr,
-                        Edid: null));
+                        Edid: matchedEdid));
                     xCursor += physW;
                 }
             }

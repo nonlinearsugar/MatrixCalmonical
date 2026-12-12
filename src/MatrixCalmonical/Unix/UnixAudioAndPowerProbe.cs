@@ -252,4 +252,65 @@ internal static class UnixAudioAndPowerProbe
         uint displayId = getMain();
         return displayId != 0 && isAsleep(displayId) != 0;
     }
+
+    public static double GetSystemIdleSeconds()
+    {
+        try
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                return GetMacCoreGraphicsIdleSeconds();
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                return GetLinuxX11IdleSeconds();
+            }
+        }
+        catch { }
+        return 0.0;
+    }
+
+    private static unsafe double GetMacCoreGraphicsIdleSeconds()
+    {
+        if (!NativeLibrary.TryLoad(MacCoreGraphicsLib, out IntPtr lib))
+        {
+            return 0.0;
+        }
+        if (!NativeLibrary.TryGetExport(lib, "CGEventSourceSecondsSinceLastEventType", out IntPtr idleFn))
+        {
+            return 0.0;
+        }
+
+        // kCGEventSourceStateHIDSystemState = 1, kCGAnyInputEventType = ~0u (0xFFFFFFFF)
+        var fn = (delegate* unmanaged[Cdecl]<int, uint, double>)idleFn;
+        double sec = fn(1, 0xFFFFFFFFu);
+        return double.IsFinite(sec) && sec > 0.0 ? sec : 0.0;
+    }
+
+    private static double GetLinuxX11IdleSeconds()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return 0.0;
+        }
+        var psi = new ProcessStartInfo("xprintidle")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        using var proc = Process.Start(psi);
+        if (proc is not null)
+        {
+            string raw = proc.StandardOutput.ReadToEnd().Trim();
+            if (proc.WaitForExit(400) && proc.ExitCode == 0 &&
+                long.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long ms) &&
+                ms >= 0)
+            {
+                return ms / 1000.0;
+            }
+        }
+        return 0.0;
+    }
 }

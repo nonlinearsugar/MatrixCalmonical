@@ -45,10 +45,15 @@ internal static unsafe class MacAppKitHost
     private const ulong NSViewHeightSizable = 16;
 
     private static IntPtr _objcLib;
+    private static IntPtr _cgLib;
     private static IntPtr _msgSendPtr;
     private static IntPtr _msgSendStretPtr;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _objcGetClass;
     private static delegate* unmanaged[Cdecl]<byte*, IntPtr> _selRegisterName;
+    private static delegate* unmanaged[Cdecl]<uint, uint> _cgDisplayVendorNumber;
+    private static delegate* unmanaged[Cdecl]<uint, uint> _cgDisplayModelNumber;
+    private static delegate* unmanaged[Cdecl]<uint, uint> _cgDisplaySerialNumber;
+    private static delegate* unmanaged[Cdecl]<uint, int> _cgDisplayIsBuiltin;
     private static bool _loaded;
     private static bool _appInitialized;
 
@@ -87,6 +92,18 @@ internal static unsafe class MacAppKitHost
         NativeLibrary.TryGetExport(_objcLib, "objc_msgSend_stret", out _msgSendStretPtr);
         _objcGetClass = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)getCls;
         _selRegisterName = (delegate* unmanaged[Cdecl]<byte*, IntPtr>)selReg;
+
+        if (NativeLibrary.TryLoad("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", out _cgLib))
+        {
+            if (NativeLibrary.TryGetExport(_cgLib, "CGDisplayVendorNumber", out IntPtr vn))
+                _cgDisplayVendorNumber = (delegate* unmanaged[Cdecl]<uint, uint>)vn;
+            if (NativeLibrary.TryGetExport(_cgLib, "CGDisplayModelNumber", out IntPtr mn))
+                _cgDisplayModelNumber = (delegate* unmanaged[Cdecl]<uint, uint>)mn;
+            if (NativeLibrary.TryGetExport(_cgLib, "CGDisplaySerialNumber", out IntPtr sn))
+                _cgDisplaySerialNumber = (delegate* unmanaged[Cdecl]<uint, uint>)sn;
+            if (NativeLibrary.TryGetExport(_cgLib, "CGDisplayIsBuiltin", out IntPtr bi))
+                _cgDisplayIsBuiltin = (delegate* unmanaged[Cdecl]<uint, int>)bi;
+        }
         return true;
     }
 
@@ -128,12 +145,14 @@ internal static unsafe class MacAppKitHost
 
         try
         {
+            var ioregEdids = UnixDisplayEnvironmentProbe.ProbeMacIoregEdids();
             IntPtr screensArr = SendPtr(Cls("NSScreen"), Sel("screens"));
             if (screensArr == IntPtr.Zero)
             {
                 return list;
             }
 
+            IntPtr screenNumberKey = CreateNSString("NSScreenNumber");
             nuint count = SendNUInt(screensArr, Sel("count"));
             for (nuint i = 0; i < count; i++)
             {
@@ -152,6 +171,40 @@ internal static unsafe class MacAppKitHost
                     !name.Contains("Mini-LED", StringComparison.OrdinalIgnoreCase))
                 {
                     name += " Mini-LED";
+                }
+
+                // Correlate NSScreen -> CGDirectDisplayID -> IOKit raw EDID (DisplayID 2.x Tag 0x21 + 0xFC model name)
+                uint? cgVendor = null, cgModel = null, cgSerial = null;
+                bool isBuiltin = name.Contains("Built-in", StringComparison.OrdinalIgnoreCase) ||
+                                 name.Contains("Liquid Retina XDR", StringComparison.OrdinalIgnoreCase);
+                IntPtr devDesc = SendPtr(scr, Sel("deviceDescription"));
+                if (devDesc != IntPtr.Zero)
+                {
+                    IntPtr numObj = SendPtr_Ptr(devDesc, Sel("objectForKey:"), screenNumberKey);
+                    if (numObj != IntPtr.Zero)
+                    {
+                        uint cgId = SendUInt(numObj, Sel("unsignedIntValue"));
+                        if (cgId != 0)
+                        {
+                            if (_cgDisplayIsBuiltin != null) isBuiltin = _cgDisplayIsBuiltin(cgId) != 0;
+                            if (_cgDisplayVendorNumber != null) cgVendor = _cgDisplayVendorNumber(cgId);
+                            if (_cgDisplayModelNumber != null) cgModel = _cgDisplayModelNumber(cgId);
+                            if (_cgDisplaySerialNumber != null) cgSerial = _cgDisplaySerialNumber(cgId);
+                        }
+                    }
+                }
+
+                byte[]? matchedEdid = UnixDisplayEnvironmentProbe.MatchMacEdidRecord(
+                    ioregEdids,
+                    cgVendor,
+                    cgModel,
+                    cgSerial,
+                    name,
+                    isBuiltin);
+                string? edidName = PanelDetector.ParseEdidMonitorName(matchedEdid);
+                if (!string.IsNullOrWhiteSpace(edidName) && !name.Contains(edidName, StringComparison.OrdinalIgnoreCase))
+                {
+                    name = $"{name} ({edidName})";
                 }
 
                 double edr = 1.0;
@@ -173,7 +226,7 @@ internal static unsafe class MacAppKitHost
                     IsPrimary: i == 0,
                     RefreshRateHz: hz,
                     HdrActive: double.IsFinite(edr) && edr > 1.08,
-                    Edid: null);
+                    Edid: matchedEdid);
 
                 list.Add(new MacScreenRecord(parsed, frame));
             }
@@ -656,6 +709,9 @@ internal static unsafe class MacAppKitHost
 
     private static nuint SendNUInt(IntPtr r, IntPtr s) =>
         ((delegate* unmanaged[Cdecl]<IntPtr, IntPtr, nuint>)_msgSendPtr)(r, s);
+
+    private static uint SendUInt(IntPtr r, IntPtr s) =>
+        ((delegate* unmanaged[Cdecl]<IntPtr, IntPtr, uint>)_msgSendPtr)(r, s);
 
     private static nint SendNInt(IntPtr r, IntPtr s) =>
         ((delegate* unmanaged[Cdecl]<IntPtr, IntPtr, nint>)_msgSendPtr)(r, s);

@@ -33,6 +33,9 @@ internal static class Program
         Preview,
         Install,
         Uninstall,
+        InstallIdle,
+        UninstallIdle,
+        IdleCheck,
         Version,
         Help
     }
@@ -43,7 +46,8 @@ internal static class Program
         bool SelfTest,
         bool SimulateOled,
         string? CapturePreviewsDir,
-        bool OpenWizard = false);
+        bool OpenWizard = false,
+        int IdleMinutes = 10);
 
     private static int Main(string[] args)
     {
@@ -61,6 +65,9 @@ internal static class Program
             LaunchMode.Help => RunCliHelp(),
             LaunchMode.Install => RunCliInstall(install: true),
             LaunchMode.Uninstall => RunCliInstall(install: false),
+            LaunchMode.InstallIdle => RunCliIdleAgent(install: true, parsed.IdleMinutes),
+            LaunchMode.UninstallIdle => RunCliIdleAgent(install: false, parsed.IdleMinutes),
+            LaunchMode.IdleCheck => RunCliIdleCheck(parsed.IdleMinutes),
             LaunchMode.Screensaver or LaunchMode.Preview => RunPlatformScreensaver(parsed.SimulateOled),
             _ => RunPlatformStudio(parsed.OpenWizard)
         };
@@ -72,6 +79,7 @@ internal static class Program
         bool selfTest = false;
         bool simulateOled = false;
         bool openWizard = false;
+        int idleMinutes = 10;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -109,6 +117,31 @@ internal static class Program
                 mode = LaunchMode.Uninstall;
                 continue;
             }
+            if (lower == "--install-idle")
+            {
+                mode = LaunchMode.InstallIdle;
+                if (i + 1 < args.Length && int.TryParse(args[i + 1], out int mins) && mins > 0)
+                {
+                    idleMinutes = Math.Clamp(mins, 1, 240);
+                    i++;
+                }
+                continue;
+            }
+            if (lower == "--uninstall-idle")
+            {
+                mode = LaunchMode.UninstallIdle;
+                continue;
+            }
+            if (lower == "--idle-check")
+            {
+                mode = LaunchMode.IdleCheck;
+                if (i + 1 < args.Length && int.TryParse(args[i + 1], out int mins) && mins > 0)
+                {
+                    idleMinutes = Math.Clamp(mins, 1, 240);
+                    i++;
+                }
+                continue;
+            }
             if (lower is "--version" or "-v")
             {
                 mode = LaunchMode.Version;
@@ -136,7 +169,7 @@ internal static class Program
             }
         }
 
-        return new ParsedArgs(mode, IntPtr.Zero, selfTest, simulateOled, null, openWizard);
+        return new ParsedArgs(mode, IntPtr.Zero, selfTest, simulateOled, null, openWizard, idleMinutes);
     }
 
     private static int RunCliVersion()
@@ -161,6 +194,8 @@ internal static class Program
               matrixcalmonical --screensaver (-s) Launch fullscreen multi-monitor GPU screensaver
               matrixcalmonical --simulate-oled -s Launch fullscreen with simulated OLED protection
               matrixcalmonical --install          Install MatrixCalmonical.app (macOS) or ~/.local/bin + .desktop (Linux)
+              matrixcalmonical --install-idle [m] Install zero-daemon macOS LaunchAgent to start after m idle minutes (default 10)
+              matrixcalmonical --uninstall-idle   Remove macOS idle LaunchAgent
               matrixcalmonical --uninstall        Remove user-level installation
               matrixcalmonical --self-test        Run automated engine, 16-preset, Studio API & WebGL verification
               matrixcalmonical --version (-v)     Print version
@@ -175,6 +210,29 @@ internal static class Program
             : UnixDesktopInstaller.UninstallCurrentUser();
         Console.WriteLine(res.Message);
         return res.Success ? 0 : 1;
+    }
+
+    private static int RunCliIdleAgent(bool install, int idleMinutes)
+    {
+        var res = install
+            ? UnixDesktopInstaller.InstallMacIdleLaunchAgent(idleMinutes)
+            : UnixDesktopInstaller.UninstallMacIdleLaunchAgent();
+        Console.WriteLine(res.Message);
+        return res.Success ? 0 : 1;
+    }
+
+    private static int RunCliIdleCheck(int idleMinutes)
+    {
+        if (UnixAudioAndPowerProbe.AreDisplaysAsleep())
+        {
+            return 0;
+        }
+        double idleSec = UnixAudioAndPowerProbe.GetSystemIdleSeconds();
+        if (idleSec < Math.Clamp(idleMinutes, 1, 240) * 60.0)
+        {
+            return 0;
+        }
+        return RunPlatformScreensaver(simulateOled: false);
     }
 
     private static int RunPlatformScreensaver(bool simulateOled)

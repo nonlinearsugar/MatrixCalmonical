@@ -2573,4 +2573,115 @@ public sealed class Win11CompatibilityMatrixTests
             try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void Cycle3_MacIoregEdidDisplayIdCorrelationAndIdleLaunchAgent_DetectsExternalOledWhileKeepingInternalMiniLedLcd()
+    {
+        // Build a 256-byte EDID + DisplayID 2.x Tag 0x21 OLED block for Vendor 0x1E6D, Product 0x7709, Serial 0x01020304
+        // Notice the monitor name "Studio Ext 27" intentionally omits "OLED" so only raw DisplayID 2.x Tag 0x21 can detect OLED!
+        byte[] oledEdid = new byte[256];
+        new byte[] { 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00 }.CopyTo(oledEdid, 0);
+        BinaryPrimitives.WriteUInt16BigEndian(oledEdid.AsSpan(8, 2), 0x1E6D);
+        BinaryPrimitives.WriteUInt16LittleEndian(oledEdid.AsSpan(10, 2), 0x7709);
+        BinaryPrimitives.WriteUInt32LittleEndian(oledEdid.AsSpan(12, 4), 0x01020304u);
+        oledEdid[126] = 1; // 1 extension block
+
+        // Descriptor 1 (offset 54): 0xFC Monitor Name "Studio Ext 27"
+        oledEdid[54] = 0; oledEdid[55] = 0; oledEdid[56] = 0; oledEdid[57] = 0xFC; oledEdid[58] = 0;
+        Encoding.ASCII.GetBytes("Studio Ext 27").CopyTo(oledEdid, 59);
+
+        // Extension block at 128: DisplayID 2.0 (0x70) -> Data Block Tag 0x21 -> byte 27 bits [6:4] = 0x02 (OLED)
+        int ext = 128;
+        oledEdid[ext] = 0x70;
+        oledEdid[ext + 1] = 0x20;
+        oledEdid[ext + 2] = 32;
+        int pos = ext + 5;
+        oledEdid[pos] = 0x21;
+        oledEdid[pos + 2] = 28;
+        oledEdid[pos + 30] = 0x20; // 0x02 << 4 = OLED
+
+        string hex = Convert.ToHexString(oledEdid).ToLowerInvariant();
+        string fakeIoreg = $$"""
+            +-o AppleCLCD2  <class AppleCLCD2, id 0x1000008a2>
+              {
+                "EDID" = <{{hex}}>
+              }
+            """;
+
+        var parsedEdids = UnixDisplayEnvironmentProbe.ParseMacIoregEdidOutput(fakeIoreg);
+        Assert.Single(parsedEdids);
+        Assert.Equal((ushort)0x1E6D, parsedEdids[0].VendorId);
+        Assert.Equal((ushort)0x7709, parsedEdids[0].ProductId);
+        Assert.Equal("Studio Ext 27", parsedEdids[0].MonitorName);
+
+        const string macSpJson = """
+            {
+              "SPDisplaysDataType": [
+                {
+                  "spdisplays_ndrvs": [
+                    {
+                      "_name": "Liquid Retina XDR",
+                      "_spdisplays_pixels": "3456 x 2234",
+                      "spdisplays_resolution": "1728 x 1117 @ 120.00Hz",
+                      "spdisplays_main": "spdisplays_yes",
+                      "spdisplays_connection_type": "spdisplays_internal"
+                    },
+                    {
+                      "_name": "Unknown External",
+                      "_spdisplays_display-vendor-id": "0x1e6d",
+                      "_spdisplays_display-product-id": "0x7709",
+                      "_spdisplays_pixels": "2560 x 1440",
+                      "spdisplays_resolution": "2560 x 1440 @ 240.00Hz"
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        var macDisplays = UnixDisplayEnvironmentProbe.ParseMacSystemProfilerJson(macSpJson, parsedEdids);
+        Assert.Equal(2, macDisplays.Count);
+        Assert.Null(macDisplays[0].Edid);
+        Assert.NotNull(macDisplays[1].Edid);
+        Assert.Contains("Studio Ext 27", macDisplays[1].FriendlyName);
+
+        try
+        {
+            UnixDisplayEnvironmentProbe.Instance.SetNativeHostDisplays(macDisplays);
+            var detected = PanelDetector.DetectAll(new SaverConfig(), simulateOled: false, UnixDisplayEnvironmentProbe.Instance);
+            Assert.Equal(2, detected.Count);
+            Assert.Equal(PanelTech.LCD, detected[0].PanelTech);
+            Assert.Equal(PanelTech.OLED, detected[1].PanelTech);
+            Assert.Equal("DisplayId2_Tag21_Oled", detected[1].ClassificationSource);
+        }
+        finally
+        {
+            UnixDisplayEnvironmentProbe.Instance.SetNativeHostDisplays(null);
+        }
+
+        // Verify macOS idle LaunchAgent plist generation & clean uninstall
+        string tempHome = Path.Combine(Path.GetTempPath(), $"mc_c3_mac_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempHome);
+        try
+        {
+            string fakeCli = Path.Combine(tempHome, "fake-matrixcalmonical");
+            File.WriteAllText(fakeCli, "stub");
+            var instIdle = UnixDesktopInstaller.InstallMacIdleLaunchAgent(12, homeOverride: tempHome, cliExeOverride: fakeCli);
+            Assert.True(instIdle.Success);
+            string plistPath = UnixDesktopInstaller.GetMacIdleLaunchAgentPath(tempHome);
+            Assert.True(File.Exists(plistPath));
+            string plistXml = File.ReadAllText(plistPath);
+            Assert.Contains("<string>--idle-check</string>", plistXml);
+            Assert.Contains("<string>12</string>", plistXml);
+            Assert.Contains("<string>Aqua</string>", plistXml);
+
+            var uninst = UnixDesktopInstaller.UninstallCurrentUser(homeOverride: tempHome, forceMacOs: true);
+            Assert.True(uninst.Success);
+            Assert.False(File.Exists(plistPath));
+        }
+        finally
+        {
+            try { Directory.Delete(tempHome, recursive: true); } catch { }
+        }
+    }
 }
