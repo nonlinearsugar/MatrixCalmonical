@@ -890,6 +890,34 @@ internal static class Program
                             activeJsErrors.ToArray(),
                             okHot ? null : $"Preset '{presetName}' failed in-place hot-swap check ({hNonBlack}px/{hBuckets} buckets, tick={hTick})."));
                     }
+
+                    // Verify 48-hour (172,800s) + 20,000,003-frame (> 2^24) simulated continuous uptime precision
+                    activeJsErrors.Clear();
+                    var longSw = System.Diagnostics.Stopwatch.StartNew();
+                    string advJson = await core.ExecuteScriptAsync(
+                        "window.__mcAdvanceShaderClockForTest ? JSON.stringify(window.__mcAdvanceShaderClockForTest(172800.37, 20000003)) : '{}'");
+                    string advUnescaped = JsonSerializer.Deserialize<string>(advJson) ?? "{}";
+                    using var advDoc = JsonDocument.Parse(advUnescaped);
+                    bool clockWrappedOk = advDoc.RootElement.TryGetProperty("shaderTimeSec", out var stEl) &&
+                                          stEl.GetDouble() is >= 0.0 and < 8192.0 &&
+                                          advDoc.RootElement.TryGetProperty("pipelineTick", out var ptEl) &&
+                                          ptEl.GetInt64() is >= 2 and <= 720722;
+                    var (uNonBlack, uBuckets, _) = await SampleFrameAsync();
+                    longSw.Stop();
+                    bool okLongUptime = clockWrappedOk && uNonBlack > 20 && uBuckets >= 3 && activeJsErrors.Count == 0;
+                    presetChecks.Add(new PresetWebViewCheck(
+                        "3d_48h_uptime",
+                        "LongUptime48h",
+                        okLongUptime,
+                        true,
+                        width,
+                        height,
+                        uNonBlack,
+                        uBuckets,
+                        clockWrappedOk,
+                        longSw.ElapsedMilliseconds,
+                        activeJsErrors.ToArray(),
+                        okLongUptime ? null : $"48h simulated uptime failed (wrapped={clockWrappedOk}, {uNonBlack}px/{uBuckets} buckets)."));
                 }
 
                 bool allOk = presetChecks.All(c => c.Success) && preloadOk && paletteLiveOk && pauseResumeOk;

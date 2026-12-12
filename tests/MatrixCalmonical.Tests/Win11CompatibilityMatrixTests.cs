@@ -3097,6 +3097,57 @@ public sealed class Win11CompatibilityMatrixTests
         }
     }
 
+    [Fact]
+    public void Cycle8_ShaderBundleHighpMobilePrecisionAndMultiHourClockWrapVerification()
+    {
+        string tempEngine = Path.Combine(Path.GetTempPath(), $"mc_c8_shd_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempEngine);
+        try
+        {
+            EngineExtractor.EnsureExtractedTo(tempEngine, $"MatrixCalmonical_C8_{Guid.NewGuid():N}");
+
+            // 1. Mobile GPUs (iOS Metal, Android Adreno/Mali) must NEVER compile rainPass or palettePass with FP16 lowp/mediump
+            string vertGlsl = File.ReadAllText(Path.Combine(tempEngine, "shaders", "glsl", "rainPass.vert.glsl"));
+            string fragGlsl = File.ReadAllText(Path.Combine(tempEngine, "shaders", "glsl", "rainPass.frag.glsl"));
+            string palGlsl = File.ReadAllText(Path.Combine(tempEngine, "shaders", "glsl", "palettePass.frag.glsl"));
+            string symGlsl = File.ReadAllText(Path.Combine(tempEngine, "shaders", "glsl", "rainPass.symbol.frag.glsl"));
+            string wgsl = File.ReadAllText(Path.Combine(tempEngine, "shaders", "wgsl", "rainPass.wgsl"));
+            string reglMain = File.ReadAllText(Path.Combine(tempEngine, "js", "regl", "main.js"));
+            string reglUtils = File.ReadAllText(Path.Combine(tempEngine, "js", "regl", "utils.js"));
+            string webgpuMain = File.ReadAllText(Path.Combine(tempEngine, "js", "webgpu", "main.js"));
+
+            Assert.DoesNotContain("precision lowp float", vertGlsl, StringComparison.Ordinal);
+            Assert.Contains("precision highp float;", vertGlsl, StringComparison.Ordinal);
+            Assert.DoesNotContain("precision lowp float", fragGlsl, StringComparison.Ordinal);
+            Assert.Contains("precision highp float;", fragGlsl, StringComparison.Ordinal);
+            Assert.Contains("precision highp float;", palGlsl, StringComparison.Ordinal);
+            Assert.Contains("fract(t)", palGlsl, StringComparison.Ordinal);
+
+            // 2. Spatial seed decorrelation must bound simTime inside [0, 1) before adding to screenPos
+            Assert.Contains("fract(simTime * 0.07341)", symGlsl, StringComparison.Ordinal);
+            Assert.Contains("fract(simTime * 0.07341)", wgsl, StringComparison.Ordinal);
+
+            // 3. Pause-aware 8192s shader clock & LCM(1..16)=720,720 tick wrap across both WebGL2 and WebGPU
+            Assert.Contains("window.__mcShaderTimeSec", reglUtils, StringComparison.Ordinal);
+            Assert.Contains("MC_TIME_WRAP_SEC = 8192.0", reglMain, StringComparison.Ordinal);
+            Assert.Contains("MC_TICK_WRAP = 720720", reglMain, StringComparison.Ordinal);
+            Assert.Contains("__mcAdvanceShaderClockForTest", reglMain, StringComparison.Ordinal);
+            Assert.Contains("MC_TIME_WRAP_SEC = 8192.0", webgpuMain, StringComparison.Ordinal);
+            Assert.Contains("MC_TICK_WRAP = 720720", webgpuMain, StringComparison.Ordinal);
+
+            // 4. OLED protection script uses pause-aware bounded orbitElapsedSec phase reduction
+            var disp = MakeDisplay(tech: PanelTech.OLED);
+            var rp = ShaderProfileBuilder.Build(new SaverConfig(), disp);
+            string protJs = ShaderProfileBuilder.BuildProtectionScript(rp, hideCursor: true);
+            Assert.Contains("orbitElapsedSec", protJs, StringComparison.Ordinal);
+            Assert.Contains("(orbitElapsedSec % opX) / opX", protJs, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { Directory.Delete(tempEngine, recursive: true); } catch { }
+        }
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

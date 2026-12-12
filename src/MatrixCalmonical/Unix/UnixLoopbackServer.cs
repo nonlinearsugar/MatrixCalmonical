@@ -1462,9 +1462,15 @@ internal sealed class UnixLoopbackServer : IDisposable
                   const sp = await sample();
                   if (sp.nonBlackPixels > 10) verified++;
                 }
+                let longUptimeOk = false;
+                if (typeof w.__mcAdvanceShaderClockForTest === 'function') {
+                  const clk = w.__mcAdvanceShaderClockForTest(172800.37, 20000003);
+                  const su = await sample();
+                  longUptimeOk = clk && clk.shaderTimeSec >= 0 && clk.shaderTimeSec < 8192 && clk.pipelineTick >= 2 && clk.pipelineTick <= 720722 && su.nonBlackPixels > 10;
+                }
                 const errs = Array.isArray(w.__mcErrors) ? w.__mcErrors : [];
                 await report({
-                  success: verified === queries.length && liveHooksOk && paletteLiveOk && errs.length === 0,
+                  success: verified === queries.length && longUptimeOk && liveHooksOk && paletteLiveOk && errs.length === 0,
                   elapsedMs: Math.round(performance.now() - t0),
                   preloadOk,
                   paletteLiveOk,

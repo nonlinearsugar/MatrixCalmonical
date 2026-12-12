@@ -650,8 +650,10 @@ public static class ShaderProfileBuilder
 
   let orbitRaf = 0;
   let orbitPaused = new URLSearchParams(window.location.search).get('paused') === 'true';
-  const orbitStart = performance.now();
+  let orbitElapsedSec = 0.0;
+  let orbitLastMs = NaN;
   const stopOrbit = () => {
+    orbitLastMs = NaN;
     if (orbitRaf) {
       cancelAnimationFrame(orbitRaf);
       orbitRaf = 0;
@@ -660,8 +662,12 @@ public static class ShaderProfileBuilder
   const tickOrbit = (now) => {
     orbitRaf = 0;
     if (orbitPaused || state.mode === 'LcdCanonical') {
+      orbitLastMs = NaN;
       return;
     }
+    const dtSec = (isNaN(orbitLastMs) || now < orbitLastMs) ? 0.0 : Math.min(0.25, (now - orbitLastMs) / 1000.0);
+    orbitLastMs = now;
+    orbitElapsedSec = (orbitElapsedSec + dtSec) % 86400.0;
     const canvas = document.querySelector('canvas');
     const hud = document.getElementById('__mc_now_playing');
     if (canvas) {
@@ -671,22 +677,27 @@ public static class ShaderProfileBuilder
       } else {
         const vw = Math.max(window.innerWidth, 1);
         const vh = Math.max(window.innerHeight, 1);
-        const elapsed = (now - orbitStart) / 1000.0;
         if (state.mode === 'Oled2dLissajousOrbit') {
           const ox = Math.max(0, Number(state.orbitX) || 0);
           const oy = Math.max(0, Number(state.orbitY) || 0);
-          const op = Math.max(1, Number(state.orbitPeriod) || 180);
+          const opX = Math.max(1, Number(state.orbitPeriod) || 180);
+          const opY = Math.max(1, opX * 0.61803398875);
           const overscan = (ox === 0 && oy === 0) ? 1.0 : Math.max(1.0 + (ox * 2.2) / vw, 1.0 + (oy * 2.2) / vh, 1.04);
-          const tx = Math.sin((2.0 * Math.PI * elapsed) / op) * ox;
-          const ty = Math.sin((2.0 * Math.PI * elapsed) / Math.max(1, op * 0.61803398875)) * oy;
+          const phaseX = ((orbitElapsedSec % opX) / opX) * 2.0 * Math.PI;
+          const phaseY = ((orbitElapsedSec % opY) / opY) * 2.0 * Math.PI;
+          const tx = Math.sin(phaseX) * ox;
+          const ty = Math.sin(phaseY) * oy;
           canvas.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${overscan.toFixed(4)})`;
           if (hud) hud.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
         } else if (state.mode === 'Oled3dVolumetricDrift') {
           const dp = Number(state.driftPct) || 0;
-          const dPer = Math.max(1, Number(state.driftPeriod) || 240);
+          const dPerX = Math.max(1, Number(state.driftPeriod) || 240);
+          const dPerY = Math.max(1, dPerX * 0.61803398875);
           const overscan = 1.0 + (dp * 2.3) / 100.0;
-          const dx = Math.sin((2.0 * Math.PI * elapsed) / dPer) * dp;
-          const dy = Math.sin((2.0 * Math.PI * elapsed) / Math.max(1, dPer * 0.61803398875)) * (dp * 0.72);
+          const phaseX = ((orbitElapsedSec % dPerX) / dPerX) * 2.0 * Math.PI;
+          const phaseY = ((orbitElapsedSec % dPerY) / dPerY) * 2.0 * Math.PI;
+          const dx = Math.sin(phaseX) * dp;
+          const dy = Math.sin(phaseY) * (dp * 0.72);
           canvas.style.transform = `translate3d(${dx.toFixed(3)}vw, ${dy.toFixed(3)}vh, 0) scale(${overscan.toFixed(4)})`;
           if (hud) hud.style.transform = `translate3d(${dx.toFixed(3)}vw, ${dy.toFixed(3)}vh, 0)`;
         }
