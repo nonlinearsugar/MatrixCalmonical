@@ -2684,4 +2684,167 @@ public sealed class Win11CompatibilityMatrixTests
             try { Directory.Delete(tempHome, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void Cycle4_LinuxWaylandHyprlandSwayJsonFractionalHiDpiDbusIdlePipeWireAndSystemdIdleUnits()
+    {
+        // Build a 256-byte EDID + DisplayID 2.x Tag 0x21 OLED block for DRM connector "HDMI-A-1"
+        byte[] oledEdid = new byte[256];
+        new byte[] { 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00 }.CopyTo(oledEdid, 0);
+        oledEdid[126] = 1;
+        oledEdid[54] = 0; oledEdid[55] = 0; oledEdid[56] = 0; oledEdid[57] = 0xFC; oledEdid[58] = 0;
+        Encoding.ASCII.GetBytes("AW3225QF").CopyTo(oledEdid, 59);
+        int ext = 128;
+        oledEdid[ext] = 0x70;
+        oledEdid[ext + 1] = 0x20;
+        oledEdid[ext + 2] = 32;
+        oledEdid[ext + 5] = 0x21;
+        oledEdid[ext + 7] = 28;
+        oledEdid[ext + 35] = 0x20; // OLED
+
+        var drmMap = new Dictionary<string, (byte[]? Edid, int Width, int Height)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["HDMI-A-1"] = (oledEdid, 3840, 2160),
+            ["eDP-1"] = (null, 2880, 1800)
+        };
+
+        // 1. Hyprland Wayland JSON: fractional 1.50 scale, 239.99 Hz, HDR preset, connector correlation ("HDMI-1" <-> "HDMI-A-1")
+        const string hyprJson = """
+            [
+              {
+                "id": 0,
+                "name": "eDP-1",
+                "make": "BOE",
+                "model": "NE140QDM-NX1",
+                "width": 2880,
+                "height": 1800,
+                "refreshRate": 120.00,
+                "x": 0,
+                "y": 0,
+                "scale": 1.75,
+                "focused": false,
+                "disabled": false
+              },
+              {
+                "id": 1,
+                "name": "HDMI-1",
+                "make": "Dell Inc.",
+                "model": "Generic Display",
+                "width": 3840,
+                "height": 2160,
+                "refreshRate": 239.991,
+                "x": 1646,
+                "y": 0,
+                "scale": 1.50,
+                "focused": true,
+                "colorManagementPreset": "hdr",
+                "disabled": false
+              },
+              {
+                "id": 2,
+                "name": "DP-3",
+                "width": 1920,
+                "height": 1080,
+                "disabled": true
+              }
+            ]
+            """;
+
+        var hyprDisplays = UnixDisplayEnvironmentProbe.ParseHyprlandMonitorsJson(hyprJson, drmMap, 1.0);
+        Assert.Equal(2, hyprDisplays.Count);
+        Assert.Equal(1.75, hyprDisplays[0].DpiScale);
+        Assert.False(hyprDisplays[0].IsPrimary);
+        Assert.Equal(1.50, hyprDisplays[1].DpiScale);
+        Assert.Equal(239.99, hyprDisplays[1].RefreshRateHz);
+        Assert.True(hyprDisplays[1].IsPrimary);
+        Assert.True(hyprDisplays[1].HdrActive);
+        Assert.NotNull(hyprDisplays[1].Edid);
+
+        // 2. Sway / wlroots IPC JSON: millihertz refresh (239991 -> 239.99 Hz), physical current_mode vs scaled rect, fractional 1.25 scale
+        const string swayJson = """
+            [
+              {
+                "name": "HDMI-A-1",
+                "make": "Unknown",
+                "model": "Unknown",
+                "active": true,
+                "scale": 1.25,
+                "hdr": true,
+                "current_mode": { "width": 3840, "height": 2160, "refresh": 239991 },
+                "rect": { "x": 0, "y": 0, "width": 3072, "height": 1728 }
+              }
+            ]
+            """;
+
+        var swayDisplays = UnixDisplayEnvironmentProbe.ParseSwayOutputsJson(swayJson, drmMap, 1.0);
+        Assert.Single(swayDisplays);
+        Assert.Equal(3840, swayDisplays[0].Bounds.Width);
+        Assert.Equal(2160, swayDisplays[0].Bounds.Height);
+        Assert.Equal(239.99, swayDisplays[0].RefreshRateHz);
+        Assert.Equal(1.25, swayDisplays[0].DpiScale);
+        Assert.True(swayDisplays[0].HdrActive);
+        Assert.Contains("AW3225QF", swayDisplays[0].FriendlyName);
+
+        // 3. Single-monitor XWayland fallback ("XWAYLAND0" -> sole connected DRM EDID)
+        var singleDrm = new Dictionary<string, (byte[]? Edid, int Width, int Height)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DP-1"] = (oledEdid, 3840, 2160)
+        };
+        Assert.NotNull(UnixDisplayEnvironmentProbe.MatchConnectorEdid("XWAYLAND0", singleDrm));
+        Assert.NotNull(UnixDisplayEnvironmentProbe.MatchConnectorEdid("DisplayPort-1", singleDrm));
+
+        // 4. GNOME Mutter & KDE Freedesktop D-Bus idle millisecond parsing + PipeWire pw-dump active audio parsing
+        Assert.True(UnixAudioAndPowerProbe.TryParseDbusIdleMilliseconds("(uint64 605120,)", out long mutterMs));
+        Assert.Equal(605_120L, mutterMs);
+        Assert.True(UnixAudioAndPowerProbe.TryParseDbusIdleMilliseconds("(uint32 45000,)", out long fdoMs));
+        Assert.Equal(45_000L, fdoMs);
+
+        const string pwRunningJson = """
+            [
+              {
+                "id": 41,
+                "info": {
+                  "state": "suspended",
+                  "props": { "media.class": "Audio/Sink" }
+                }
+              },
+              {
+                "id": 78,
+                "info": {
+                  "state": "running",
+                  "props": { "media.class": "Stream/Output/Audio" }
+                }
+              }
+            ]
+            """;
+        Assert.True(UnixAudioAndPowerProbe.ParsePipeWireAudioRunning(pwRunningJson));
+        Assert.False(UnixAudioAndPowerProbe.ParsePipeWireAudioRunning(pwRunningJson.Replace("\"running\"", "\"idle\"")));
+
+        // 5. Linux systemd --user idle service + timer unit generation & clean uninstall
+        string tempHome = Path.Combine(Path.GetTempPath(), $"mc_c4_linux_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempHome);
+        try
+        {
+            string fakeCli = Path.Combine(tempHome, "fake-matrixcalmonical");
+            File.WriteAllText(fakeCli, "stub");
+
+            var inst = UnixDesktopInstaller.InstallIdleAgent(15, homeOverride: tempHome, cliExeOverride: fakeCli, forceMacOs: false);
+            Assert.True(inst.Success);
+            string svcPath = UnixDesktopInstaller.GetLinuxIdleServicePath(tempHome);
+            string tmrPath = UnixDesktopInstaller.GetLinuxIdleTimerPath(tempHome);
+            Assert.True(File.Exists(svcPath));
+            Assert.True(File.Exists(tmrPath));
+            Assert.Contains("--idle-check 15", File.ReadAllText(svcPath));
+            Assert.Contains("OnUnitActiveSec=30s", File.ReadAllText(tmrPath));
+
+            var uninst = UnixDesktopInstaller.UninstallCurrentUser(homeOverride: tempHome, forceMacOs: false);
+            Assert.True(uninst.Success);
+            Assert.False(File.Exists(svcPath));
+            Assert.False(File.Exists(tmrPath));
+        }
+        finally
+        {
+            try { Directory.Delete(tempHome, recursive: true); } catch { }
+        }
+    }
 }

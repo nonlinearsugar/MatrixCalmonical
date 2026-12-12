@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace MatrixCalmonical;
 
@@ -143,22 +146,95 @@ internal static class UnixAudioAndPowerProbe
         }
 
         // 2. Container / sandboxed PipeWire-Pulse fallback
-        var psi = new ProcessStartInfo("pactl", "list sink-inputs")
+        try
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        using var proc = Process.Start(psi);
-        if (proc is not null)
-        {
-            string outText = proc.StandardOutput.ReadToEnd();
-            if (proc.WaitForExit(500) && proc.ExitCode == 0)
+            var psi = new ProcessStartInfo("pactl", "list sink-inputs")
             {
-                return outText.Contains("Corked: no", StringComparison.OrdinalIgnoreCase);
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var proc = Process.Start(psi);
+            if (proc is not null)
+            {
+                string outText = proc.StandardOutput.ReadToEnd();
+                if (proc.WaitForExit(500) && proc.ExitCode == 0)
+                {
+                    return outText.Contains("Corked: no", StringComparison.OrdinalIgnoreCase);
+                }
             }
         }
+        catch { }
+
+        // 3. Pure PipeWire pw-dump JSON fallback (Wayland systems without pipewire-pulse / pactl)
+        try
+        {
+            var pwPsi = new ProcessStartInfo("pw-dump")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var pwProc = Process.Start(pwPsi);
+            if (pwProc is not null)
+            {
+                string pwJson = pwProc.StandardOutput.ReadToEnd();
+                if (pwProc.WaitForExit(600) && pwProc.ExitCode == 0)
+                {
+                    return ParsePipeWireAudioRunning(pwJson);
+                }
+            }
+        }
+        catch { }
+
+        return false;
+    }
+
+    internal static bool ParsePipeWireAudioRunning(string? pwDumpJson)
+    {
+        if (string.IsNullOrWhiteSpace(pwDumpJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(pwDumpJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (!item.TryGetProperty("info", out var infoEl) || infoEl.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                string state = infoEl.TryGetProperty("state", out var stEl) && stEl.ValueKind == JsonValueKind.String
+                    ? stEl.GetString() ?? ""
+                    : "";
+                if (!state.Equals("running", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (infoEl.TryGetProperty("props", out var propsEl) && propsEl.ValueKind == JsonValueKind.Object &&
+                    propsEl.TryGetProperty("media.class", out var mcEl) && mcEl.ValueKind == JsonValueKind.String)
+                {
+                    string mediaClass = mcEl.GetString() ?? "";
+                    if (mediaClass.Contains("Stream/Output/Audio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch { }
+
         return false;
     }
 
@@ -263,7 +339,7 @@ internal static class UnixAudioAndPowerProbe
             }
             if (OperatingSystem.IsLinux())
             {
-                return GetLinuxX11IdleSeconds();
+                return GetLinuxIdleSeconds();
             }
         }
         catch { }
@@ -287,30 +363,99 @@ internal static class UnixAudioAndPowerProbe
         return double.IsFinite(sec) && sec > 0.0 ? sec : 0.0;
     }
 
-    private static double GetLinuxX11IdleSeconds()
+    private static double GetLinuxIdleSeconds()
     {
         if (!OperatingSystem.IsLinux())
         {
             return 0.0;
         }
-        var psi = new ProcessStartInfo("xprintidle")
+
+        // 1. GNOME / Mutter Wayland & X11 D-Bus IdleMonitor (returns uint64 milliseconds)
+        if (TryQueryGdbusIdleMs(
+                "call --session --dest org.gnome.Mutter.IdleMonitor --object-path /org/gnome/Mutter/IdleMonitor/Core --method org.gnome.Mutter.IdleMonitor.GetIdletime",
+                out long mutterMs))
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        using var proc = Process.Start(psi);
-        if (proc is not null)
+            return mutterMs / 1000.0;
+        }
+
+        // 2. KDE Plasma / Freedesktop ScreenSaver D-Bus (returns uint32 milliseconds)
+        if (TryQueryGdbusIdleMs(
+                "call --session --dest org.freedesktop.ScreenSaver --object-path /org/freedesktop/ScreenSaver --method org.freedesktop.ScreenSaver.GetSessionIdleTime",
+                out long fdoMs))
         {
-            string raw = proc.StandardOutput.ReadToEnd().Trim();
-            if (proc.WaitForExit(400) && proc.ExitCode == 0 &&
-                long.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long ms) &&
-                ms >= 0)
+            return fdoMs / 1000.0;
+        }
+
+        // 3. X11 xprintidle fallback (milliseconds)
+        try
+        {
+            var psi = new ProcessStartInfo("xprintidle")
             {
-                return ms / 1000.0;
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var proc = Process.Start(psi);
+            if (proc is not null)
+            {
+                string raw = proc.StandardOutput.ReadToEnd().Trim();
+                if (proc.WaitForExit(400) && proc.ExitCode == 0 &&
+                    long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ms) &&
+                    ms >= 0)
+                {
+                    return ms / 1000.0;
+                }
             }
         }
+        catch { }
+
         return 0.0;
+    }
+
+    private static bool TryQueryGdbusIdleMs(string gdbusArgs, out long idleMs)
+    {
+        idleMs = 0;
+        try
+        {
+            var psi = new ProcessStartInfo("gdbus", gdbusArgs)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var proc = Process.Start(psi);
+            if (proc is null)
+            {
+                return false;
+            }
+            string raw = proc.StandardOutput.ReadToEnd().Trim();
+            return proc.WaitForExit(450) && proc.ExitCode == 0 && TryParseDbusIdleMilliseconds(raw, out idleMs);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryParseDbusIdleMilliseconds(string? dbusOutput, out long idleMs)
+    {
+        idleMs = 0;
+        if (string.IsNullOrWhiteSpace(dbusOutput))
+        {
+            return false;
+        }
+
+        // Matches e.g. "(uint64 605120,)" or "(uint32 605120,)" or "(605120,)"
+        var m = Regex.Match(dbusOutput, @"\((?:uint(?:32|64)\s+)?(?<ms>\d+)\s*,?\)");
+        if (m.Success &&
+            long.TryParse(m.Groups["ms"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed) &&
+            parsed >= 0)
+        {
+            idleMs = parsed;
+            return true;
+        }
+        return false;
     }
 }

@@ -31,6 +31,15 @@ internal static class UnixDesktopInstaller
     public static string GetMacIdleLaunchAgentPath(string? homeOverride = null) =>
         Path.Combine(homeOverride ?? GetUserHomeDirectory(), "Library", "LaunchAgents", "io.github.nonlinearsugar.matrixcalmonical.idle.plist");
 
+    public static string GetLinuxSystemdUserDir(string? homeOverride = null) =>
+        Path.Combine(homeOverride ?? GetUserHomeDirectory(), ".config", "systemd", "user");
+
+    public static string GetLinuxIdleServicePath(string? homeOverride = null) =>
+        Path.Combine(GetLinuxSystemdUserDir(homeOverride), "matrixcalmonical-idle.service");
+
+    public static string GetLinuxIdleTimerPath(string? homeOverride = null) =>
+        Path.Combine(GetLinuxSystemdUserDir(homeOverride), "matrixcalmonical-idle.timer");
+
     public static bool IsInstalledForCurrentUser(string? homeOverride = null, bool? forceMacOs = null)
     {
         bool isMac = forceMacOs ?? OperatingSystem.IsMacOS();
@@ -141,6 +150,8 @@ internal static class UnixDesktopInstaller
                 return new UnixInstallResult(true, $"Removed {appDir} and CLI launcher.", null);
             }
 
+            UninstallLinuxIdleSystemdTimer(home);
+
             string appsDir = Path.Combine(home, ".local", "share", "applications");
             foreach (string f in new[] { "matrixcalmonical.desktop", "matrixcalmonical-screensaver.desktop" })
             {
@@ -151,7 +162,7 @@ internal static class UnixDesktopInstaller
                 }
             }
 
-            return new UnixInstallResult(true, "Removed matrixcalmonical and Freedesktop .desktop entries.", null);
+            return new UnixInstallResult(true, "Removed matrixcalmonical, systemd idle timer, and Freedesktop .desktop entries.", null);
         }
         catch (Exception ex)
         {
@@ -215,6 +226,162 @@ internal static class UnixDesktopInstaller
             Categories=Settings;DesktopSettings;Utility;
             Keywords=Matrix;Screensaver;OLED;Settings;
             """;
+    }
+
+    public static UnixInstallResult InstallIdleAgent(
+        int idleMinutes,
+        string? homeOverride = null,
+        string? cliExeOverride = null,
+        bool? forceMacOs = null)
+    {
+        bool isMac = forceMacOs ?? OperatingSystem.IsMacOS();
+        return isMac
+            ? InstallMacIdleLaunchAgent(idleMinutes, homeOverride, cliExeOverride)
+            : InstallLinuxIdleSystemdTimer(idleMinutes, homeOverride, cliExeOverride);
+    }
+
+    public static UnixInstallResult UninstallIdleAgent(
+        string? homeOverride = null,
+        bool? forceMacOs = null)
+    {
+        bool isMac = forceMacOs ?? OperatingSystem.IsMacOS();
+        return isMac
+            ? UninstallMacIdleLaunchAgent(homeOverride)
+            : UninstallLinuxIdleSystemdTimer(homeOverride);
+    }
+
+    public static UnixInstallResult InstallLinuxIdleSystemdTimer(
+        int idleMinutes,
+        string? homeOverride = null,
+        string? cliExeOverride = null)
+    {
+        try
+        {
+            int clampedMin = Math.Clamp(idleMinutes, 1, 240);
+            string home = homeOverride ?? GetUserHomeDirectory();
+            string cliPath = !string.IsNullOrWhiteSpace(cliExeOverride)
+                ? cliExeOverride
+                : GetCanonicalCliPath(home);
+
+            if (!File.Exists(cliPath))
+            {
+                var baseRes = InstallCurrentUser(homeOverride: home, forceMacOs: false);
+                if (!baseRes.Success)
+                {
+                    return baseRes;
+                }
+            }
+
+            string systemdDir = GetLinuxSystemdUserDir(home);
+            Directory.CreateDirectory(systemdDir);
+
+            string servicePath = GetLinuxIdleServicePath(home);
+            string timerPath = GetLinuxIdleTimerPath(home);
+            var utf8NoBom = new UTF8Encoding(false);
+
+            File.WriteAllText(servicePath, BuildLinuxIdleSystemdService(cliPath, clampedMin), utf8NoBom);
+            File.WriteAllText(timerPath, BuildLinuxIdleSystemdTimer(), utf8NoBom);
+
+            if (OperatingSystem.IsLinux())
+            {
+                TryRunSystemCtlUser("daemon-reload");
+                TryRunSystemCtlUser("enable --now matrixcalmonical-idle.timer");
+            }
+
+            return new UnixInstallResult(
+                true,
+                $"Installed Linux systemd --user idle timer ({clampedMin} min) at {timerPath}",
+                timerPath);
+        }
+        catch (Exception ex)
+        {
+            return new UnixInstallResult(false, $"Failed to install Linux systemd --user idle timer: {ex.Message}", null);
+        }
+    }
+
+    public static UnixInstallResult UninstallLinuxIdleSystemdTimer(string? homeOverride = null)
+    {
+        try
+        {
+            string servicePath = GetLinuxIdleServicePath(homeOverride);
+            string timerPath = GetLinuxIdleTimerPath(homeOverride);
+
+            if (File.Exists(timerPath) || File.Exists(servicePath))
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    TryRunSystemCtlUser("disable --now matrixcalmonical-idle.timer");
+                }
+                if (File.Exists(timerPath))
+                {
+                    try { File.Delete(timerPath); } catch { }
+                }
+                if (File.Exists(servicePath))
+                {
+                    try { File.Delete(servicePath); } catch { }
+                }
+                if (OperatingSystem.IsLinux())
+                {
+                    TryRunSystemCtlUser("daemon-reload");
+                }
+            }
+
+            return new UnixInstallResult(true, "Removed Linux systemd --user idle timer.", null);
+        }
+        catch (Exception ex)
+        {
+            return new UnixInstallResult(false, $"Failed to remove Linux systemd --user idle timer: {ex.Message}", null);
+        }
+    }
+
+    internal static string BuildLinuxIdleSystemdService(string cliPath, int idleMinutes)
+    {
+        string escaped = cliPath.Contains(' ') ? $"\"{cliPath}\"" : cliPath;
+        return $"""
+            [Unit]
+            Description=MatrixCalmonical Zero-Daemon Idle Screensaver Check
+            After=graphical-session.target
+            PartOf=graphical-session.target
+
+            [Service]
+            Type=oneshot
+            ExecStart={escaped} --idle-check {idleMinutes}
+            """;
+    }
+
+    internal static string BuildLinuxIdleSystemdTimer() => """
+        [Unit]
+        Description=MatrixCalmonical Zero-Daemon Idle Check Timer
+
+        [Timer]
+        OnStartupSec=30s
+        OnUnitActiveSec=30s
+        AccuracySec=5s
+        Unit=matrixcalmonical-idle.service
+
+        [Install]
+        WantedBy=timers.target
+        """;
+
+    private static void TryRunSystemCtlUser(string arguments)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+        try
+        {
+            var psi = new ProcessStartInfo("systemctl", $"--user {arguments}")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(2000);
+        }
+        catch { }
     }
 
     public static UnixInstallResult InstallMacIdleLaunchAgent(

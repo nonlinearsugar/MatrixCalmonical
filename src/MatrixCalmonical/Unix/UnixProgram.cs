@@ -194,8 +194,8 @@ internal static class Program
               matrixcalmonical --screensaver (-s) Launch fullscreen multi-monitor GPU screensaver
               matrixcalmonical --simulate-oled -s Launch fullscreen with simulated OLED protection
               matrixcalmonical --install          Install MatrixCalmonical.app (macOS) or ~/.local/bin + .desktop (Linux)
-              matrixcalmonical --install-idle [m] Install zero-daemon macOS LaunchAgent to start after m idle minutes (default 10)
-              matrixcalmonical --uninstall-idle   Remove macOS idle LaunchAgent
+              matrixcalmonical --install-idle [m] Install zero-daemon idle trigger (macOS LaunchAgent / Linux systemd --user timer, default 10m)
+              matrixcalmonical --uninstall-idle   Remove idle LaunchAgent / systemd --user timer
               matrixcalmonical --uninstall        Remove user-level installation
               matrixcalmonical --self-test        Run automated engine, 16-preset, Studio API & WebGL verification
               matrixcalmonical --version (-v)     Print version
@@ -215,8 +215,8 @@ internal static class Program
     private static int RunCliIdleAgent(bool install, int idleMinutes)
     {
         var res = install
-            ? UnixDesktopInstaller.InstallMacIdleLaunchAgent(idleMinutes)
-            : UnixDesktopInstaller.UninstallMacIdleLaunchAgent();
+            ? UnixDesktopInstaller.InstallIdleAgent(idleMinutes)
+            : UnixDesktopInstaller.UninstallIdleAgent();
         Console.WriteLine(res.Message);
         return res.Success ? 0 : 1;
     }

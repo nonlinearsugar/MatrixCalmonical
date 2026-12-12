@@ -42,6 +42,7 @@ internal static unsafe class LinuxDesktopHost
     private static delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr> _gdkCursorNewForDisplay;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void> _gdkWindowSetCursor;
     private static delegate* unmanaged[Cdecl]<IntPtr> _gdkDisplayGetDefault;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int> _gdkDisplayGetNMonitors;
     private static delegate* unmanaged[Cdecl]<IntPtr> _webkitWebViewNew;
     private static delegate* unmanaged[Cdecl]<IntPtr, byte*, void> _webkitWebViewLoadUri;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _webkitWebViewGetSettings;
@@ -105,6 +106,8 @@ internal static unsafe class LinuxDesktopHost
                     _gdkDisplayGetDefault = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLibrary.GetExport(_gdkLib, "gdk_display_get_default");
                     _gdkCursorNewForDisplay = (delegate* unmanaged[Cdecl]<IntPtr, int, IntPtr>)NativeLibrary.GetExport(_gdkLib, "gdk_cursor_new_for_display");
                     _gdkWindowSetCursor = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void>)NativeLibrary.GetExport(_gdkLib, "gdk_window_set_cursor");
+                    NativeLibrary.TryGetExport(_gdkLib, "gdk_display_get_n_monitors", out IntPtr getNMons);
+                    _gdkDisplayGetNMonitors = (delegate* unmanaged[Cdecl]<IntPtr, int>)getNMons;
 
                     _webkitWebViewNew = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLibrary.GetExport(_webkitLib, "webkit_web_view_new");
                     _webkitWebViewLoadUri = (delegate* unmanaged[Cdecl]<IntPtr, byte*, void>)NativeLibrary.GetExport(_webkitLib, "webkit_web_view_load_uri");
@@ -291,23 +294,31 @@ internal static unsafe class LinuxDesktopHost
         {
             IntPtr dpy = _gdkDisplayGetDefault();
             IntPtr blankCursor = dpy != IntPtr.Zero ? _gdkCursorNewForDisplay(dpy, GdkBlankCursor) : IntPtr.Zero;
+            int gdkMonitorCount = (dpy != IntPtr.Zero && _gdkDisplayGetNMonitors != null)
+                ? _gdkDisplayGetNMonitors(dpy)
+                : displays.Count;
 
             for (int i = 0; i < displays.Count; i++)
             {
-                var b = displays[i].PhysicalBounds;
+                var d = displays[i];
+                var b = d.PhysicalBounds;
+                double scale = d.DpiScale > 0.5 ? d.DpiScale : 1.0;
+                int logicalW = Math.Max(320, (int)Math.Round(b.Width / scale));
+                int logicalH = Math.Max(240, (int)Math.Round(b.Height / scale));
+
                 IntPtr win = _gtkWindowNew(GtkWindowToplevel);
                 _gtkWindowSetDecorated(win, 0);
                 SetUtf8Title(win, "MatrixCalmonical");
                 _gtkWindowMove(win, b.X, b.Y);
-                _gtkWindowSetDefaultSize(win, Math.Max(320, b.Width), Math.Max(240, b.Height));
+                _gtkWindowSetDefaultSize(win, logicalW, logicalH);
 
-                string url = server.BuildFullscreenDisplayUrl(i, displays[i].IsPrimary, suppressAudio);
+                string url = server.BuildFullscreenDisplayUrl(i, d.IsPrimary, suppressAudio);
                 IntPtr wv = CreateConfiguredWebKitView(url);
                 _gtkContainerAdd(win, wv);
                 ConnectDestroySignal(win, (IntPtr)1);
                 _gtkWidgetShowAll(win);
 
-                if (_gtkWindowFullscreenOnMonitor != null)
+                if (_gtkWindowFullscreenOnMonitor != null && i < gdkMonitorCount)
                 {
                     IntPtr screen = _gtkWindowGetScreen(win);
                     if (screen != IntPtr.Zero)
@@ -423,6 +434,9 @@ internal static unsafe class LinuxDesktopHost
         Directory.CreateDirectory(profileDir);
         var procs = new List<Process>();
 
+        bool isWayland = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+        string ozoneFlag = isWayland ? "--ozone-platform-hint=auto " : "";
+
         try
         {
             for (int i = 0; i < displays.Count; i++)
@@ -432,7 +446,7 @@ internal static unsafe class LinuxDesktopHost
                 Directory.CreateDirectory(subProf);
                 string url = server.BuildFullscreenDisplayUrl(i, displays[i].IsPrimary, suppressAudio);
                 string args =
-                    $"--user-data-dir=\"{subProf}\" --no-first-run --no-default-browser-check --disable-background-networking " +
+                    $"{ozoneFlag}--user-data-dir=\"{subProf}\" --no-first-run --no-default-browser-check --disable-background-networking " +
                     $"--no-proxy-server --autoplay-policy=no-user-gesture-required --window-position={b.X},{b.Y} " +
                     $"--window-size={b.Width},{b.Height} --start-fullscreen --kiosk --app=\"{url}\"";
 
@@ -618,9 +632,36 @@ internal static unsafe class LinuxDesktopHost
 
     private static void TryTriggerLinuxDpmsOff()
     {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")) &&
+            TryRunDpmsCommand("hyprctl", "dispatch dpms off"))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SWAYSOCK")) &&
+            TryRunDpmsCommand("swaymsg", "output * power off"))
+        {
+            return;
+        }
+
+        string desktop = Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "";
+        if (desktop.Contains("KDE", StringComparison.OrdinalIgnoreCase) &&
+            TryRunDpmsCommand("kscreen-doctor", "--dpms off"))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DISPLAY")))
+        {
+            TryRunDpmsCommand("xset", "dpms force off");
+        }
+    }
+
+    private static bool TryRunDpmsCommand(string fileName, string arguments)
+    {
         try
         {
-            var psi = new ProcessStartInfo("xset", "dpms force off")
+            var psi = new ProcessStartInfo(fileName, arguments)
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -628,8 +669,11 @@ internal static unsafe class LinuxDesktopHost
                 CreateNoWindow = true
             };
             using var p = Process.Start(psi);
-            p?.WaitForExit(800);
+            return p is not null && p.WaitForExit(800) && p.ExitCode == 0;
         }
-        catch { }
+        catch
+        {
+            return false;
+        }
     }
 }

@@ -181,14 +181,58 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
     }
 
     // -------------------------------------------------------------------------
-    // Linux Hardware Probing (/sys/class/drm/card*-*/edid + xrandr / wlr-randr)
+    // Linux Hardware Probing (/sys/class/drm/card*-*/edid + Hyprland/Sway/wlr-randr/xrandr)
     // -------------------------------------------------------------------------
 
     private static List<ParsedUnixDisplay> ProbeLinuxDisplays()
     {
         var drmEdids = ReadLinuxDrmConnectedEdids();
         double envScale = DetectLinuxDesktopScale();
+        bool isWayland = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
 
+        // 1. Native Hyprland Wayland JSON probe (physical resolution, exact refreshRate, fractional scale)
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")) || isWayland)
+        {
+            string? hyprJson = RunQuickCommand("hyprctl", "monitors -j", timeoutMs: 1200);
+            if (!string.IsNullOrWhiteSpace(hyprJson))
+            {
+                var parsedHypr = ParseHyprlandMonitorsJson(hyprJson, drmEdids, envScale);
+                if (parsedHypr.Count > 0)
+                {
+                    return parsedHypr;
+                }
+            }
+        }
+
+        // 2. Native Sway / wlroots IPC JSON probe (millihertz refresh, physical current_mode, fractional scale, HDR)
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SWAYSOCK")) || isWayland)
+        {
+            string? swayJson = RunQuickCommand("swaymsg", "-t get_outputs -r", timeoutMs: 1200);
+            if (!string.IsNullOrWhiteSpace(swayJson))
+            {
+                var parsedSway = ParseSwayOutputsJson(swayJson, drmEdids, envScale);
+                if (parsedSway.Count > 0)
+                {
+                    return parsedSway;
+                }
+            }
+        }
+
+        // 3. On Wayland, prefer wlr-randr over XWayland xrandr so real DRM connector names & fractional scales win
+        if (isWayland)
+        {
+            string? wlrWayland = RunQuickCommand("wlr-randr", "", timeoutMs: 1200);
+            if (!string.IsNullOrWhiteSpace(wlrWayland))
+            {
+                var parsedWlr = ParseWlrRandrOutput(wlrWayland, drmEdids, envScale);
+                if (parsedWlr.Count > 0)
+                {
+                    return parsedWlr;
+                }
+            }
+        }
+
+        // 4. X11 / XWayland xrandr probe
         string? xrandrText = RunQuickCommand("xrandr", "--query", timeoutMs: 1200);
         if (!string.IsNullOrWhiteSpace(xrandrText))
         {
@@ -199,17 +243,20 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
             }
         }
 
-        string? wlrText = RunQuickCommand("wlr-randr", "", timeoutMs: 1200);
-        if (!string.IsNullOrWhiteSpace(wlrText))
+        if (!isWayland)
         {
-            var parsedWlr = ParseWlrRandrOutput(wlrText, drmEdids, envScale);
-            if (parsedWlr.Count > 0)
+            string? wlrText = RunQuickCommand("wlr-randr", "", timeoutMs: 1200);
+            if (!string.IsNullOrWhiteSpace(wlrText))
             {
-                return parsedWlr;
+                var parsedWlr = ParseWlrRandrOutput(wlrText, drmEdids, envScale);
+                if (parsedWlr.Count > 0)
+                {
+                    return parsedWlr;
+                }
             }
         }
 
-        // Pure sysfs DRM fallback (Wayland compositors without xrandr/wlr-randr CLI)
+        // 5. Pure sysfs DRM fallback (Wayland compositors without hyprctl/swaymsg/wlr-randr/xrandr CLI)
         if (drmEdids.Count > 0)
         {
             var fromDrm = new List<ParsedUnixDisplay>();
@@ -237,6 +284,217 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
         }
 
         return [];
+    }
+
+    internal static List<ParsedUnixDisplay> ParseHyprlandMonitorsJson(
+        string json,
+        IReadOnlyDictionary<string, (byte[]? Edid, int Width, int Height)>? drmEdids = null,
+        double defaultScale = 1.0)
+    {
+        var results = new List<ParsedUnixDisplay>();
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return results;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return results;
+            }
+
+            foreach (var m in doc.RootElement.EnumerateArray())
+            {
+                if (m.TryGetProperty("disabled", out var disProp) && disProp.ValueKind == JsonValueKind.True)
+                {
+                    continue;
+                }
+
+                string name = m.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String
+                    ? nEl.GetString() ?? ""
+                    : "";
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    continue;
+                }
+
+                int w = m.TryGetProperty("width", out var wEl) && wEl.TryGetInt32(out int pw) ? pw : 0;
+                int h = m.TryGetProperty("height", out var hEl) && hEl.TryGetInt32(out int ph) ? ph : 0;
+                if (w <= 0 || h <= 0)
+                {
+                    continue;
+                }
+
+                int x = m.TryGetProperty("x", out var xEl) && xEl.TryGetInt32(out int px) ? px : 0;
+                int y = m.TryGetProperty("y", out var yEl) && yEl.TryGetInt32(out int py) ? py : 0;
+                double hz = m.TryGetProperty("refreshRate", out var hzEl) && hzEl.TryGetDouble(out double rhz) && rhz is >= 24.0 and <= 1000.0
+                    ? Math.Round(rhz, 2)
+                    : 60.0;
+                double scale = m.TryGetProperty("scale", out var scEl) && scEl.TryGetDouble(out double rsc) && rsc is >= 0.5 and <= 4.0
+                    ? Math.Round(rsc, 2)
+                    : defaultScale;
+                bool focused = m.TryGetProperty("focused", out var fEl) && fEl.ValueKind == JsonValueKind.True;
+
+                bool hdr = false;
+                if (m.TryGetProperty("colorManagementPreset", out var cmEl) && cmEl.ValueKind == JsonValueKind.String)
+                {
+                    string cm = cmEl.GetString() ?? "";
+                    hdr = cm.Contains("hdr", StringComparison.OrdinalIgnoreCase);
+                }
+
+                string model = m.TryGetProperty("model", out var modEl) && modEl.ValueKind == JsonValueKind.String
+                    ? (modEl.GetString() ?? "").Trim()
+                    : "";
+                string make = m.TryGetProperty("make", out var mkEl) && mkEl.ValueKind == JsonValueKind.String
+                    ? (mkEl.GetString() ?? "").Trim()
+                    : "";
+                string desc = m.TryGetProperty("description", out var dEl) && dEl.ValueKind == JsonValueKind.String
+                    ? (dEl.GetString() ?? "").Trim()
+                    : "";
+
+                byte[]? edid = MatchConnectorEdid(name, drmEdids);
+                string? edidModel = PanelDetector.ParseEdidMonitorName(edid);
+
+                string label = !string.IsNullOrWhiteSpace(model)
+                    ? (!string.IsNullOrWhiteSpace(make) && !model.Contains(make, StringComparison.OrdinalIgnoreCase) ? $"{make} {model}" : model)
+                    : (!string.IsNullOrWhiteSpace(edidModel) ? edidModel! : (!string.IsNullOrWhiteSpace(desc) ? desc : name));
+                string friendly = label.Contains(name, StringComparison.OrdinalIgnoreCase) ? label : $"{label} ({name})";
+
+                results.Add(new ParsedUnixDisplay(
+                    ConnectorName: name,
+                    FriendlyName: friendly,
+                    Bounds: new Rectangle(x, y, w, h),
+                    DpiScale: scale,
+                    IsPrimary: focused && !results.Any(r => r.IsPrimary),
+                    RefreshRateHz: hz,
+                    HdrActive: hdr,
+                    Edid: edid));
+            }
+        }
+        catch { }
+
+        if (results.Count > 0 && !results.Any(r => r.IsPrimary))
+        {
+            int originIdx = results.FindIndex(r => r.Bounds.X == 0 && r.Bounds.Y == 0);
+            int primaryIdx = originIdx >= 0 ? originIdx : 0;
+            results[primaryIdx] = results[primaryIdx] with { IsPrimary = true };
+        }
+
+        return results;
+    }
+
+    internal static List<ParsedUnixDisplay> ParseSwayOutputsJson(
+        string json,
+        IReadOnlyDictionary<string, (byte[]? Edid, int Width, int Height)>? drmEdids = null,
+        double defaultScale = 1.0)
+    {
+        var results = new List<ParsedUnixDisplay>();
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return results;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return results;
+            }
+
+            foreach (var o in doc.RootElement.EnumerateArray())
+            {
+                if (o.TryGetProperty("active", out var actEl) && actEl.ValueKind == JsonValueKind.False)
+                {
+                    continue;
+                }
+
+                string name = o.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String
+                    ? nEl.GetString() ?? ""
+                    : "";
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    continue;
+                }
+
+                int w = 0, h = 0, x = 0, y = 0;
+                double hz = 60.0;
+
+                if (o.TryGetProperty("rect", out var rectEl) && rectEl.ValueKind == JsonValueKind.Object)
+                {
+                    if (rectEl.TryGetProperty("x", out var rx) && rx.TryGetInt32(out int px)) x = px;
+                    if (rectEl.TryGetProperty("y", out var ry) && ry.TryGetInt32(out int py)) y = py;
+                    if (rectEl.TryGetProperty("width", out var rw) && rw.TryGetInt32(out int pw)) w = pw;
+                    if (rectEl.TryGetProperty("height", out var rh) && rh.TryGetInt32(out int ph)) h = ph;
+                }
+
+                if (o.TryGetProperty("current_mode", out var modeEl) && modeEl.ValueKind == JsonValueKind.Object)
+                {
+                    if (modeEl.TryGetProperty("width", out var mw) && mw.TryGetInt32(out int mpw) && mpw > 0) w = mpw;
+                    if (modeEl.TryGetProperty("height", out var mh) && mh.TryGetInt32(out int mph) && mph > 0) h = mph;
+                    if (modeEl.TryGetProperty("refresh", out var mr) && mr.TryGetDouble(out double rawRefresh) && rawRefresh > 0)
+                    {
+                        // Sway/wlroots reports refresh in millihertz (e.g. 239991 -> 239.99 Hz)
+                        double candidateHz = rawRefresh > 1000.0 ? rawRefresh / 1000.0 : rawRefresh;
+                        if (candidateHz is >= 24.0 and <= 1000.0)
+                        {
+                            hz = Math.Round(candidateHz, 2);
+                        }
+                    }
+                }
+
+                if (w <= 0 || h <= 0)
+                {
+                    continue;
+                }
+
+                double scale = o.TryGetProperty("scale", out var scEl) && scEl.TryGetDouble(out double rsc) && rsc is >= 0.5 and <= 4.0
+                    ? Math.Round(rsc, 2)
+                    : defaultScale;
+                bool isPrimary = (o.TryGetProperty("primary", out var prEl) && prEl.ValueKind == JsonValueKind.True) ||
+                                 (o.TryGetProperty("focused", out var foEl) && foEl.ValueKind == JsonValueKind.True);
+                bool hdr = o.TryGetProperty("hdr", out var hdrEl) && hdrEl.ValueKind == JsonValueKind.True;
+
+                string make = o.TryGetProperty("make", out var mkEl) && mkEl.ValueKind == JsonValueKind.String
+                    ? (mkEl.GetString() ?? "").Trim()
+                    : "";
+                string model = o.TryGetProperty("model", out var modEl) && modEl.ValueKind == JsonValueKind.String
+                    ? (modEl.GetString() ?? "").Trim()
+                    : "";
+
+                byte[]? edid = MatchConnectorEdid(name, drmEdids);
+                string? edidModel = PanelDetector.ParseEdidMonitorName(edid);
+
+                string label = !string.IsNullOrWhiteSpace(model) && !model.Equals("Unknown", StringComparison.OrdinalIgnoreCase)
+                    ? (!string.IsNullOrWhiteSpace(make) && !make.Equals("Unknown", StringComparison.OrdinalIgnoreCase) && !model.Contains(make, StringComparison.OrdinalIgnoreCase)
+                        ? $"{make} {model}"
+                        : model)
+                    : (!string.IsNullOrWhiteSpace(edidModel) ? edidModel! : name);
+                string friendly = label.Contains(name, StringComparison.OrdinalIgnoreCase) ? label : $"{label} ({name})";
+
+                results.Add(new ParsedUnixDisplay(
+                    ConnectorName: name,
+                    FriendlyName: friendly,
+                    Bounds: new Rectangle(x, y, w, h),
+                    DpiScale: scale,
+                    IsPrimary: isPrimary && !results.Any(r => r.IsPrimary),
+                    RefreshRateHz: hz,
+                    HdrActive: hdr,
+                    Edid: edid));
+            }
+        }
+        catch { }
+
+        if (results.Count > 0 && !results.Any(r => r.IsPrimary))
+        {
+            int originIdx = results.FindIndex(r => r.Bounds.X == 0 && r.Bounds.Y == 0);
+            int primaryIdx = originIdx >= 0 ? originIdx : 0;
+            results[primaryIdx] = results[primaryIdx] with { IsPrimary = true };
+        }
+
+        return results;
     }
 
     internal static List<ParsedUnixDisplay> ParseXrandrOutput(
@@ -335,10 +593,10 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
         return results;
     }
 
-    private static List<ParsedUnixDisplay> ParseWlrRandrOutput(
+    internal static List<ParsedUnixDisplay> ParseWlrRandrOutput(
         string wlrText,
-        IReadOnlyDictionary<string, (byte[]? Edid, int Width, int Height)>? drmEdids,
-        double defaultScale)
+        IReadOnlyDictionary<string, (byte[]? Edid, int Width, int Height)>? drmEdids = null,
+        double defaultScale = 1.0)
     {
         var list = new List<ParsedUnixDisplay>();
         string[] lines = wlrText.Replace("\r\n", "\n").Split('\n');
@@ -359,7 +617,9 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
             {
                 byte[]? edid = MatchConnectorEdid(name, drmEdids);
                 string? edidName = PanelDetector.ParseEdidMonitorName(edid);
-                string effFriendly = !string.IsNullOrWhiteSpace(friendly) ? friendly : (edidName ?? name);
+                string effFriendly = !string.IsNullOrWhiteSpace(friendly) && !string.Equals(friendly, name, StringComparison.OrdinalIgnoreCase)
+                    ? friendly
+                    : (!string.IsNullOrWhiteSpace(edidName) ? $"{edidName} ({name})" : name);
                 list.Add(new ParsedUnixDisplay(
                     name,
                     effFriendly,
@@ -415,11 +675,11 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
         return list;
     }
 
-    private static byte[]? MatchConnectorEdid(
+    internal static byte[]? MatchConnectorEdid(
         string connector,
         IReadOnlyDictionary<string, (byte[]? Edid, int Width, int Height)>? drmEdids)
     {
-        if (drmEdids is null || drmEdids.Count == 0)
+        if (drmEdids is null || drmEdids.Count == 0 || string.IsNullOrWhiteSpace(connector))
         {
             return null;
         }
@@ -427,16 +687,32 @@ internal sealed class UnixDisplayEnvironmentProbe : IDisplayEnvironmentProbe
         {
             return exact.Edid;
         }
-        // XRandR often names "HDMI-1" while kernel DRM names "HDMI-A-1"
-        string normalized = connector.Replace("HDMI-A-", "HDMI-", StringComparison.OrdinalIgnoreCase);
+
+        static string CanonicalizeConnector(string raw)
+        {
+            string s = raw.Trim()
+                .Replace("HDMI-A-", "HDMI-", StringComparison.OrdinalIgnoreCase)
+                .Replace("DisplayPort-", "DP-", StringComparison.OrdinalIgnoreCase)
+                .Replace("-", "", StringComparison.Ordinal);
+            return s.ToUpperInvariant();
+        }
+
+        // Match across XRandR / DRM / Wayland naming variations (HDMI-1 vs HDMI-A-1, eDP1 vs eDP-1, DisplayPort-1 vs DP-1)
+        string normalized = CanonicalizeConnector(connector);
         foreach (var (k, v) in drmEdids)
         {
-            string nk = k.Replace("HDMI-A-", "HDMI-", StringComparison.OrdinalIgnoreCase);
-            if (string.Equals(nk, normalized, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(CanonicalizeConnector(k), normalized, StringComparison.Ordinal))
             {
                 return v.Edid;
             }
         }
+
+        // Single-display XWayland fallback ("XWAYLAND0" -> sole connected kernel DRM EDID)
+        if (drmEdids.Count == 1 && connector.StartsWith("XWAYLAND", StringComparison.OrdinalIgnoreCase))
+        {
+            return drmEdids.Values.First().Edid;
+        }
+
         return null;
     }
 
