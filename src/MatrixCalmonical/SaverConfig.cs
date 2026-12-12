@@ -320,6 +320,7 @@ public sealed class SaverConfig
 
     internal static SaverConfig LoadFromPath(string path)
     {
+        bool sawCorruptJson = false;
         try
         {
             if (!string.IsNullOrWhiteSpace(path))
@@ -351,6 +352,10 @@ public sealed class SaverConfig
                     int diskVersion = 1;
                     using (var doc = JsonDocument.Parse(json))
                     {
+                        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        {
+                            throw new JsonException("Root config element must be a JSON object.");
+                        }
                         if (doc.RootElement.TryGetProperty("ConfigVersion", out var vProp) &&
                             vProp.TryGetInt32(out int parsedVer))
                         {
@@ -389,13 +394,31 @@ public sealed class SaverConfig
                 }
             }
         }
+        catch (JsonException)
+        {
+            sawCorruptJson = true;
+        }
         catch
         {
-            // Fall back to canonical defaults if config file is corrupt
+            // Fall back to canonical defaults if config file is inaccessible
         }
 
         var def = new SaverConfig();
         def.Sanitize();
+
+        if (sawCorruptJson && !string.IsNullOrWhiteSpace(path))
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Move(path, path + ".corrupt", overwrite: true);
+                }
+                def.SaveToPath(path);
+            }
+            catch { }
+        }
+
         return def;
     }
 

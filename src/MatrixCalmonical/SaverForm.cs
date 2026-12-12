@@ -756,7 +756,7 @@ public sealed class SaverForm : Form
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (_disposed || IsDisposed)
+        if (_disposed || IsDisposed || _osDisplayCurrentlyOff)
         {
             return;
         }
@@ -819,7 +819,7 @@ public sealed class SaverForm : Form
 
         void Apply()
         {
-            if (_disposed || IsDisposed || _isStandbyMode || _webView?.CoreWebView2 is null)
+            if (_disposed || IsDisposed || _isStandbyMode || _osDisplayCurrentlyOff || _webView?.CoreWebView2 is null)
             {
                 return;
             }
@@ -850,7 +850,7 @@ public sealed class SaverForm : Form
     {
         void Apply()
         {
-            if (_disposed || IsDisposed || _isStandbyMode || _webView?.CoreWebView2 is null)
+            if (_disposed || IsDisposed || _isStandbyMode || _osDisplayCurrentlyOff || _webView?.CoreWebView2 is null)
             {
                 return;
             }
@@ -885,7 +885,7 @@ public sealed class SaverForm : Form
     {
         void Apply()
         {
-            if (_disposed || IsDisposed || _isStandbyMode || _webView?.CoreWebView2 is null)
+            if (_disposed || IsDisposed || _isStandbyMode || _osDisplayCurrentlyOff || _webView?.CoreWebView2 is null)
             {
                 return;
             }
@@ -1004,7 +1004,7 @@ public sealed class SaverForm : Form
             }
             else if (msgType == "contextLost")
             {
-                if (_isStandbyMode)
+                if (_isStandbyMode || _osDisplayCurrentlyOff)
                 {
                     IsWarmReady = false;
                     DisposeWebViewOnly();
@@ -1046,7 +1046,7 @@ public sealed class SaverForm : Form
 
     private async Task RecoverContextLostAsync()
     {
-        if (_disposed || IsDisposed || _isStandbyMode)
+        if (_disposed || IsDisposed || _isStandbyMode || _osDisplayCurrentlyOff)
         {
             return;
         }
@@ -1125,7 +1125,7 @@ public sealed class SaverForm : Form
             WebViewEnvironmentHost.InvalidateEnvironment(_profile.PowerProfile, _sharedEnvironment);
         }
 
-        if (_isStandbyMode)
+        if (_isStandbyMode || _osDisplayCurrentlyOff)
         {
             IsWarmReady = false;
             DisposeWebViewOnly();
@@ -1146,7 +1146,7 @@ public sealed class SaverForm : Form
 
     private async Task RecoverProcessAsync(ProcessRecoveryAction action)
     {
-        if (_disposed || IsDisposed)
+        if (_disposed || IsDisposed || _osDisplayCurrentlyOff)
         {
             return;
         }
@@ -1154,7 +1154,7 @@ public sealed class SaverForm : Form
         try
         {
             await Task.Delay(action == ProcessRecoveryAction.RecreateWebView ? 500 : 400);
-            if (_disposed || IsDisposed)
+            if (_disposed || IsDisposed || _osDisplayCurrentlyOff)
             {
                 return;
             }

@@ -157,6 +157,22 @@ public static class ScreensaverRunner
 
     internal static bool ShouldIgnoreDisplaySettingsChanged(bool isDpmsBlanked) => isDpmsBlanked;
 
+    private static void DisposeSemaphoreWhenIdle(SemaphoreSlim gate)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await gate.WaitAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                return;
+            }
+            try { gate.Dispose(); } catch { }
+        });
+    }
+
     public static Task RunWarmPoolInProcessAsync(
         SaverConfig config,
         IReadOnlyList<DisplayDescriptor> displays,
@@ -233,6 +249,8 @@ public static class ScreensaverRunner
                 {
                     try { f.DisplayPowerOffDetected -= displayOffHandler; } catch { }
                 }
+                f.AllowMediaKeysPredicate = null;
+                f.SessionConfig = null;
                 try { f.DeactivateToStandby(); } catch { }
             }
 
@@ -242,6 +260,7 @@ public static class ScreensaverRunner
                 cursorHidden = false;
             }
 
+            DisposeSemaphoreWhenIdle(initGate);
             tcs.TrySetResult();
         }
 
@@ -547,6 +566,7 @@ public static class ScreensaverRunner
                 cursorHidden = false;
             }
 
+            DisposeSemaphoreWhenIdle(initGate);
             onSessionEnded();
         }
 

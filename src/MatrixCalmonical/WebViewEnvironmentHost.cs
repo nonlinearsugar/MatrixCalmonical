@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
@@ -149,6 +151,7 @@ public static class WebViewEnvironmentHost
             "--autoplay-policy=no-user-gesture-required";
 
         var options = new CoreWebView2EnvironmentOptions(args);
+        CleanupStaleFallbackProfilesBestEffort(Path.Combine(Path.GetTempPath(), "MatrixCalmonical"));
         var candidates = GetCandidateUserDataFolders(key);
         Exception? lastError = null;
 
@@ -173,5 +176,65 @@ public static class WebViewEnvironmentHost
         }
 
         throw lastError ?? new IOException("Unable to initialize a writable WebView2 user data folder.");
+    }
+
+    internal static int CleanupStaleFallbackProfilesBestEffort(string? tempMatrixRoot, Func<int, bool>? isPidAliveOverride = null)
+    {
+        if (string.IsNullOrWhiteSpace(tempMatrixRoot) || !Directory.Exists(tempMatrixRoot))
+        {
+            return 0;
+        }
+
+        int removed = 0;
+        try
+        {
+            foreach (string dir in Directory.EnumerateDirectories(tempMatrixRoot, "wv2-*-*-*"))
+            {
+                string name = Path.GetFileName(dir);
+                // Expected fallback naming: wv2-<scopeSlug>-<pid>-<8hexGuid>
+                string[] parts = name.Split('-');
+                if (parts.Length < 4)
+                {
+                    continue;
+                }
+
+                string guidPart = parts[^1];
+                string pidPart = parts[^2];
+                if (guidPart.Length != 8 ||
+                    !int.TryParse(pidPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pid) ||
+                    pid <= 0 ||
+                    pid == Environment.ProcessId)
+                {
+                    continue;
+                }
+
+                bool alive = isPidAliveOverride is not null ? isPidAliveOverride(pid) : IsProcessAlive(pid);
+                if (!alive)
+                {
+                    try
+                    {
+                        Directory.Delete(dir, recursive: true);
+                        removed++;
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
+
+        return removed;
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return !p.HasExited;
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

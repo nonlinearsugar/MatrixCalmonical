@@ -122,8 +122,15 @@ public sealed class InputExitHook : IDisposable
             _hookThread = threadToStart;
         }
 
-        threadToStart.Start();
-        ready.Wait(1000);
+        try
+        {
+            threadToStart.Start();
+            ready.Wait(1000);
+        }
+        finally
+        {
+            ready.Dispose();
+        }
     }
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)

@@ -2985,6 +2985,118 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.EndsWith("/MatrixCalmonical-ios-arm64.ipa", dlUrl, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Cycle7_LifecycleStressCorruptConfigSelfHealingAndStaleTempCleanup()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_c7_life_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            // 1. Corrupt / truncated / NUL-byte config.json self-healing & .corrupt quarantine
+            string cfgPath = Path.Combine(tempRoot, "config.json");
+            File.WriteAllText(cfgPath, "\0\0\0{\"Preset\": \"trinity\", broken_power_cut");
+            var healed = SaverConfig.LoadFromPath(cfgPath);
+            Assert.Equal("operator", healed.Preset);
+            Assert.Equal(AudioSourceMode.Off, healed.AudioMode);
+            Assert.True(File.Exists(cfgPath + ".corrupt"), "Expected corrupt config.json to be quarantined as .corrupt");
+            Assert.True(File.Exists(cfgPath), "Expected healed default config.json to be written atomically");
+
+            // Second load from healed file succeeds without rewriting .corrupt
+            string healedJson = File.ReadAllText(cfgPath);
+            Assert.Contains("\"Preset\": \"operator\"", healedJson);
+
+            // 2. Corrupt music-index-v1.json self-healing on rescan
+            string musicDir = Path.Combine(tempRoot, "music");
+            string cachePath = Path.Combine(tempRoot, "music-index-v1.json");
+            Directory.CreateDirectory(musicDir);
+            File.WriteAllText(cachePath, "\0\0CORRUPT_CACHE_PAYLOAD{{{");
+            File.WriteAllBytes(Path.Combine(musicDir, "01 - Navras.mp3"), new byte[256]);
+
+            var snap = LocalMusicLibraryIndexer.ScanLibrary(musicDir, cachePath);
+            Assert.Single(snap.Tracks);
+            using (var cacheDoc = JsonDocument.Parse(File.ReadAllText(cachePath)))
+            {
+                Assert.Equal(JsonValueKind.Object, cacheDoc.RootElement.ValueKind);
+            }
+
+#if WINDOWS
+            // 3. 50-cycle ActiveSaverMutex + 20-cycle InputExitHook + 50-cycle WM_POWERBROADCAST stress test
+            string testMutex = $@"Local\MatrixCalmonical_Stress_{Guid.NewGuid():N}";
+            for (int i = 0; i < 50; i++)
+            {
+                using var lease = ScreensaverRunner.TryAcquireActiveSaverMutex(testMutex);
+                Assert.NotNull(lease);
+                Assert.Null(ScreensaverRunner.TryAcquireActiveSaverMutex(testMutex));
+            }
+
+            for (int i = 0; i < 20; i++)
+            {
+                using var hook = new InputExitHook(() => true);
+                hook.Install();
+            }
+
+            IntPtr powerBuf = Marshal.AllocHGlobal(24);
+            try
+            {
+                byte[] guidBytes = NativeWin32.GUID_CONSOLE_DISPLAY_STATE.ToByteArray();
+                Marshal.Copy(guidBytes, 0, powerBuf, 16);
+                Marshal.WriteInt32(powerBuf, 16, 4);
+
+                for (int cycle = 0; cycle < 50; cycle++)
+                {
+                    Marshal.WriteInt32(powerBuf, 20, 0); // Off
+                    Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                        NativeWin32.WM_POWERBROADCAST,
+                        new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE),
+                        powerBuf,
+                        out bool isOff));
+                    Assert.True(isOff);
+
+                    Marshal.WriteInt32(powerBuf, 20, 2); // Dim (ignored as still visible)
+                    Assert.False(SaverForm.TryParseDisplayPowerStateMessage(
+                        NativeWin32.WM_POWERBROADCAST,
+                        new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE),
+                        powerBuf,
+                        out _));
+
+                    Marshal.WriteInt32(powerBuf, 20, 1); // On (Wake)
+                    Assert.True(SaverForm.TryParseDisplayPowerStateMessage(
+                        NativeWin32.WM_POWERBROADCAST,
+                        new IntPtr(NativeWin32.PBT_POWERSETTINGCHANGE),
+                        powerBuf,
+                        out bool isOffWake));
+                    Assert.False(isOffWake);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(powerBuf);
+            }
+
+            // 4. Stale per-PID WebView2 temp fallback folder cleanup
+            string fakeTempWv2 = Path.Combine(tempRoot, "TempMatrix");
+            string deadDir = Path.Combine(fakeTempWv2, "wv2-highperf-999991-a1b2c3d4");
+            string liveDir = Path.Combine(fakeTempWv2, "wv2-highperf-4242-e5f60718");
+            string canonicalDir = Path.Combine(fakeTempWv2, "wv2-highperf");
+            Directory.CreateDirectory(deadDir);
+            Directory.CreateDirectory(liveDir);
+            Directory.CreateDirectory(canonicalDir);
+
+            int cleaned = WebViewEnvironmentHost.CleanupStaleFallbackProfilesBestEffort(
+                fakeTempWv2,
+                isPidAliveOverride: pid => pid == 4242);
+            Assert.Equal(1, cleaned);
+            Assert.False(Directory.Exists(deadDir));
+            Assert.True(Directory.Exists(liveDir));
+            Assert.True(Directory.Exists(canonicalDir));
+#endif
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;
