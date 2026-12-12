@@ -3503,6 +3503,59 @@ public sealed class Win11CompatibilityMatrixTests
         }
     }
 
+    [Fact]
+    public void Cycle11_Version180MetadataChangelogAndReleaseNotesExtractionConsistency()
+    {
+        string repoRoot = FindRepoRoot();
+        string desktopCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "MatrixCalmonical", "MatrixCalmonical.csproj"));
+        string winManifest = File.ReadAllText(Path.Combine(repoRoot, "src", "MatrixCalmonical", "app.manifest"));
+        string androidCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "MatrixCalmonical.Android", "MatrixCalmonical.Android.csproj"));
+        string iosCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "MatrixCalmonical.iOS", "MatrixCalmonical.iOS.csproj"));
+        string iosPlist = File.ReadAllText(Path.Combine(repoRoot, "src", "MatrixCalmonical.iOS", "Info.plist"));
+        string changelog = File.ReadAllText(Path.Combine(repoRoot, "CHANGELOG.md"));
+
+        Assert.Contains("<Version>1.8.0</Version>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("<AssemblyVersion>1.8.0.0</AssemblyVersion>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("<FileVersion>1.8.0.0</FileVersion>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("version=\"1.8.0.0\"", winManifest, StringComparison.Ordinal);
+
+        Assert.Contains("<ApplicationDisplayVersion>1.8.0</ApplicationDisplayVersion>", androidCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationVersion>180</ApplicationVersion>", androidCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationDisplayVersion>1.8.0</ApplicationDisplayVersion>", iosCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationVersion>180</ApplicationVersion>", iosCsproj, StringComparison.Ordinal);
+        Assert.Contains("<string>1.8.0</string>", iosPlist, StringComparison.Ordinal);
+        Assert.Contains("<string>180</string>", iosPlist, StringComparison.Ordinal);
+
+        Assert.StartsWith("1.8.0", BuildInfo.Current.Version, StringComparison.Ordinal);
+        Assert.Contains("## [1.8.0]", changelog, StringComparison.Ordinal);
+        Assert.Contains("[1.8.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.7.0...v1.8.0", changelog, StringComparison.Ordinal);
+
+        // Verify Get-ReleaseNotes.ps1 extracts the v1.8.0 changelog section cleanly
+        string notesScript = Path.Combine(repoRoot, "scripts", "Get-ReleaseNotes.ps1");
+        var psi = new System.Diagnostics.ProcessStartInfo("pwsh")
+        {
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        psi.ArgumentList.Add("-NoProfile");
+        psi.ArgumentList.Add("-File");
+        psi.ArgumentList.Add(notesScript);
+        psi.ArgumentList.Add("-Tag");
+        psi.ArgumentList.Add("v1.8.0");
+
+        using var proc = System.Diagnostics.Process.Start(psi);
+        Assert.NotNull(proc);
+        string notesOut = proc!.StandardOutput.ReadToEnd();
+        string notesErr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        Assert.True(proc.ExitCode == 0, $"Get-ReleaseNotes.ps1 failed ({proc.ExitCode}): {notesErr}");
+        Assert.Contains("## MatrixCalmonical v1.8.0", notesOut, StringComparison.Ordinal);
+        Assert.Contains("PATCH_REV=14", notesOut, StringComparison.Ordinal);
+        Assert.Contains("compare/v1.7.0...v1.8.0", notesOut, StringComparison.Ordinal);
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

@@ -10,7 +10,7 @@
 [![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
 [![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
 [![120fps AV1 Showcase](https://img.shields.io/badge/Interactive%20Gallery-64s%20120fps%20AV1%20%2B%2015s%20Hover%20Video-00E676.svg)](https://nonlinearsugar.github.io/MatrixCalmonical/)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.7.0-00C853.svg)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.8.0-00C853.svg)](CHANGELOG.md)
 
 A standalone, zero-daemon, **100% offline GPU digital-rain screensaver for Windows 11 (`.scr`), macOS (`MatrixCalmonical.app` + CLI), Linux (`x64` & `ARM64`), Android (`.apk` + OS `DreamService` Screensaver), and iOS / iPadOS (`.ipa`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor & ProMotion/LTPO VSync**, **automatic OLED burn-in protection**, **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants, and an optional **100% local OS-guarded Audio & Tag-Indexed Music Library layer** (off by default, with immediate audio/GPU cutoff on OS monitor sleep or screen lock).
 
@@ -49,24 +49,27 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 ### macOS (`Apple Silicon arm64` & `Intel x64`)
 ```bash
-# Download MatrixCalmonical-macos-arm64.tar.gz (or macos-x64) from GitHub Releases:
+# Option A: Install via Homebrew Cask (/Applications/MatrixCalmonical.app + matrixcalmonical CLI):
+brew install --cask --no-quarantine \
+  https://raw.githubusercontent.com/nonlinearsugar/MatrixCalmonical/main/packaging/homebrew/Casks/matrixcalmonical.rb
+
+# Option B: Direct tarball install into ~/Applications + ~/.local/bin/matrixcalmonical:
 tar -xzf MatrixCalmonical-macos-arm64.tar.gz
 xattr -dr com.apple.quarantine MatrixCalmonical.app matrixcalmonical 2>/dev/null || true
-
-# Install MatrixCalmonical.app into ~/Applications + ~/.local/bin/matrixcalmonical:
 ./matrixcalmonical --install
 
-# Launch Settings Studio / 7-Step Demo Wizard, or launch Fullscreen Multi-Monitor Screensaver:
-open ~/Applications/MatrixCalmonical.app
-~/.local/bin/matrixcalmonical --screensaver
+# Launch Settings Studio / 7-Step Wizard, Fullscreen Screensaver, or optional 10m Idle LaunchAgent:
+open -a MatrixCalmonical
+matrixcalmonical --screensaver
+matrixcalmonical --install-idle 10
 ```
 
 ### Linux (`x64` & `ARM64` — Wayland & X11)
-Uses native `GTK3 + WebKit2GTK` (`libwebkit2gtk-4.1-0` / `webkit2gtk3`) when installed, or falls back automatically to an isolated app/kiosk window on Chromium, Chrome, Brave, or Edge:
+Natively probes Hyprland (`hyprctl`), Sway (`swaymsg`), `wlr-randr`, `xrandr`, and `/sys/class/drm/card*-*/edid` with `GTK3 + WebKit2GTK` (`libwebkit2gtk-4.1-0`) or automatic Chromium/Brave/Edge `--ozone-platform-hint=auto` kiosk fallback (see [`packaging/linux/README.md`](packaging/linux/README.md) for `hypridle`, `swayidle`, and `xss-lock` snippets):
 ```bash
-# Download MatrixCalmonical-linux-x64.tar.gz (or linux-arm64) from GitHub Releases:
-tar -xzf MatrixCalmonical-linux-x64.tar.gz
-./matrixcalmonical --install   # Installs ~/.local/bin/matrixcalmonical + desktop launcher entries
+# SHA-256 & SLSA-verifying per-user installer (zero sudo required) + optional 10m systemd --user idle timer:
+curl -fsSL https://raw.githubusercontent.com/nonlinearsugar/MatrixCalmonical/main/packaging/linux/install-linux.sh -o install-linux.sh
+bash install-linux.sh --idle 10
 
 # Open Settings Studio, 7-Step Wizard, or Fullscreen Multi-Monitor Screensaver:
 ~/.local/bin/matrixcalmonical --config
@@ -76,13 +79,13 @@ tar -xzf MatrixCalmonical-linux-x64.tar.gz
 
 ### Android (`MatrixCalmonical-android.apk` — Phones, Tablets, OLED Foldables & Android TV)
 1. Download **`MatrixCalmonical-android.apk`** (universal `arm64-v8a` + `x86_64`, v2/v3 signed & SLSA-attested) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest) and open it on your device (or run `adb install MatrixCalmonical-android.apk`).
-2. **Use as Native OS Screensaver:** Open **Android Settings → Display → Screen saver** (or **Android TV Ambient Mode**) and select **MatrixCalmonical** (tap the gear icon ⚙️ for the 7-Step Wizard & Settings Studio).
-3. **Or Launch Directly:** Open the **MatrixCalmonical** app for 120Hz/144Hz immersive digital rain — tap the screen anytime to reveal the auto-hiding touch bar (`⟳ Next World`, `✦ Wizard`, `⚙ Studio`, `🔊 Audio`).
+2. **Use as Native OS Screensaver:** Open **Android Settings → Display → Screen saver** (or **Android TV Ambient Mode**) and select **MatrixCalmonical** (tap ⚙️ for the 7-Step Wizard, **`📁 Device Music`**, or zero-permission **`🎵 Import Tracks`** SAF picker).
+3. **Or Launch Directly:** Open **MatrixCalmonical** for 120Hz/144Hz immersive digital rain — tap the screen anytime to reveal the auto-hiding touch bar (`⟳ Next World`, `✦ Wizard`, `⚙ Studio`, `🔊 Audio`).
 
 ### iOS & iPadOS (`MatrixCalmonical-ios-arm64.ipa` — iPhone & iPad)
-1. Download **`MatrixCalmonical-ios-arm64.ipa`** from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest).
-2. Sideload onto any iPhone or iPad (`iOS / iPadOS 15.0+`) using [**AltStore**](https://altstore.io/), [**SideStore**](https://sidestore.io/), [**Sideloadly**](https://sideloadly.io/), **Feather**, or **Xcode** with your free Apple ID.
-3. Launch **MatrixCalmonical** for 120Hz ProMotion fullscreen digital rain with Super Retina OLED protection, `AVAudioSession` ambient audio guard, and touch access to all 16 *Matrix*/*Animatrix* worlds, the 7-Step Demo Wizard, and Settings Studio.
+1. Add the official source feed **`https://nonlinearsugar.github.io/MatrixCalmonical/altstore.json`** directly in [**AltStore**](https://altstore.io/), [**SideStore**](https://sidestore.io/), or **Feather** — or download **`MatrixCalmonical-ios-arm64.ipa`** from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest) and sideload via **Sideloadly** or **Xcode**.
+2. Drop local music albums into **Files.app → On My iPhone / iPad → MatrixCalmonical** (or tap **`🎵 Import Tracks`** in Studio/Wizard to pick tracks via the native iOS document picker).
+3. Launch **MatrixCalmonical** for 120Hz ProMotion `highp` Metal digital rain with Super Retina OLED protection, lossless Ogg/FLAC/MP3/M4A/WAV playback, and `AVAudioSession` ambient audio guard.
 
 ---
 
@@ -101,11 +104,11 @@ Prefer full granular control? The **Full Manual Settings Studio** gives you inst
 
 - **Calm Ambient (Default):** Tuned for relaxed ambient viewing — gentler fall and glyph-mutation speeds, ~50% stream sparsity, softer bloom, and smooth `sin²` wave ripples.
 - **Canonical (1:1 Film / Upstream):** One click restores exact `Rezmason/matrix` film pacing, full `1.0` rain density, crisp `0.75` step ripples, and authentic CRT phosphor bloom (while still keeping OLED luminance/orbit protection active on OLED monitors).
-- **Instant Live Tuning:** Uniforms, custom HSL color tinting, and OLED orbit sliders update in `0 ms` on the GPU; switching presets or glyph fonts hot-swaps the WebGL pipeline in `~20 ms` with zero page reload.
+- **Instant Live Tuning, Portable Profiles & Keyboard Shortcuts:** Uniforms, custom HSL color tinting, and OLED orbit sliders update in `0 ms` on the GPU; switching presets or era filter pills (`All`, `Films`, `Animatrix`, `3D`, `Lore`) hot-swaps the WebGL pipeline in `~20 ms` with zero page reload. Export or import zero-PII `.json` profiles across Windows, macOS, Linux, Android, and iOS, and drive Studio via keyboard (`Ctrl+S` Save, `F5` / `Ctrl+T` Test Fullscreen, `Esc` Cancel/Rollback, `◀` / `▶` Wizard options).
 
 ---
 
-## 100% Local Audio, Tag-Indexed Music Library & Beat-Reactive Rain (`v1.7.0`)
+## 100% Local Audio, Tag-Indexed Music Library & Beat-Reactive Rain (`v1.8.0`)
 
 Audio is **Off (Muted) by default**, runs **only on your primary monitor**, **stops immediately alongside GPU rendering whenever the OS puts your screens to sleep** (Win32 `GUID_CONSOLE_DISPLAY_STATE`, macOS `CGDisplayIsAsleep`, Linux `/sys/class/drm/*/dpms`), and checks native OS audio state (Windows Core Audio `mmdevapi.dll`, macOS `CoreAudio.framework`, Linux ALSA `/proc/asound` + PulseAudio/PipeWire `pactl`) to stay completely silent if another app, call, or media player is already outputting sound.
 

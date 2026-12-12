@@ -4,8 +4,8 @@
 
 | Version | Supported | Target Platform |
 | :--- | :---: | :--- |
-| `1.7.x` | Yes | Windows 11 (`x64` & `ARM64`), macOS (`Apple Silicon` & `Intel`), Linux (`x64` & `ARM64`), Android (`8.0+`), iOS / iPadOS (`15.0+`) |
-| `< 1.7.0` | Upgrade recommended | Windows 11 |
+| `1.8.x` | Yes | Windows 11 (`x64` & `ARM64`), macOS (`Apple Silicon` & `Intel`), Linux (`x64` & `ARM64`), Android (`8.0+`), iOS / iPadOS (`15.0+`) |
+| `< 1.8.0` | Upgrade recommended | Windows 11, macOS, Linux, Android, iOS |
 
 ---
 
@@ -17,7 +17,8 @@
    - No HTTP requests, analytics beacons, update pings, or remote scripts are ever loaded at runtime.
    - All 194 shader files, MSDF font atlases, surface textures, and JavaScript libraries (`Rezmason/matrix`, `regl`, `gl-matrix`) are compiled into the single-file `.scr` binary (`MatrixCalmonical.Assets.EngineBundle.zip`).
    - On Windows, WebView2 maps the reserved RFC 2606 virtual host `https://matrix.app.example` strictly to the local extracted bundle directory and launches Chromium with `--no-proxy-server --disable-background-networking --disable-component-update --disable-sync --disable-domain-reliability`.
-   - On macOS (`WKWebView`), Linux (`WebKit2GTK` / isolated `--app` host), Android (`WebView` + `@xml/network_security_config` + `LoopbackOnlyWebViewClient`), and iOS (`WKWebView` + `NSAllowsLocalNetworking`), `UnixLoopbackServer` binds strictly to `127.0.0.1` on an ephemeral OS port (`0`) gated by a per-launch 256-bit cryptographic capability token (`RandomNumberGenerator.GetHexString`) and `Content-Security-Policy: default-src 'self'`.
+   - On macOS (`WKWebView`), Linux (`WebKit2GTK` / isolated `--app` host), Android (`WebView` + `@xml/network_security_config` + `LoopbackOnlyWebViewClient`), and iOS (`WKWebView` + `NSAllowsLocalNetworking` + `LoopbackOnlyWkNavigationDelegate`), `UnixLoopbackServer` binds strictly to `127.0.0.1` on an ephemeral OS port (`0`) gated by a per-launch 256-bit cryptographic capability token (`RandomNumberGenerator.GetHexString`) and `Content-Security-Policy: default-src 'self'`.
+   - Portable `.json` profile exports (`SaverConfig.ExportPortableProfileJson`) strip all machine-local filesystem paths and monitor hardware serial/key overrides automatically before writing to disk.
 
 2. **Deterministic Asset Integrity & Zip-Slip Protection:**
    - On launch, `EngineExtractor` verifies the SHA-256 stamp (`.bundle.sha256`) and 24 core sentinel files under `%LOCALAPPDATA%\MatrixCalmonical\engine` before mounting the virtual host, repairing tampered or missing files automatically.

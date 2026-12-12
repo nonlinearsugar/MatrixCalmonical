@@ -15,9 +15,9 @@
 
     <ApplicationId>io.github.nonlinearsugar.MatrixCalmonical</ApplicationId>
     <ApplicationTitle>MatrixCalmonical</ApplicationTitle>
-    <ApplicationDisplayVersion>1.7.0</ApplicationDisplayVersion>
-    <ApplicationVersion>170</ApplicationVersion>
-    <Version>1.7.0</Version>
+    <ApplicationDisplayVersion>1.8.0</ApplicationDisplayVersion>
+    <ApplicationVersion>180</ApplicationVersion>
+    <Version>1.8.0</Version>
     <Authors>nonlinearsugar</Authors>
     <Company>nonlinearsugar</Company>
     <Copyright>Copyright (c) 2026 nonlinearsugar (MIT). Includes Rezmason/matrix by Jeremy Sachs (MIT).</Copyright>

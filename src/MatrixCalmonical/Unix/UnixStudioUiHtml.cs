@@ -133,7 +133,7 @@ internal static class UnixStudioUiHtml
         <div>
           <div class="brand-row">
             <span class="brand-title">MATRIX CALMONICAL</span>
-            <span id="verBadge" class="badge">v1.7.0</span>
+            <span id="verBadge" class="badge">v1.8.0</span>
           </div>
           <div id="buildStamp" class="stamp">Build: —</div>
           <div id="platformHint" class="sub-hint">Live GPU preview · adjustments apply instantly</div>

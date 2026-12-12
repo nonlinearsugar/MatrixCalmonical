@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.8.0] - 2026-12-12
+
+### Added
+- **Multi-Day `float32` Shader Clock & Mobile `highp` GPU Precision (`scripts/Pack-EngineBundle.ps1`, `ShaderProfileBuilder.cs`, `PATCH_REV=14`):**
+  - Promoted `rainPass.vert.glsl`, `rainPass.frag.glsl`, and `palettePass.frag.glsl` from `lowp`/`mediump` (`FP16` on Apple Metal iOS/macOS and Qualcomm Adreno / ARM Mali Android GPUs, which quantized animation time after `17 min` and overflowed `65,504s` to `NaN` after `18.2h`) to `precision highp float;` (`FP32`).
+  - Added a pause-aware `float64` shader clock wrapped smoothly modulo `8192.0s` (`float32` ULP `<= 0.000488s`, `8.5x` finer than a `240 Hz` frame indefinitely), wrapped glyph mutation `tick`/`frames` at `LCM(1..16) = 720,720` across WebGL2 and WebGPU so `mod(tick, cycleFrameSkip)` never stalls at `2^24` frames, bounded `screenPos + fract(simTime * 0.07341)` in GLSL & WGSL, and verified **48-hour (`172,800s` / `20,000,003` frame)** GPU uptime in `--self-test`.
+- **Universal WebKit / iOS Lossless Ogg Vorbis → 16-Bit PCM WAV Fallback & De-Click Loop Envelopes (`OggVorbisWavTranscoder.cs`, `Assets/mcAudio.js`, `THIRD_PARTY_NOTICES.md`):**
+  - Integrated pure-managed MIT `NVorbis` (`0.10.5`) across desktop Unix, Android, and iOS with `/api/cc0-wav/<stem>` and HTTP `206` byte-range `/api/audio-track/<idx>?transcode=wav` endpoints so older iOS and macOS `WKWebView` builds play all 5 `CC0` stems and user `.ogg` music files losslessly with zero duplicate archive bloat.
+  - Added WebKit `"interrupted"` `AudioContext` auto-recovery, rising zero-crossing loop boundary snapping (`findZeroCrossLoopBounds`), and `45–50 ms` gain fade-in/fade-out de-click ramps across preset hot-swaps.
+- **macOS `IOKit` Raw EDID / DisplayID 2.x Multi-Monitor Probing, Zero-TCC Idle `LaunchAgent` & Homebrew Cask (`UnixDisplayEnvironmentProbe.cs`, `MacAppKitHost.cs`, `UnixDesktopInstaller.cs`, `packaging/homebrew/`):**
+  - Correlated raw 128/256-byte `ioreg` (`AppleCLCD2` & `IODisplayConnect`) EDID / DisplayID 2.x blocks per `NSScreen` via `CoreGraphics` `CGDisplayVendorNumber`/`CGDisplayModelNumber`/`CGDisplayIsBuiltin` so generically named external QD-OLED/WOLED monitors engage OLED protection while built-in MacBook Pro `Liquid Retina XDR` Mini-LED displays stay `LcdCanonical`.
+  - Added zero-permission `CGEventSourceSecondsSinceLastEventType` idle probing, `--install-idle [minutes]` / `--uninstall-idle` user `LaunchAgent` management, and dual-architecture Homebrew Cask packaging (`packaging/homebrew/Casks/matrixcalmonical.rb`).
+- **Linux Wayland Fractional HiDPI, D-Bus/PipeWire Telemetry, `systemd --user` Idle Timer & Verifying Installer (`UnixDisplayEnvironmentProbe.cs`, `LinuxDesktopHost.cs`, `UnixAudioAndPowerProbe.cs`, `packaging/linux/`):**
+  - Added native Hyprland (`hyprctl monitors -j`) and Sway (`swaymsg -t get_outputs`) Wayland JSON probing (fractional `1.25x–1.75x` HiDPI scaling, millihertz `240 Hz` refresh rates, HDR detection, normalized DRM EDID connector correlation, and Wayland DPMS standby), GNOME Mutter & KDE Freedesktop D-Bus idle queries, pure PipeWire `pw-dump` active-audio detection, `--install-idle` `systemd --user` `.service`/`.timer` units, and `packaging/linux/install-linux.sh`.
+- **Android 13+ `READ_MEDIA_AUDIO` / SAF Track Importer & iOS `Files.app` / `UIDocumentPicker` + AltStore Feed (`AndroidDisplayAndHost.cs`, `IosAppHost.cs`, `docs/altstore.json`):**
+  - Added on-demand `📁 Device Music` (`READ_MEDIA_AUDIO` / `Files.app` `Documents`) and zero-permission `🎵 Import Tracks` multi-select document pickers (`ACTION_OPEN_DOCUMENT` on Android; `UIDocumentPickerViewController` on iOS/iPadOS), optional persistent `ANDROID_SIGNING_KEYSTORE_B64` CI APK signing support, `LoopbackOnlyWkNavigationDelegate` `127.0.0.1` isolation on iOS, and a live AltStore 2.x / SideStore / Feather source feed (`docs/altstore.json`).
+- **1:1 7-Step Wizard Parity, Era Quick-Filter Pills, Zero-PII Portable Profile Export/Import & Studio Keyboard Shortcuts (`ConfigWindow`, `UnixStudioUiHtml.cs`, `SaverConfig.cs`):**
+  - Brought Wizard Step 2 Era Quick-Filter Pills, Step 4 Typography Mix-and-Match, Step 5 DPMS Sleep quick-pills, Step 6 inline `🔊 Audition Sound`, Step 7 launch actions, and pre-Wizard `Cancel` snapshot rollback to 1:1 parity across Windows WPF, macOS, Linux, Android, and iOS.
+  - Added Manual Studio Era Quick-Filter Pills (`All`, `Films`, `Animatrix`, `3D`, `Lore`), cross-OS **Export / Import Profile (`.json`)** (automatically stripping local filesystem paths and monitor hardware IDs on export while preserving destination host music paths & monitor overrides on import), and keyboard shortcuts (`Ctrl+S`/`Cmd+S` Save, `F5`/`Ctrl+T` Test Fullscreen, `Escape` rollback/close, `Left`/`Right` Wizard option stepping).
+
+### Fixed
+- **Audio Tag Parser, Loopback Server & Windows Sleep / Lifecycle Hardening (`LocalMusicLibraryIndexer.cs`, `UnixLoopbackServer.cs`, `InputExitHook.cs`, `ScreensaverRunner.cs`, `SaverForm.cs`, `WebViewEnvironmentHost.cs`):**
+  - Added sample-accurate Ogg Vorbis (`0x01vorbis`) and Opus (`OpusHead` `48 kHz` + `pre_skip`) tail `granule_position` duration extraction, stripped trailing UTF-16 BOMs in dual-BOM ID3v2.3 `TXXX` frames, and hardened 64-bit `WalkIsoBoxes` / `ParseAsfWma` container bounds.
+  - Upgraded `UnixLoopbackServer` to a 4 KB `ArrayPool<byte>` chunked HTTP request parser with RFC 9110 suffix byte-range (`Range: bytes=-N`) and `416 Range Not Satisfiable` responses, fixed mobile `/api/cycle-preset` local-audio preservation, and added non-clobbering `/api/apply-preset` transitions.
+  - Fixed a `ManualResetEventSlim` handle leak in `InputExitHook.Install()`, cleared pooled `SaverForm` closures on warm-pool exit, locked down `SaverForm` GPU process-failure / context-loss recovery when `_osDisplayCurrentlyOff == true` during DisplayPort HPD link-down monitor sleep, quarantined corrupt `config.json` files (`config.json.corrupt`) with atomic self-healing, and swept dead-PID `%TEMP%` WebView2 fallback folders.
+
+---
+
 ## [1.7.0] - 2026-12-11
 
 ### Added
@@ -194,6 +222,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.8.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.4.0...v1.5.0

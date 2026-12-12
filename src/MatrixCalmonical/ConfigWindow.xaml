@@ -317,7 +317,7 @@
                                 Padding="7,2"
                                 VerticalAlignment="Center">
                             <TextBlock x:Name="VersionBadgeText"
-                                       Text="v1.4.0"
+                                       Text="v1.8.0"
                                        FontFamily="Consolas"
                                        FontSize="11"
                                        Foreground="#A8DBC0" />
