@@ -164,6 +164,104 @@ internal static class AndroidHostHelper
         return false;
     }
 
+    public static string GetRequiredAudioPermission() =>
+        OperatingSystem.IsAndroidVersionAtLeast(33)
+            ? "android.permission.READ_MEDIA_AUDIO"
+            : "android.permission.READ_EXTERNAL_STORAGE";
+
+    public static string ResolveBestAndroidDeviceMusicDirectory(Context context)
+    {
+        try
+        {
+#pragma warning disable CA1422, CS0618
+            string? pubMusic = Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryMusic)?.AbsolutePath;
+#pragma warning restore CA1422, CS0618
+            if (!string.IsNullOrWhiteSpace(pubMusic) && Directory.Exists(pubMusic))
+            {
+                return pubMusic;
+            }
+        }
+        catch { }
+
+        const string canonicalEmulated = "/storage/emulated/0/Music";
+        if (Directory.Exists(canonicalEmulated))
+        {
+            return canonicalEmulated;
+        }
+
+        try
+        {
+            string? extAppMusic = context.GetExternalFilesDir(Android.OS.Environment.DirectoryMusic)?.AbsolutePath;
+            if (!string.IsNullOrWhiteSpace(extAppMusic))
+            {
+                Directory.CreateDirectory(extAppMusic);
+                return extAppMusic;
+            }
+        }
+        catch { }
+
+        string importedDir = UnixLoopbackServer.GetImportedMusicDirectory();
+        Directory.CreateDirectory(importedDir);
+        return importedDir;
+    }
+
+    public static MobileMusicPickResult ImportAudioUrisIntoAppLibrary(Context context, IReadOnlyList<Android.Net.Uri> uris)
+    {
+        if (uris.Count == 0)
+        {
+            return new MobileMusicPickResult(false, "", "No audio tracks were selected.");
+        }
+
+        string destDir = UnixLoopbackServer.GetImportedMusicDirectory();
+        Directory.CreateDirectory(destDir);
+        int imported = 0;
+
+        for (int i = 0; i < uris.Count; i++)
+        {
+            var uri = uris[i];
+            try
+            {
+                string? displayName = null;
+                string? mime = context.ContentResolver?.GetType(uri);
+
+                using (var cursor = context.ContentResolver?.Query(uri, ["_display_name"], null, null, null))
+                {
+                    if (cursor is not null && cursor.MoveToFirst())
+                    {
+                        int col = cursor.GetColumnIndex("_display_name");
+                        if (col >= 0)
+                        {
+                            displayName = cursor.GetString(col);
+                        }
+                    }
+                }
+
+                displayName ??= uri.LastPathSegment;
+                string safeName = UnixLoopbackServer.SanitizeImportedAudioFileName(displayName, mime, i + 1);
+                string destPath = Path.Combine(destDir, safeName);
+                string tmpPath = $"{destPath}.{System.Environment.ProcessId}.tmp";
+
+                using var input = context.ContentResolver?.OpenInputStream(uri);
+                if (input is null)
+                {
+                    continue;
+                }
+
+                using (var outFs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    input.CopyTo(outFs);
+                }
+                File.Move(tmpPath, destPath, overwrite: true);
+                imported++;
+            }
+            catch { }
+        }
+
+        return imported > 0
+            ? new MobileMusicPickResult(true, destDir, $"Imported {imported} audio track(s) into local library", imported)
+            : new MobileMusicPickResult(false, "", "Unable to read selected audio track(s).");
+    }
+
     public static WebView CreateConfiguredWebView(Context context)
     {
         var wv = new WebView(context);
@@ -221,6 +319,118 @@ internal static class AndroidHostHelper
     }
 }
 
+internal sealed class AndroidMusicPickerBridge(Activity activity)
+{
+    public const int RequestCodeReadAudioPermission = 4101;
+    public const int RequestCodeOpenAudioDocuments = 4102;
+
+    private TaskCompletionSource<bool>? _permTcs;
+    private TaskCompletionSource<MobileMusicPickResult>? _docTcs;
+
+    public void AttachToServer(UnixLoopbackServer server)
+    {
+        server.SupportsMobileDeviceMusicFolder = true;
+        server.SupportsMobileAudioFileImport = true;
+        server.SuggestedMusicPath = AndroidHostHelper.ResolveBestAndroidDeviceMusicDirectory(activity);
+        server.MobileMusicPickerHandler = HandlePickRequestAsync;
+    }
+
+    private async Task<MobileMusicPickResult> HandlePickRequestAsync(string mode)
+    {
+        if (string.Equals(mode, "device-folder", StringComparison.OrdinalIgnoreCase))
+        {
+            string perm = AndroidHostHelper.GetRequiredAudioPermission();
+            bool granted = activity.CheckSelfPermission(perm) == Permission.Granted;
+            if (!granted)
+            {
+                var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _permTcs = tcs;
+                activity.RunOnUiThread(() => activity.RequestPermissions([perm], RequestCodeReadAudioPermission));
+                granted = await tcs.Task.ConfigureAwait(false);
+            }
+
+            if (!granted)
+            {
+                return new MobileMusicPickResult(
+                    false,
+                    "",
+                    "Audio storage permission denied. Tap 'Import Tracks' to pick files without storage permission.");
+            }
+
+            string folder = AndroidHostHelper.ResolveBestAndroidDeviceMusicDirectory(activity);
+            return new MobileMusicPickResult(true, folder, $"Using device Music folder ({folder})", 0);
+        }
+
+        var docTcs = new TaskCompletionSource<MobileMusicPickResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _docTcs = docTcs;
+        activity.RunOnUiThread(() =>
+        {
+            try
+            {
+                var intent = new Intent(Intent.ActionOpenDocument);
+                intent.AddCategory(Intent.CategoryOpenable);
+                intent.SetType("audio/*");
+                intent.PutExtra(Intent.ExtraAllowMultiple, true);
+                activity.StartActivityForResult(intent, RequestCodeOpenAudioDocuments);
+            }
+            catch (Exception ex)
+            {
+                _docTcs?.TrySetResult(new MobileMusicPickResult(false, "", $"Unable to open document picker: {ex.Message}"));
+            }
+        });
+
+        return await docTcs.Task.ConfigureAwait(false);
+    }
+
+    public bool OnRequestPermissionsResult(int requestCode, Permission[] grantResults)
+    {
+        if (requestCode != RequestCodeReadAudioPermission)
+        {
+            return false;
+        }
+        bool ok = grantResults.Length > 0 && grantResults[0] == Permission.Granted;
+        _permTcs?.TrySetResult(ok);
+        return true;
+    }
+
+    public bool OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        if (requestCode != RequestCodeOpenAudioDocuments)
+        {
+            return false;
+        }
+
+        if (resultCode != Result.Ok || data is null)
+        {
+            _docTcs?.TrySetResult(new MobileMusicPickResult(false, "", "Track import cancelled."));
+            return true;
+        }
+
+        var uris = new List<Android.Net.Uri>();
+        if (data.ClipData is { } clip)
+        {
+            for (int i = 0; i < clip.ItemCount; i++)
+            {
+                if (clip.GetItemAt(i)?.Uri is { } u)
+                {
+                    uris.Add(u);
+                }
+            }
+        }
+        else if (data.Data is { } singleUri)
+        {
+            uris.Add(singleUri);
+        }
+
+        _ = Task.Run(() =>
+        {
+            var res = AndroidHostHelper.ImportAudioUrisIntoAppLibrary(activity, uris);
+            _docTcs?.TrySetResult(res);
+        });
+        return true;
+    }
+}
+
 /// <summary>
 /// Primary launcher Activity for Android phones, tablets, OLED foldables, and Android TV.
 /// Renders 120Hz+ fullscreen digital rain with a touch-activated HUD drawer to switch presets, toggle audio,
@@ -240,8 +450,10 @@ public sealed class MainActivity : Activity
 {
     private UnixLoopbackServer? _server;
     private WebView? _webView;
+    private AndroidMusicPickerBridge? _musicPicker;
     private string _engineDir = "";
     private bool _inStudio;
+    private bool _pickingExternalActivity;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -253,6 +465,8 @@ public sealed class MainActivity : Activity
         var displays = AndroidHostHelper.ProbeAndConfigureAndroidDisplay(this, Window, cfg);
 
         _server = new UnixLoopbackServer(_engineDir, cfg, displays, simulateOled: false);
+        _musicPicker = new AndroidMusicPickerBridge(this);
+        _musicPicker.AttachToServer(_server);
         _server.OpenStudioRequested += openWiz => RunOnUiThread(() => ShowStudio(openWiz));
         _server.CloseWindowRequested += () => RunOnUiThread(ShowFullscreenRain);
         _server.TestFullscreenRequested += (testCfg, simOled) => RunOnUiThread(() =>
@@ -305,12 +519,41 @@ public sealed class MainActivity : Activity
         return base.OnKeyDown(keyCode, e);
     }
 
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        if (_musicPicker?.OnRequestPermissionsResult(requestCode, grantResults) == true)
+        {
+            return;
+        }
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    public override void StartActivityForResult(Intent? intent, int requestCode)
+    {
+        _pickingExternalActivity = true;
+        base.StartActivityForResult(intent, requestCode);
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        _pickingExternalActivity = false;
+        if (_musicPicker?.OnActivityResult(requestCode, resultCode, data) == true)
+        {
+            return;
+        }
+        base.OnActivityResult(requestCode, resultCode, data);
+    }
+
     protected override void OnPause()
     {
-        // Immediately silence audio and pause WebGL shaders when screen locks or app backgrounds
-        _server?.SetDisplaySleepState(true);
-        _webView?.OnPause();
-        _webView?.PauseTimers();
+        // Immediately silence audio and pause WebGL shaders when screen locks or app backgrounds,
+        // while keeping Studio WebView JS alive if the system SAF audio file picker dialog is open.
+        if (!_pickingExternalActivity)
+        {
+            _server?.SetDisplaySleepState(true);
+            _webView?.OnPause();
+            _webView?.PauseTimers();
+        }
         base.OnPause();
     }
 
@@ -353,6 +596,8 @@ public sealed class SettingsActivity : Activity
 {
     private UnixLoopbackServer? _server;
     private WebView? _webView;
+    private AndroidMusicPickerBridge? _musicPicker;
+    private bool _pickingExternalActivity;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -364,6 +609,8 @@ public sealed class SettingsActivity : Activity
         var displays = AndroidHostHelper.ProbeAndConfigureAndroidDisplay(this, Window, cfg);
 
         _server = new UnixLoopbackServer(engineDir, cfg, displays, simulateOled: false);
+        _musicPicker = new AndroidMusicPickerBridge(this);
+        _musicPicker.AttachToServer(_server);
         _server.CloseWindowRequested += () => RunOnUiThread(Finish);
         _server.TestFullscreenRequested += (_, _) => RunOnUiThread(() =>
         {
@@ -376,10 +623,38 @@ public sealed class SettingsActivity : Activity
         _webView.LoadUrl(_server.GetStudioUrl(openWizard: false));
     }
 
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        if (_musicPicker?.OnRequestPermissionsResult(requestCode, grantResults) == true)
+        {
+            return;
+        }
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    public override void StartActivityForResult(Intent? intent, int requestCode)
+    {
+        _pickingExternalActivity = true;
+        base.StartActivityForResult(intent, requestCode);
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        _pickingExternalActivity = false;
+        if (_musicPicker?.OnActivityResult(requestCode, resultCode, data) == true)
+        {
+            return;
+        }
+        base.OnActivityResult(requestCode, resultCode, data);
+    }
+
     protected override void OnPause()
     {
-        _server?.SetDisplaySleepState(true);
-        _webView?.OnPause();
+        if (!_pickingExternalActivity)
+        {
+            _server?.SetDisplaySleepState(true);
+            _webView?.OnPause();
+        }
         base.OnPause();
     }
 

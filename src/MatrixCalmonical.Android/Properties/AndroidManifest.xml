@@ -5,6 +5,10 @@
   <!-- Strictly restricted to 127.0.0.1 ephemeral capability-token loopback via @xml/network_security_config and LoopbackOnlyWebViewClient -->
   <uses-permission android:name="android.permission.INTERNET" />
 
+  <!-- Optional local BYOA music collection access (only requested on demand when user taps 'Device Music' in Studio/Wizard) -->
+  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
   <!-- Support phones, tablets, foldables, Chromebooks, and Android TV / Google TV Ambient Screensaver -->
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <uses-feature android:name="android.software.leanback" android:required="false" />

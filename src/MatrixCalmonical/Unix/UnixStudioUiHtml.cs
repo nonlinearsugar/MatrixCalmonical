@@ -225,9 +225,11 @@ internal static class UnixStudioUiHtml
             <div class="sec-title">Local Mode Pairing &amp; Audio-Reactive Rain</div>
             <div class="ctrl-row-2">
               <span class="ctrl-label">Local Music Folder / .m3u8</span>
-              <div style="display:flex;gap:6px">
-                <input type="text" id="wizMusicPath" placeholder="~/Music" />
-                <button class="btn" id="wizScanBtn">⟳ Scan</button>
+              <div style="display:flex;flex-wrap:wrap;gap:6px">
+                <input type="text" id="wizMusicPath" placeholder="~/Music" style="flex:1;min-width:160px" />
+                <button class="btn" id="wizScanBtn" type="button">⟳ Scan</button>
+                <button class="btn btn-outline hidden" id="wizPickDeviceBtn" type="button">📁 Device Music</button>
+                <button class="btn btn-outline hidden" id="wizImportFilesBtn" type="button">🎵 Import Tracks</button>
               </div>
             </div>
             <label class="chk-row"><input type="checkbox" id="wizBeatChk" /><span>Audio-Reactive Rain (Web Audio 3-band FFT pulses ripples &amp; glow)</span></label>
@@ -305,9 +307,11 @@ internal static class UnixStudioUiHtml
             <div id="localLibPanel" class="hidden">
               <div class="ctrl-row-2">
                 <div><span class="ctrl-label">Local Music Root / Playlist</span><span class="ctrl-sub">FLAC, MP3, M4A, OGG, Opus, WAV, WMA, M3U8</span></div>
-                <div style="display:flex;gap:6px">
-                  <input type="text" id="localPathInput" placeholder="~/Music or /path/to/playlist.m3u8" />
-                  <button class="btn" id="scanLibBtn">⟳ Scan</button>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">
+                  <input type="text" id="localPathInput" placeholder="~/Music or /path/to/playlist.m3u8" style="flex:1;min-width:170px" />
+                  <button class="btn" id="scanLibBtn" type="button">⟳ Scan</button>
+                  <button class="btn btn-outline hidden" id="pickDeviceMusicBtn" type="button">📁 Device Music</button>
+                  <button class="btn btn-outline hidden" id="importAudioFilesBtn" type="button">🎵 Import Tracks</button>
                 </div>
               </div>
               <div id="localIndexStatus" class="banner" style="background:#101D16;color:#9CE6BE;font-size:11px"></div>
@@ -746,6 +750,40 @@ internal static class UnixStudioUiHtml
       } else {
         $('installBtn').textContent = S.installed ? 'Installed ✓' : 'Install App / CLI';
       }
+      if (S.suggestedMusicPath) {
+        $('localPathInput').placeholder = S.suggestedMusicPath;
+        $('wizMusicPath').placeholder = S.suggestedMusicPath;
+      }
+      if (S.canPickDeviceFolder) {
+        $('pickDeviceMusicBtn').classList.remove('hidden');
+        $('wizPickDeviceBtn').classList.remove('hidden');
+      }
+      if (S.canImportAudioFiles) {
+        $('importAudioFilesBtn').classList.remove('hidden');
+        $('wizImportFilesBtn').classList.remove('hidden');
+      }
+
+      const runMobileMusicPick = async (mode) => {
+        $('localIndexStatus').textContent = mode === 'device-folder'
+          ? 'Checking device audio permission & scanning Music folder...'
+          : 'Opening system audio file picker...';
+        const res = await api('api/mobile-pick-music', { mode });
+        if (!res.ok) {
+          $('localIndexStatus').textContent = res.message || 'Music selection cancelled.';
+          return;
+        }
+        cfg.localAudioPath = res.selectedPath;
+        cfg.audioMode = 'LocalMusicLibrary';
+        wiz.audioChoiceId = 'local_library';
+        $('localPathInput').value = res.selectedPath;
+        $('wizMusicPath').value = res.selectedPath;
+        S.library = res.library;
+        $('localIndexStatus').textContent = (res.message ? res.message + ' · ' : '') + res.library.statusLine;
+        syncControlsFromConfig();
+        applyPreviewResponse(res.preview);
+      };
+      $('pickDeviceMusicBtn').onclick = $('wizPickDeviceBtn').onclick = () => runMobileMusicPick('device-folder');
+      $('importAudioFilesBtn').onclick = $('wizImportFilesBtn').onclick = () => runMobileMusicPick('import-files');
       $('simOledChk').checked = S.simulateOled;
       $('localIndexStatus').textContent = S.library.statusLine;
       $('creditsPre').textContent = S.credits;

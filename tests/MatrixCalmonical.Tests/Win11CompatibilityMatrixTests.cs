@@ -2847,4 +2847,82 @@ public sealed class Win11CompatibilityMatrixTests
             try { Directory.Delete(tempHome, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task Cycle5_MobileMusicPickerEndpointSanitizerAndCyclePresetLocalAudioParity()
+    {
+        // 1. Adversarial SAF / DocumentPicker filename sanitization & MIME extension inference
+        Assert.Equal("passwd.mp3", UnixLoopbackServer.SanitizeImportedAudioFileName("../../etc/passwd", "audio/mpeg", 1));
+        Assert.Equal("01 - Spybreak!.flac", UnixLoopbackServer.SanitizeImportedAudioFileName("primary_Music/01 - Spybreak!", "audio/flac", 2));
+        Assert.Equal("Clubbed to Death.m4a", UnixLoopbackServer.SanitizeImportedAudioFileName("Clubbed to Death.m4a", "audio/mp4", 3));
+        Assert.Equal("Track_04.ogg", UnixLoopbackServer.SanitizeImportedAudioFileName("   ...   ", "audio/ogg", 4));
+
+        // 2. End-to-end /api/mobile-pick-music + /api/cycle-preset local audio preservation
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_c5_mob_{Guid.NewGuid():N}");
+        string engineDir = Path.Combine(tempRoot, "engine");
+        string musicDir = Path.Combine(tempRoot, "DeviceMusic");
+        Directory.CreateDirectory(engineDir);
+        Directory.CreateDirectory(musicDir);
+        try
+        {
+            EngineExtractor.EnsureExtractedTo(engineDir, $"MatrixCalmonical_C5_{Guid.NewGuid():N}");
+            string srcOgg = Path.Combine(engineDir, "audio", "cc0_lobby_breakbeat.ogg");
+            File.Copy(srcOgg, Path.Combine(musicDir, "01 - Spybreak! (Propellerheads).ogg"));
+
+            var cfg = new SaverConfig { AudioMode = AudioSourceMode.Off };
+            var disp = MakeDisplay(tech: PanelTech.OLED);
+            using var srv = new UnixLoopbackServer(engineDir, cfg, [disp], simulateOled: false)
+            {
+                SupportsMobileDeviceMusicFolder = true,
+                SupportsMobileAudioFileImport = true,
+                SuggestedMusicPath = "/storage/emulated/0/Music",
+                MobileMusicPickerHandler = mode => Task.FromResult(
+                    mode == "device-folder"
+                        ? new MobileMusicPickResult(true, musicDir, "Using device Music folder", 0)
+                        : new MobileMusicPickResult(true, musicDir, "Imported 1 audio track(s)", 1))
+            };
+
+            using var http = new System.Net.Http.HttpClient();
+            string stateJson = await http.GetStringAsync($"{srv.BaseTokenUrl}/api/state");
+            using (var stateDoc = JsonDocument.Parse(stateJson))
+            {
+                Assert.True(stateDoc.RootElement.GetProperty("canPickDeviceFolder").GetBoolean());
+                Assert.True(stateDoc.RootElement.GetProperty("canImportAudioFiles").GetBoolean());
+                Assert.Equal("/storage/emulated/0/Music", stateDoc.RootElement.GetProperty("suggestedMusicPath").GetString());
+            }
+
+            using var pickResp = await http.PostAsync(
+                $"{srv.BaseTokenUrl}/api/mobile-pick-music",
+                new System.Net.Http.StringContent("{\"mode\":\"device-folder\"}", Encoding.UTF8, "application/json"));
+            Assert.Equal(System.Net.HttpStatusCode.OK, pickResp.StatusCode);
+            using (var pickDoc = JsonDocument.Parse(await pickResp.Content.ReadAsStringAsync()))
+            {
+                Assert.True(pickDoc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal("LocalMusicLibrary", pickDoc.RootElement.GetProperty("audioMode").GetString());
+                Assert.Equal(musicDir, pickDoc.RootElement.GetProperty("selectedPath").GetString());
+                Assert.Equal(1, pickDoc.RootElement.GetProperty("library").GetProperty("trackCount").GetInt32());
+            }
+
+            // Cycling worlds on mobile while LocalMusicLibrary is active MUST return audioMode == "local" & a valid firstTrackUrl
+            using var cycleResp = await http.PostAsync(
+                $"{srv.BaseTokenUrl}/api/cycle-preset",
+                new System.Net.Http.StringContent("{}", Encoding.UTF8, "application/json"));
+            Assert.Equal(System.Net.HttpStatusCode.OK, cycleResp.StatusCode);
+            string cycleTrackUrl;
+            using (var cycleDoc = JsonDocument.Parse(await cycleResp.Content.ReadAsStringAsync()))
+            {
+                Assert.True(cycleDoc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal("local", cycleDoc.RootElement.GetProperty("audioMode").GetString());
+                cycleTrackUrl = cycleDoc.RootElement.GetProperty("firstTrackUrl").GetString() ?? "";
+                Assert.Contains("/api/audio-track/0", cycleTrackUrl);
+            }
+
+            using var audioStreamResp = await http.GetAsync(cycleTrackUrl);
+            Assert.Equal(System.Net.HttpStatusCode.OK, audioStreamResp.StatusCode);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

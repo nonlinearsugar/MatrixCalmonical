@@ -21,6 +21,12 @@ internal sealed record UnixSelfTestWebReport(
     int PresetsVerified,
     string? Error);
 
+internal sealed record MobileMusicPickResult(
+    bool Success,
+    string SelectedPath,
+    string Message,
+    int ImportedCount = 0);
+
 /// <summary>
 /// Ephemeral 127.0.0.1-only HTTP/1.1 loopback server protected by a per-process 256-bit capability token.
 /// Serves the extracted Rezmason/matrix WebGL2/WebGPU shader bundle, streams authorized local music library tracks
@@ -56,10 +62,82 @@ internal sealed class UnixLoopbackServer : IDisposable
 
     public int Port { get; }
     public string BaseTokenUrl => $"http://127.0.0.1:{Port}/{_token}";
+    public Func<string, Task<MobileMusicPickResult>>? MobileMusicPickerHandler { get; set; }
+    public bool SupportsMobileDeviceMusicFolder { get; set; }
+    public bool SupportsMobileAudioFileImport { get; set; }
+    public string? SuggestedMusicPath { get; set; }
     public event Action? UserExitRequested;
     public event Action? CloseWindowRequested;
     public event Action<SaverConfig, bool>? TestFullscreenRequested;
     public event Action<bool>? OpenStudioRequested;
+
+    public static string GetImportedMusicDirectory() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MatrixCalmonical",
+            "ImportedMusic");
+
+    internal static string SanitizeImportedAudioFileName(string? rawDisplayName, string? mimeType = null, int fallbackIndex = 1)
+    {
+        string name = (rawDisplayName ?? "").Trim();
+        int lastSlash = Math.Max(name.LastIndexOf('/'), name.LastIndexOf('\\'));
+        if (lastSlash >= 0 && lastSlash + 1 < name.Length)
+        {
+            name = name[(lastSlash + 1)..];
+        }
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(name.Length);
+        foreach (char c in name)
+        {
+            if (!char.IsControl(c) && Array.IndexOf(invalid, c) < 0 && c is not ('/' or '\\' or ':'))
+            {
+                sb.Append(c);
+            }
+            else
+            {
+                sb.Append('_');
+            }
+        }
+
+        string cleaned = sb.ToString().Trim(' ', '.');
+        if (string.IsNullOrWhiteSpace(cleaned))
+        {
+            cleaned = string.Create(CultureInfo.InvariantCulture, $"Track_{fallbackIndex:D2}");
+        }
+
+        string ext = Path.GetExtension(cleaned);
+        bool validAudioExt = ext.Equals(".flac", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".mp3", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".aac", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".ogg", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".oga", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".opus", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".wav", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".wma", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".m3u", StringComparison.OrdinalIgnoreCase) ||
+                             ext.Equals(".m3u8", StringComparison.OrdinalIgnoreCase);
+
+        if (!validAudioExt)
+        {
+            string inferredExt = (mimeType ?? "").ToLowerInvariant() switch
+            {
+                var m when m.Contains("flac", StringComparison.Ordinal) => ".flac",
+                var m when m.Contains("mp4", StringComparison.Ordinal) || m.Contains("m4a", StringComparison.Ordinal) => ".m4a",
+                var m when m.Contains("aac", StringComparison.Ordinal) => ".aac",
+                var m when m.Contains("opus", StringComparison.Ordinal) => ".opus",
+                var m when m.Contains("ogg", StringComparison.Ordinal) || m.Contains("vorbis", StringComparison.Ordinal) => ".ogg",
+                var m when m.Contains("wav", StringComparison.Ordinal) => ".wav",
+                var m when m.Contains("wma", StringComparison.Ordinal) || m.Contains("asf", StringComparison.Ordinal) => ".wma",
+                var m when m.Contains("mpegurl", StringComparison.Ordinal) => ".m3u8",
+                _ => ".mp3"
+            };
+            cleaned += inferredExt;
+        }
+
+        return cleaned;
+    }
 
     public UnixLoopbackServer(
         string engineDir,
@@ -335,6 +413,90 @@ internal sealed class UnixLoopbackServer : IDisposable
             return;
         }
 
+        if (subPath == "api/mobile-pick-music" && method == "POST")
+        {
+            string pickMode = "import-files";
+            if (body.Length > 0)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("mode", out var mEl) && mEl.ValueKind == JsonValueKind.String)
+                    {
+                        pickMode = (mEl.GetString() ?? "import-files").Trim();
+                    }
+                }
+                catch { }
+            }
+
+            var handler = MobileMusicPickerHandler;
+            if (handler is null)
+            {
+                await WriteJsonResponseAsync(stream, new
+                {
+                    ok = false,
+                    message = "Native mobile music picker is not available on this platform."
+                }).ConfigureAwait(false);
+                return;
+            }
+
+            MobileMusicPickResult pick;
+            try
+            {
+                pick = await handler(pickMode).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await WriteJsonResponseAsync(stream, new
+                {
+                    ok = false,
+                    message = $"Music selection failed: {ex.Message}"
+                }).ConfigureAwait(false);
+                return;
+            }
+
+            if (!pick.Success || string.IsNullOrWhiteSpace(pick.SelectedPath))
+            {
+                await WriteJsonResponseAsync(stream, new
+                {
+                    ok = false,
+                    message = string.IsNullOrWhiteSpace(pick.Message) ? "No music folder or audio tracks selected." : pick.Message
+                }).ConfigureAwait(false);
+                return;
+            }
+
+            var snap = await LocalMusicLibraryIndexer.ScanLibraryAsync(pick.SelectedPath).ConfigureAwait(false);
+            SaverConfig cfg;
+            IReadOnlyList<DisplayDescriptor> displays;
+            lock (_stateSync)
+            {
+                _sessionConfig.LocalAudioPath = pick.SelectedPath;
+                _sessionConfig.AudioMode = AudioSourceMode.LocalMusicLibrary;
+                cfg = _sessionConfig.Clone();
+                displays = _sessionDisplays;
+                _cachedLibrary = snap;
+            }
+
+            var resolvedPl = OfficialSoundtrackCatalog.ResolveLocalPlaylistForMode(cfg, snap);
+            lock (_stateSync)
+            {
+                _authorizedPlaylist = resolvedPl.OrderedTracks;
+                _currentTrackIdx = 0;
+            }
+
+            await WriteJsonResponseAsync(stream, new
+            {
+                ok = true,
+                selectedPath = pick.SelectedPath,
+                importedCount = pick.ImportedCount,
+                message = pick.Message,
+                audioMode = "LocalMusicLibrary",
+                library = BuildLibraryDto(cfg, snap),
+                preview = BuildPreviewPayloadDto(cfg, displays)
+            }).ConfigureAwait(false);
+            return;
+        }
+
         if (subPath == "api/scan-library" && method == "POST")
         {
             using var doc = JsonDocument.Parse(body);
@@ -466,6 +628,22 @@ internal sealed class UnixLoopbackServer : IDisposable
             var rp = ShaderProfileBuilder.Build(nextCfg, disp, engineBaseUrl: $"{BaseTokenUrl}/engine/index.html");
             var resolved = OfficialSoundtrackCatalog.ResolveForMode(nextCfg);
             var presetMeta = SaverConfig.CanonicalPresets.First(p => string.Equals(p.Preset, nextCfg.Preset, StringComparison.OrdinalIgnoreCase));
+            string firstTrackUrl = "";
+            string firstTrackHud = "";
+            lock (_stateSync)
+            {
+                if (_authorizedPlaylist.Count > 0)
+                {
+                    firstTrackUrl = $"{BaseTokenUrl}/api/audio-track/0?t={Environment.TickCount64}";
+                    firstTrackHud = _authorizedPlaylist[0].FormatNowPlayingHud();
+                }
+            }
+            string effAudioMode = nextCfg.AudioMode switch
+            {
+                AudioSourceMode.LocalMusicLibrary when !string.IsNullOrEmpty(firstTrackUrl) => "local",
+                AudioSourceMode.ProceduralSynth => "procedural",
+                _ => "cc0"
+            };
             using var luDoc = JsonDocument.Parse(rp.LiveUniformsJson);
             using var lpDoc = JsonDocument.Parse(rp.LiveProtectionJson);
 
@@ -477,6 +655,9 @@ internal sealed class UnixLoopbackServer : IDisposable
                 queryString = rp.QueryString,
                 liveUniforms = luDoc.RootElement.Clone(),
                 liveProtection = lpDoc.RootElement.Clone(),
+                audioMode = effAudioMode,
+                firstTrackUrl,
+                firstTrackHud,
                 cc0Url = resolved.EffectiveCc0Stem.RelativeBundleUrl,
                 cc0DisplayName = resolved.EffectiveCc0Stem.DisplayName,
                 maxBloom = ShaderProfileBuilder.ComputeMaxAllowedBloom(disp, nextCfg.Preset)
@@ -716,6 +897,9 @@ internal sealed class UnixLoopbackServer : IDisposable
 
               let curPreset = '{{cfg.Preset}}';
               let curCc0 = '{{resolved.EffectiveCc0Stem.RelativeBundleUrl}}';
+              let curAudioMode = '{{(cfg.AudioMode == AudioSourceMode.LocalMusicLibrary && !string.IsNullOrEmpty(initialTrackUrl) ? "local" : cfg.AudioMode == AudioSourceMode.ProceduralSynth ? "procedural" : "cc0")}}';
+              let curTrackUrl = {{JsonSerializer.Serialize(initialTrackUrl ?? "")}};
+              let curTrackHud = {{JsonSerializer.Serialize(initialHudText ?? "")}};
               let curMaxBloom = {{ShaderProfileBuilder.ComputeMaxAllowedBloom(profile.Display, cfg.Preset).ToString("0.###", CultureInfo.InvariantCulture)}};
               let mobileAudioOn = {{(enableAudio && cfg.AudioMode != AudioSourceMode.Off ? "true" : "false")}};
               sndBtn.textContent = mobileAudioOn ? '🔊 Audio ON' : '🔇 Audio';
@@ -727,15 +911,19 @@ internal sealed class UnixLoopbackServer : IDisposable
                   const d = await r.json();
                   if (!d.ok) return;
                   curPreset = d.preset; curCc0 = d.cc0Url; curMaxBloom = d.maxBloom;
+                  if (d.audioMode) curAudioMode = d.audioMode;
+                  curTrackUrl = d.firstTrackUrl || '';
+                  curTrackHud = d.firstTrackHud || '';
                   if (window.__mcBeginHotSwap) window.__mcBeginHotSwap(d.queryString);
                   setTimeout(() => {
                     if (window.__mcUpdatePaletteFromQuery) window.__mcUpdatePaletteFromQuery(d.queryString);
                     if (window.__mcUpdateLive && d.liveUniforms) window.__mcUpdateLive(d.liveUniforms);
                     if (window.__mcUpdateProtection && d.liveProtection) window.__mcUpdateProtection(d.liveProtection);
-                    if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying({ visible: true, text: `> MODE // ${d.title}` });
+                    const hudLine = (mobileAudioOn && curAudioMode === 'local' && curTrackHud) ? curTrackHud : `> MODE // ${d.title}`;
+                    if (window.__mcUpdateNowPlaying) window.__mcUpdateNowPlaying({ visible: true, text: hudLine });
                   }, 70);
                   if (mobileAudioOn && window.__mcConfigureAudio) {
-                    window.__mcConfigureAudio({ enabled: true, mode: 'cc0', preset: curPreset, stemUrl: curCc0, volume: {{cfg.AudioVolume.ToString("0.##", CultureInfo.InvariantCulture)}}, beatReactive: true, reactivityStrength: 0.55, maxBloom: curMaxBloom });
+                    window.__mcConfigureAudio({ enabled: true, mode: curAudioMode, preset: curPreset, stemUrl: curCc0, trackUrl: curTrackUrl, volume: {{Math.Max(0.45, cfg.AudioVolume).ToString("0.##", CultureInfo.InvariantCulture)}}, beatReactive: true, reactivityStrength: 0.55, maxBloom: curMaxBloom });
                   }
                 } catch {}
               };
@@ -745,7 +933,7 @@ internal sealed class UnixLoopbackServer : IDisposable
                 sndBtn.textContent = mobileAudioOn ? '🔊 Audio ON' : '🔇 Audio';
                 if (window.__mcConfigureAudio) {
                   window.__mcConfigureAudio(mobileAudioOn
-                    ? { enabled: true, mode: 'cc0', preset: curPreset, stemUrl: curCc0, volume: {{Math.Max(0.45, cfg.AudioVolume).ToString("0.##", CultureInfo.InvariantCulture)}}, beatReactive: true, reactivityStrength: 0.55, maxBloom: curMaxBloom }
+                    ? { enabled: true, mode: curAudioMode, preset: curPreset, stemUrl: curCc0, trackUrl: curTrackUrl, volume: {{Math.Max(0.45, cfg.AudioVolume).ToString("0.##", CultureInfo.InvariantCulture)}}, beatReactive: true, reactivityStrength: 0.55, maxBloom: curMaxBloom }
                     : { enabled: false, mode: 'off' });
                 }
               };
@@ -1051,6 +1239,9 @@ internal sealed class UnixLoopbackServer : IDisposable
             buildStamp = meta.BuildStampLine,
             platform = osName,
             isMobile,
+            canPickDeviceFolder = SupportsMobileDeviceMusicFolder && MobileMusicPickerHandler is not null,
+            canImportAudioFiles = SupportsMobileAudioFileImport && MobileMusicPickerHandler is not null,
+            suggestedMusicPath = SuggestedMusicPath ?? "",
             installed = UnixDesktopInstaller.IsInstalledForCurrentUser(),
             simulateOled = simOled,
             config = cfg,

@@ -403,6 +403,11 @@ jobs:
 
       - name: Install .NET Android workload, build & sign universal APK
         shell: bash
+        env:
+          ANDROID_SIGNING_KEYSTORE_B64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_B64 }}
+          ANDROID_SIGNING_STORE_PASS: ${{ secrets.ANDROID_SIGNING_STORE_PASS }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_KEY_PASS: ${{ secrets.ANDROID_SIGNING_KEY_PASS }}
         run: |
           set -euo pipefail
           if [ -n "${JAVA_HOME_21_X64:-}" ]; then
@@ -424,13 +429,27 @@ jobs:
             -p:AcceptAndroidSDKLicenses=true
 
           KS_PATH="${RUNNER_TEMP}/mc-release.keystore"
+          trap 'rm -f "$KS_PATH"' EXIT
           rm -f "$KS_PATH"
-          keytool -genkeypair -noprompt \
-            -keystore "$KS_PATH" \
-            -alias matrixcalmonical \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass matrixcalmonical -keypass matrixcalmonical \
-            -dname "CN=nonlinearsugar, OU=OpenSource, O=MatrixCalmonical, C=US"
+
+          if [ -n "${ANDROID_SIGNING_KEYSTORE_B64:-}" ]; then
+            echo "Decoding configured persistent Android signing keystore from repository secrets..."
+            printf '%s' "$ANDROID_SIGNING_KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$KS_PATH"
+            KS_ALIAS="${ANDROID_SIGNING_KEY_ALIAS:-matrixcalmonical}"
+            KS_STOREPASS="${ANDROID_SIGNING_STORE_PASS:-matrixcalmonical}"
+            KS_KEYPASS="${ANDROID_SIGNING_KEY_PASS:-$KS_STOREPASS}"
+          else
+            echo "No persistent ANDROID_SIGNING_KEYSTORE_B64 secret configured; generating self-signed RSA-2048 keystore..."
+            KS_ALIAS="matrixcalmonical"
+            KS_STOREPASS="matrixcalmonical"
+            KS_KEYPASS="matrixcalmonical"
+            keytool -genkeypair -noprompt \
+              -keystore "$KS_PATH" \
+              -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_STOREPASS" -keypass "$KS_KEYPASS" \
+              -dname "CN=nonlinearsugar, OU=OpenSource, O=MatrixCalmonical, C=US"
+          fi
 
           dotnet publish src/MatrixCalmonical.Android/MatrixCalmonical.Android.csproj \
             -c Release \
@@ -439,12 +458,14 @@ jobs:
             -p:AndroidPackageFormat=apk \
             -p:AndroidKeyStore=true \
             -p:AndroidSigningKeyStore="$KS_PATH" \
-            -p:AndroidSigningKeyAlias=matrixcalmonical \
-            -p:AndroidSigningKeyPass=matrixcalmonical \
-            -p:AndroidSigningStorePass=matrixcalmonical \
+            -p:AndroidSigningKeyAlias="$KS_ALIAS" \
+            -p:AndroidSigningKeyPass="$KS_KEYPASS" \
+            -p:AndroidSigningStorePass="$KS_STOREPASS" \
             -p:GenerateDocumentationFile=false \
             -p:TreatWarningsAsErrors=true \
             -o publish-android
+
+          rm -f "$KS_PATH"
 
           SIGNED_APK=$(find publish-android src/MatrixCalmonical.Android/bin/Release -type f -name "*-Signed.apk" | head -n 1)
           if [ -z "$SIGNED_APK" ]; then
