@@ -416,6 +416,10 @@ internal static class UnixAudioAndPowerProbe
     private static bool TryQueryGdbusIdleMs(string gdbusArgs, out long idleMs)
     {
         idleMs = 0;
+        if (!OperatingSystem.IsLinux())
+        {
+            return false;
+        }
         try
         {
             var psi = new ProcessStartInfo("gdbus", gdbusArgs)

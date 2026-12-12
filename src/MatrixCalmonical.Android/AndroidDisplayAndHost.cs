@@ -3,7 +3,6 @@ using System.IO;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
-using Android.Graphics;
 using Android.Media;
 using Android.OS;
 using Android.Service.Dreams;
@@ -238,7 +237,7 @@ internal static class AndroidHostHelper
 
                 displayName ??= uri.LastPathSegment;
                 string safeName = UnixLoopbackServer.SanitizeImportedAudioFileName(displayName, mime, i + 1);
-                string destPath = Path.Combine(destDir, safeName);
+                string destPath = System.IO.Path.Combine(destDir, safeName);
                 string tmpPath = $"{destPath}.{System.Environment.ProcessId}.tmp";
 
                 using var input = context.ContentResolver?.OpenInputStream(uri);
