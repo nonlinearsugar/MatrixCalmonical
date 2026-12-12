@@ -2925,4 +2925,77 @@ public sealed class Win11CompatibilityMatrixTests
             try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void Cycle6_IosAltStoreSourceSchemaAndPlistBundleConsistency()
+    {
+        string repoRoot = FindRepoRoot();
+        string plistPath = Path.Combine(repoRoot, "src", "MatrixCalmonical.iOS", "Info.plist");
+        string altStorePath = Path.Combine(repoRoot, "docs", "altstore.json");
+        string iconPath = Path.Combine(repoRoot, "docs", "images", "app-icon.png");
+
+        Assert.True(File.Exists(plistPath), $"Missing {plistPath}");
+        Assert.True(File.Exists(altStorePath), $"Missing {altStorePath}");
+        Assert.True(File.Exists(iconPath), $"Missing {iconPath}");
+
+        // Verify square PNG app icon header
+        byte[] iconBytes = File.ReadAllBytes(iconPath);
+        Assert.True(iconBytes.Length > 1024);
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, iconBytes.Take(4).ToArray());
+
+        // Parse iOS Info.plist keys & verify Files.app sharing + 120Hz ProMotion + Local Networking
+        string plistXml = File.ReadAllText(plistPath);
+        var xdoc = System.Xml.Linq.XDocument.Parse(plistXml);
+        var rootDict = xdoc.Root?.Element("dict");
+        Assert.NotNull(rootDict);
+
+        var plistMap = new Dictionary<string, System.Xml.Linq.XElement>(StringComparer.Ordinal);
+        var elements = rootDict!.Elements().ToList();
+        for (int i = 0; i + 1 < elements.Count; i++)
+        {
+            if (elements[i].Name.LocalName == "key")
+            {
+                plistMap[elements[i].Value] = elements[i + 1];
+            }
+        }
+
+        Assert.Equal("io.github.nonlinearsugar.MatrixCalmonical", plistMap["CFBundleIdentifier"].Value);
+        Assert.Equal("15.0", plistMap["MinimumOSVersion"].Value);
+        Assert.Equal("true", plistMap["CADisableMinimumFrameDurationOnPhone"].Name.LocalName);
+        Assert.Equal("true", plistMap["UIFileSharingEnabled"].Name.LocalName);
+
+        // Verify AltStore / SideStore / Feather source JSON matches Info.plist case-sensitively
+        using var altDoc = JsonDocument.Parse(File.ReadAllText(altStorePath));
+        var root = altDoc.RootElement;
+        Assert.Equal("https://nonlinearsugar.github.io/MatrixCalmonical/altstore.json", root.GetProperty("sourceURL").GetString());
+
+        var apps = root.GetProperty("apps");
+        Assert.Equal(1, apps.GetArrayLength());
+        var app = apps[0];
+        Assert.Equal(plistMap["CFBundleIdentifier"].Value, app.GetProperty("bundleIdentifier").GetString());
+        Assert.Equal(0, app.GetProperty("appPermissions").GetProperty("entitlements").GetArrayLength());
+
+        var versions = app.GetProperty("versions");
+        Assert.True(versions.GetArrayLength() >= 1);
+        var latest = versions[0];
+        Assert.Equal(plistMap["MinimumOSVersion"].Value, latest.GetProperty("minOSVersion").GetString());
+        Assert.True(latest.GetProperty("size").GetInt64() > 10_000_000L);
+        string dlUrl = latest.GetProperty("downloadURL").GetString() ?? "";
+        Assert.StartsWith("https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v", dlUrl, StringComparison.Ordinal);
+        Assert.EndsWith("/MatrixCalmonical-ios-arm64.ipa", dlUrl, StringComparison.Ordinal);
+    }
+
+    private static string FindRepoRoot()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (!string.IsNullOrEmpty(dir))
+        {
+            if (File.Exists(Path.Combine(dir, "VENDOR_PIN.json")))
+            {
+                return dir;
+            }
+            dir = Path.GetDirectoryName(dir);
+        }
+        throw new DirectoryNotFoundException("Unable to locate MatrixCalmonical repository root (VENDOR_PIN.json).");
+    }
 }

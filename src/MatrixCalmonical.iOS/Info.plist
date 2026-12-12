@@ -32,6 +32,11 @@
     <!-- Unlock 120Hz ProMotion frame pacing on iPhone Pro & iPad Pro displays -->
     <key>CADisableMinimumFrameDurationOnPhone</key>
     <true/>
+    <!-- Expose 'On My iPhone / iPad -> MatrixCalmonical' in Apple Files.app & Finder for drag-and-drop local music albums -->
+    <key>UIFileSharingEnabled</key>
+    <true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <false/>
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>

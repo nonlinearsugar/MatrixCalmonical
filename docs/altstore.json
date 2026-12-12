@@ -1,0 +1,57 @@
+{
+  "name": "MatrixCalmonical Official Source",
+  "identifier": "io.github.nonlinearsugar.matrixcalmonical.source",
+  "sourceURL": "https://nonlinearsugar.github.io/MatrixCalmonical/altstore.json",
+  "subtitle": "Standalone 120Hz ProMotion GPU Matrix & Animatrix digital-rain screensaver for iOS & iPadOS",
+  "description": "Official open-source sideload repository (AltStore, SideStore, Feather) for MatrixCalmonical on iPhone and iPad. Zero background daemon, 100% local & offline, SLSA build-provenance attested.",
+  "iconURL": "https://nonlinearsugar.github.io/MatrixCalmonical/images/app-icon.png",
+  "tintColor": "#00E676",
+  "featuredApps": [
+    "io.github.nonlinearsugar.MatrixCalmonical"
+  ],
+  "apps": [
+    {
+      "name": "MatrixCalmonical",
+      "bundleIdentifier": "io.github.nonlinearsugar.MatrixCalmonical",
+      "developerName": "nonlinearsugar",
+      "subtitle": "120Hz ProMotion Matrix & Animatrix GPU Rain with OLED Care & Local Music",
+      "localizedDescription": "MatrixCalmonical brings all 16 Matrix (1999), Reloaded, Revolutions, Resurrections, 3D Volumetric, and Animatrix digital-rain worlds natively to iPhone and iPad.\n\n• Calm Ambient by default or 1:1 Canonical film speed on demand\n• Native 120Hz ProMotion Metal WebGL2 rendering with Super Retina OLED burn-in protection (2D Lissajous pixel orbit, 3D camera drift & luminance caps)\n• Interactive 7-Step Auto-Rotating Demo & Setup Wizard plus full dark-emerald Settings Studio\n• 100% local & offline audio: import your own FLAC/MP3/M4A/OGG/WAV soundtracks via Files.app, use the bundled 5-track CC0 Matrix suite, or run the 0 KB procedural mainframe synth\n• Zero telemetry, zero external network traffic (strict 127.0.0.1 loopback), and immediate audio/GPU shutoff on screen lock.",
+      "iconURL": "https://nonlinearsugar.github.io/MatrixCalmonical/images/app-icon.png",
+      "tintColor": "#00E676",
+      "category": "entertainment",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      },
+      "screenshotURLs": [
+        "https://nonlinearsugar.github.io/MatrixCalmonical/images/hero-operator.webp",
+        "https://nonlinearsugar.github.io/MatrixCalmonical/images/wizard-demo.png",
+        "https://nonlinearsugar.github.io/MatrixCalmonical/images/settings-ui.png"
+      ],
+      "versions": [
+        {
+          "version": "1.7.0",
+          "buildVersion": "170",
+          "date": "2026-12-11",
+          "localizedDescription": "Initial native iOS & iPadOS 120Hz ProMotion release with all 16 Matrix & Animatrix worlds, Super Retina OLED protection, 7-Step Auto-Rotating Demo Wizard, and 100% offline mode-matched audio.",
+          "downloadURL": "https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.7.0/MatrixCalmonical-ios-arm64.ipa",
+          "size": 19223001,
+          "sha256": "bfddf55e176b4886fb24b70ec24a8877d7a5165ce537e92ce36eec442a3f8e59",
+          "minOSVersion": "15.0"
+        }
+      ]
+    }
+  ],
+  "news": [
+    {
+      "title": "MatrixCalmonical Available on iOS & iPadOS",
+      "identifier": "matrixcalmonical-ios-launch",
+      "caption": "120Hz ProMotion digital rain, all 16 Matrix & Animatrix presets, Super Retina OLED protection, and 100% local soundtrack pairing.",
+      "date": "2026-12-11",
+      "tintColor": "#00E676",
+      "imageURL": "https://nonlinearsugar.github.io/MatrixCalmonical/images/hero-operator.webp",
+      "appID": "io.github.nonlinearsugar.MatrixCalmonical",
+      "notify": false
+    }
+  ]
+}

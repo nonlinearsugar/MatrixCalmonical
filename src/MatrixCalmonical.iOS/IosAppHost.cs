@@ -1,11 +1,39 @@
 using System.Drawing;
+using System.IO;
 using AVFoundation;
 using CoreGraphics;
 using Foundation;
 using UIKit;
+using UniformTypeIdentifiers;
 using WebKit;
 
 namespace MatrixCalmonical;
+
+/// <summary>
+/// Air-gapped WKNavigationDelegate enforcing strict 127.0.0.1 loopback isolation inside iOS &amp; iPadOS WKWebView.
+/// </summary>
+internal sealed class LoopbackOnlyWkNavigationDelegate : WKNavigationDelegate
+{
+    public override void DecidePolicy(
+        WKWebView webView,
+        WKNavigationAction navigationAction,
+        Action<WKNavigationActionPolicy> decisionHandler)
+    {
+        NSUrl? url = navigationAction.Request?.Url;
+        string? scheme = url?.Scheme;
+        string? host = url?.Host;
+
+        if (string.Equals(host, "127.0.0.1", StringComparison.Ordinal) ||
+            string.Equals(scheme, "about", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(scheme, "data", StringComparison.OrdinalIgnoreCase))
+        {
+            decisionHandler(WKNavigationActionPolicy.Allow);
+            return;
+        }
+
+        decisionHandler(WKNavigationActionPolicy.Cancel);
+    }
+}
 
 public static class Program
 {
@@ -47,10 +75,12 @@ public sealed class MatrixViewController : UIViewController
 {
     private UnixLoopbackServer? _server;
     private WKWebView? _webView;
+    private UIDocumentPickerViewController? _activeDocumentPicker;
     private NSObject? _resignToken;
     private NSObject? _bgToken;
     private NSObject? _activeToken;
     private bool _inStudio;
+    private bool _presentingDocumentPicker;
 
     public override bool PrefersStatusBarHidden() => true;
     public override bool PrefersHomeIndicatorAutoHidden => !_inStudio;
@@ -61,11 +91,18 @@ public sealed class MatrixViewController : UIViewController
         if (View is null) return;
         View.BackgroundColor = UIColor.Black;
 
+        string filesSharedDir = EnsureIosFilesAppMusicDirectory();
         string engineDir = EngineExtractor.EnsureExtracted();
         var cfg = SaverConfig.Load();
         var displays = ProbeIosScreen(cfg);
 
-        _server = new UnixLoopbackServer(engineDir, cfg, displays, simulateOled: false);
+        _server = new UnixLoopbackServer(engineDir, cfg, displays, simulateOled: false)
+        {
+            SupportsMobileDeviceMusicFolder = true,
+            SupportsMobileAudioFileImport = true,
+            SuggestedMusicPath = filesSharedDir,
+            MobileMusicPickerHandler = HandleIosMusicPickAsync
+        };
         _server.OpenStudioRequested += openWiz => InvokeOnMainThread(() => ShowStudio(openWiz));
         _server.CloseWindowRequested += () => InvokeOnMainThread(ShowFullscreenRain);
         _server.TestFullscreenRequested += (testCfg, simOled) => InvokeOnMainThread(() =>
@@ -85,7 +122,8 @@ public sealed class MatrixViewController : UIViewController
         {
             TranslatesAutoresizingMaskIntoConstraints = false,
             Opaque = false,
-            BackgroundColor = UIColor.Black
+            BackgroundColor = UIColor.Black,
+            NavigationDelegate = new LoopbackOnlyWkNavigationDelegate()
         };
         _webView.ScrollView.BackgroundColor = UIColor.Black;
         _webView.ScrollView.ContentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.Never;
@@ -104,8 +142,11 @@ public sealed class MatrixViewController : UIViewController
             UIApplication.WillResignActiveNotification,
             _ =>
             {
-                _server?.SetDisplaySleepState(true);
-                UIApplication.SharedApplication.IdleTimerDisabled = false;
+                if (!_presentingDocumentPicker)
+                {
+                    _server?.SetDisplaySleepState(true);
+                    UIApplication.SharedApplication.IdleTimerDisabled = false;
+                }
             });
 
         _bgToken = NSNotificationCenter.DefaultCenter.AddObserver(
@@ -201,6 +242,168 @@ public sealed class MatrixViewController : UIViewController
         {
             _webView.LoadRequest(new NSUrlRequest(nsUrl));
         }
+    }
+
+    private static string EnsureIosFilesAppMusicDirectory()
+    {
+        string docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (string.IsNullOrWhiteSpace(docsDir))
+        {
+            docsDir = UnixLoopbackServer.GetImportedMusicDirectory();
+        }
+
+        try
+        {
+            Directory.CreateDirectory(docsDir);
+            string readmePath = Path.Combine(docsDir, "README-Drop-Music-Here.txt");
+            if (!File.Exists(readmePath))
+            {
+                File.WriteAllText(
+                    readmePath,
+                    "Drop local FLAC, MP3, M4A, AAC, OGG, Opus, WAV, or M3U8 Matrix & Animatrix soundtrack folders here via Apple Files.app or Finder, then tap 'Device Music' in MatrixCalmonical Settings.\n");
+            }
+        }
+        catch { }
+
+        return docsDir;
+    }
+
+    private async Task<MobileMusicPickResult> HandleIosMusicPickAsync(string mode)
+    {
+        if (string.Equals(mode, "device-folder", StringComparison.OrdinalIgnoreCase))
+        {
+            string docsDir = EnsureIosFilesAppMusicDirectory();
+            string importedDir = UnixLoopbackServer.GetImportedMusicDirectory();
+            var docsSnap = await LocalMusicLibraryIndexer.ScanLibraryAsync(docsDir).ConfigureAwait(false);
+            if (docsSnap.Tracks.Count > 0)
+            {
+                return new MobileMusicPickResult(true, docsDir, $"Using Files.app MatrixCalmonical folder ({docsSnap.Tracks.Count} track(s))", 0);
+            }
+
+            if (Directory.Exists(importedDir))
+            {
+                var impSnap = await LocalMusicLibraryIndexer.ScanLibraryAsync(importedDir).ConfigureAwait(false);
+                if (impSnap.Tracks.Count > 0)
+                {
+                    return new MobileMusicPickResult(true, importedDir, $"Using imported audio library ({impSnap.Tracks.Count} track(s))", 0);
+                }
+            }
+
+            return new MobileMusicPickResult(
+                true,
+                docsDir,
+                "Selected Files.app 'On My iPhone/iPad -> MatrixCalmonical' folder (drop albums there or tap 'Import Tracks')",
+                0);
+        }
+
+        var tcs = new TaskCompletionSource<MobileMusicPickResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        InvokeOnMainThread(() =>
+        {
+            try
+            {
+                var contentTypes = new List<UTType>();
+                foreach (string uti in new[] { "public.audio", "public.m3u-playlist", "org.xiph.flac", "org.xiph.ogg" })
+                {
+                    if (UTType.CreateFromIdentifier(uti) is { } t)
+                    {
+                        contentTypes.Add(t);
+                    }
+                }
+                if (contentTypes.Count == 0 && UTType.CreateFromIdentifier("public.item") is { } fallbackType)
+                {
+                    contentTypes.Add(fallbackType);
+                }
+
+                var picker = new UIDocumentPickerViewController(contentTypes.ToArray(), asCopy: true)
+                {
+                    AllowsMultipleSelection = true
+                };
+                _activeDocumentPicker = picker;
+                _presentingDocumentPicker = true;
+
+                picker.DidPickDocumentAtUrls += (_, e) =>
+                {
+                    _presentingDocumentPicker = false;
+                    _activeDocumentPicker = null;
+                    NSUrl[] pickedUrls = e.Urls ?? [];
+                    _ = Task.Run(() =>
+                    {
+                        var importRes = CopyPickedIosUrlsIntoLibrary(pickedUrls);
+                        tcs.TrySetResult(importRes);
+                    });
+                };
+
+                picker.WasCancelled += (_, _) =>
+                {
+                    _presentingDocumentPicker = false;
+                    _activeDocumentPicker = null;
+                    tcs.TrySetResult(new MobileMusicPickResult(false, "", "Track import cancelled."));
+                };
+
+                UIViewController presenter = this;
+                while (presenter.PresentedViewController is not null)
+                {
+                    presenter = presenter.PresentedViewController;
+                }
+                presenter.PresentViewController(picker, animated: true, completionHandler: null);
+            }
+            catch (Exception ex)
+            {
+                _presentingDocumentPicker = false;
+                _activeDocumentPicker = null;
+                tcs.TrySetResult(new MobileMusicPickResult(false, "", $"Unable to open iOS Files picker: {ex.Message}"));
+            }
+        });
+
+        return await tcs.Task.ConfigureAwait(false);
+    }
+
+    private static MobileMusicPickResult CopyPickedIosUrlsIntoLibrary(NSUrl[] urls)
+    {
+        if (urls.Length == 0)
+        {
+            return new MobileMusicPickResult(false, "", "No audio tracks were selected.");
+        }
+
+        string destDir = UnixLoopbackServer.GetImportedMusicDirectory();
+        Directory.CreateDirectory(destDir);
+        int imported = 0;
+
+        for (int i = 0; i < urls.Length; i++)
+        {
+            NSUrl url = urls[i];
+            bool scoped = false;
+            try
+            {
+                scoped = url.StartAccessingSecurityScopedResource();
+                string? srcPath = url.Path;
+                if (string.IsNullOrWhiteSpace(srcPath) || !File.Exists(srcPath))
+                {
+                    continue;
+                }
+
+                string rawName = url.LastPathComponent ?? Path.GetFileName(srcPath);
+                string safeName = UnixLoopbackServer.SanitizeImportedAudioFileName(rawName, null, i + 1);
+                string destPath = Path.Combine(destDir, safeName);
+                string tmpPath = $"{destPath}.{Environment.ProcessId}.tmp";
+
+                File.Copy(srcPath, tmpPath, overwrite: true);
+                File.Move(tmpPath, destPath, overwrite: true);
+                imported++;
+            }
+            catch { }
+            finally
+            {
+                if (scoped)
+                {
+                    try { url.StopAccessingSecurityScopedResource(); } catch { }
+                }
+            }
+        }
+
+        return imported > 0
+            ? new MobileMusicPickResult(true, destDir, $"Imported {imported} audio track(s) from Files", imported)
+            : new MobileMusicPickResult(false, "", "Unable to read selected audio file(s).");
     }
 
     protected override void Dispose(bool disposing)
