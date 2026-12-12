@@ -36,6 +36,10 @@
     </AssemblyAttribute>
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(_IsUnixTarget)' != 'true'">
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <Compile Remove="Unix\UnixProgram.cs;Unix\MacAppKitHost.cs;Unix\LinuxDesktopHost.cs" />

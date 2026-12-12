@@ -269,3 +269,4 @@ This project gratefully bundles and attributes the following MIT-licensed upstre
 - [**Rezmason/matrix**](https://github.com/Rezmason/matrix) — Jeremy Sachs (`Copyright (c) 2018 Rezmason`, MIT)
 - [**regl**](https://github.com/regl-project/regl) — Mikola Lysenko & contributors (MIT)
 - [**gl-matrix**](https://github.com/toji/gl-matrix) — Brandon Jones & Colin MacKenzie IV (MIT)
+- [**NVorbis**](https://github.com/NVorbis/NVorbis) — Andrew Ward (MIT)

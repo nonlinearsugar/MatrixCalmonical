@@ -50,8 +50,17 @@
       masterGain = ctx.createGain();
       masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
       masterGain.connect(ctx.destination);
+
+      // Auto-recover iOS/WebKit "interrupted" or "suspended" AudioContext on user gesture
+      const tryUnlock = () => {
+        if (ctx && isEnabled && !isPaused && (ctx.state === "suspended" || ctx.state === "interrupted")) {
+          ctx.resume().catch(() => {});
+        }
+      };
+      window.addEventListener("pointerdown", tryUnlock, { passive: true });
+      window.addEventListener("keydown", tryUnlock, { passive: true });
     }
-    if (ctx.state === "suspended" && isEnabled && !isPaused) {
+    if ((ctx.state === "suspended" || ctx.state === "interrupted") && isEnabled && !isPaused) {
       ctx.resume().catch(() => {});
     }
     return ctx;
@@ -242,37 +251,94 @@
 
     return () => {
       for (const t of timers) clearInterval(t);
-      for (const node of disposables) {
-        try { if (typeof node.stop === "function") node.stop(); } catch {}
-        try { node.disconnect(); } catch {}
-      }
-      try { subRoot.disconnect(); } catch {}
+      try {
+        const now = ac.currentTime;
+        subRoot.gain.cancelScheduledValues(now);
+        subRoot.gain.setValueAtTime(subRoot.gain.value, now);
+        subRoot.gain.linearRampToValueAtTime(0.0001, now + 0.045);
+      } catch {}
+      setTimeout(() => {
+        for (const node of disposables) {
+          try { if (typeof node.stop === "function") node.stop(); } catch {}
+          try { node.disconnect(); } catch {}
+        }
+        try { subRoot.disconnect(); } catch {}
+      }, 55);
     };
+  };
+
+  const findZeroCrossLoopBounds = (audioBuf) => {
+    if (!audioBuf || audioBuf.numberOfChannels < 1 || audioBuf.length < 2048) {
+      return { start: 0, end: audioBuf ? audioBuf.duration : 0 };
+    }
+    const ch0 = audioBuf.getChannelData(0);
+    const sr = audioBuf.sampleRate || 48000;
+    const windowSamples = Math.min(512, Math.floor(ch0.length / 8));
+    let startIdx = 0;
+    for (let i = 1; i < windowSamples; i++) {
+      if (ch0[i - 1] <= 0.0 && ch0[i] >= 0.0) {
+        startIdx = i;
+        break;
+      }
+    }
+    let endIdx = ch0.length - 1;
+    for (let i = ch0.length - 1; i > ch0.length - windowSamples; i--) {
+      if (ch0[i - 1] <= 0.0 && ch0[i] >= 0.0) {
+        endIdx = i;
+        break;
+      }
+    }
+    return { start: startIdx / sr, end: Math.max((startIdx + 128) / sr, endIdx / sr) };
   };
 
   const startCc0StemVoice = async (ac, stemUrl, myToken) => {
     let audioBuf = decodedBuffers.get(stemUrl);
     if (!audioBuf) {
-      const resp = await fetch(stemUrl);
-      if (!resp.ok) throw new Error(`Failed loading stem ${stemUrl}: ${resp.status}`);
-      const arr = await resp.arrayBuffer();
-      audioBuf = await ac.decodeAudioData(arr);
+      try {
+        const resp = await fetch(stemUrl);
+        if (!resp.ok) throw new Error(`Failed loading stem ${stemUrl}: ${resp.status}`);
+        const arr = await resp.arrayBuffer();
+        audioBuf = await ac.decodeAudioData(arr);
+      } catch (oggErr) {
+        // Older iOS / macOS WKWebView builds without native Ogg Vorbis support request lossless PCM WAV from C# NVorbis
+        const base = typeof window.__mcLoopbackBaseUrl === "string" ? window.__mcLoopbackBaseUrl : "";
+        if (!base) throw oggErr;
+        const wavResp = await fetch(`${base}/api/cc0-wav/${encodeURIComponent(stemUrl)}`);
+        if (!wavResp.ok) throw oggErr;
+        const wavArr = await wavResp.arrayBuffer();
+        audioBuf = await ac.decodeAudioData(wavArr);
+      }
       decodedBuffers.set(stemUrl, audioBuf);
     }
     if (myToken !== configToken || !isEnabled) return null;
 
+    const bounds = findZeroCrossLoopBounds(audioBuf);
     const src = ac.createBufferSource();
     src.buffer = audioBuf;
     src.loop = true;
+    if (bounds.end > bounds.start) {
+      src.loopStart = bounds.start;
+      src.loopEnd = bounds.end;
+    }
     const g = ac.createGain();
-    g.gain.value = 1.0;
+    const now = ac.currentTime;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(1.0, now + 0.05);
     src.connect(g);
     g.connect(masterGain);
-    src.start();
+    src.start(now, bounds.start);
     return () => {
-      try { src.stop(); } catch {}
-      try { src.disconnect(); } catch {}
-      try { g.disconnect(); } catch {}
+      try {
+        const t = ac.currentTime;
+        g.gain.cancelScheduledValues(t);
+        g.gain.setValueAtTime(g.gain.value, t);
+        g.gain.linearRampToValueAtTime(0.0001, t + 0.045);
+      } catch {}
+      setTimeout(() => {
+        try { src.stop(); } catch {}
+        try { src.disconnect(); } catch {}
+        try { g.disconnect(); } catch {}
+      }, 55);
     };
   };
 
@@ -361,14 +427,27 @@
     audioEl.preload = "auto";
     audioEl.loop = false;
     audioEl.src = trackUrl;
+    let retriedWav = trackUrl.includes("transcode=wav");
+
     const mediaNode = ac.createMediaElementSource(audioEl);
     const g = ac.createGain();
-    g.gain.value = 1.0;
+    const now = ac.currentTime;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(1.0, now + 0.05);
     mediaNode.connect(g);
     g.connect(masterGain);
 
     const onEnded = () => postHostEvent({ type: "trackEnded" });
-    const onError = () => postHostEvent({ type: "trackError" });
+    const onError = () => {
+      if (!retriedWav && typeof window.__mcLoopbackBaseUrl === "string" && window.__mcLoopbackBaseUrl.length > 0) {
+        retriedWav = true;
+        const sep = trackUrl.includes("?") ? "&" : "?";
+        audioEl.src = `${trackUrl}${sep}transcode=wav`;
+        audioEl.play().catch(() => postHostEvent({ type: "trackError" }));
+        return;
+      }
+      postHostEvent({ type: "trackError" });
+    };
     audioEl.addEventListener("ended", onEnded);
     audioEl.addEventListener("error", onError);
     audioEl.play().catch(() => onError());
@@ -376,9 +455,17 @@
     return () => {
       audioEl.removeEventListener("ended", onEnded);
       audioEl.removeEventListener("error", onError);
-      try { audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load(); } catch {}
-      try { mediaNode.disconnect(); } catch {}
-      try { g.disconnect(); } catch {}
+      try {
+        const t = ac.currentTime;
+        g.gain.cancelScheduledValues(t);
+        g.gain.setValueAtTime(g.gain.value, t);
+        g.gain.linearRampToValueAtTime(0.0001, t + 0.04);
+      } catch {}
+      setTimeout(() => {
+        try { audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load(); } catch {}
+        try { mediaNode.disconnect(); } catch {}
+        try { g.disconnect(); } catch {}
+      }, 50);
     };
   };
 
@@ -469,7 +556,7 @@
         }
       }, 280);
     } else if (isEnabled) {
-      if (ctx.state === "suspended") {
+      if ((ctx.state === "suspended" || ctx.state === "interrupted")) {
         ctx.resume().catch(() => {});
       }
       syncBeatLoop(ctx);

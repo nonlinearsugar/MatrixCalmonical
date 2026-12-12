@@ -32,6 +32,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\MatrixCalmonical\BuildInfo.cs" Link="Shared\BuildInfo.cs" />
     <Compile Include="..\MatrixCalmonical\DemoWizardCatalog.cs" Link="Shared\DemoWizardCatalog.cs" />
     <Compile Include="..\MatrixCalmonical\DxgiProbe.cs" Link="Shared\DxgiProbe.cs" />
@@ -41,6 +45,7 @@
     <Compile Include="..\MatrixCalmonical\PanelDetector.cs" Link="Shared\PanelDetector.cs" />
     <Compile Include="..\MatrixCalmonical\SaverConfig.cs" Link="Shared\SaverConfig.cs" />
     <Compile Include="..\MatrixCalmonical\ShaderProfileBuilder.cs" Link="Shared\ShaderProfileBuilder.cs" />
+    <Compile Include="..\MatrixCalmonical\Unix\OggVorbisWavTranscoder.cs" Link="Shared\OggVorbisWavTranscoder.cs" />
     <Compile Include="..\MatrixCalmonical\Unix\UnixAudioAndPowerProbe.cs" Link="Shared\UnixAudioAndPowerProbe.cs" />
     <Compile Include="..\MatrixCalmonical\Unix\UnixDesktopInstaller.cs" Link="Shared\UnixDesktopInstaller.cs" />
     <Compile Include="..\MatrixCalmonical\Unix\UnixDisplayEnvironmentProbe.cs" Link="Shared\UnixDisplayEnvironmentProbe.cs" />

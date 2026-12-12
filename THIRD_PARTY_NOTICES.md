@@ -104,7 +104,38 @@ SOFTWARE.
 
 ---
 
-## 5. MatrixCalmonical Bundled 5-Stem Original Synth & Breakbeat Suite (`CC0 1.0 Universal`)
+## 5. NVorbis (Pure Managed Ogg Vorbis Decoder, v0.10.5)
+- **Author:** Andrew Ward (`ioctlLR`)
+- **Repository:** https://github.com/NVorbis/NVorbis
+- **License:** MIT License
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2020 Andrew Ward
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## 6. MatrixCalmonical Bundled 5-Stem Original Synth & Breakbeat Suite (`CC0 1.0 Universal`)
 - **Author:** `nonlinearsugar` (`scripts/Generate-Cc0AudioStems.py`)
 - **Bundled Files:** `audio/cc0_lobby_breakbeat.ogg`, `audio/cc0_chateau_techno.ogg`, `audio/cc0_architect_orchestral.ogg`, `audio/cc0_animatrix_ambient.ogg`, `audio/cc0_detective_glitch.ogg`
 - **License:** Creative Commons CC0 1.0 Universal (Public Domain Dedication) — https://creativecommons.org/publicdomain/zero/1.0/

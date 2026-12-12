@@ -2504,4 +2504,73 @@ public sealed class Win11CompatibilityMatrixTests
         fs.WriteByte((byte)packet.Length);
         fs.Write(packet);
     }
+
+    [Fact]
+    public async Task Cycle2_OggVorbisWavTranscoder_DecodesBundledCc0StemsToValidRiffWaveAndServesViaLoopback()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_c2_wav_{Guid.NewGuid():N}");
+        string engineDir = Path.Combine(tempRoot, "engine");
+        string musicDir = Path.Combine(tempRoot, "music");
+        Directory.CreateDirectory(engineDir);
+        Directory.CreateDirectory(musicDir);
+        try
+        {
+            EngineExtractor.EnsureExtractedTo(engineDir, $"MatrixCalmonical_C2_{Guid.NewGuid():N}");
+
+            // 1. Verify all 5 bundled CC0 Ogg Vorbis stems decode to valid non-silent 16-bit PCM RIFF WAVE buffers
+            foreach (var stem in OfficialSoundtrackCatalog.Cc0Stems)
+            {
+                byte[]? wav = OggVorbisWavTranscoder.GetOrTranscodeBundledStem(engineDir, stem.RelativeBundleUrl);
+                Assert.NotNull(wav);
+                Assert.True(wav!.Length > 44_000, $"Expected decoded PCM WAV > 44 KB for {stem.Id}");
+                Assert.Equal("RIFF", Encoding.ASCII.GetString(wav, 0, 4));
+                Assert.Equal("WAVE", Encoding.ASCII.GetString(wav, 8, 4));
+                Assert.Equal(1, BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan(20, 2)));  // Linear PCM
+                Assert.Equal(16, BinaryPrimitives.ReadUInt16LittleEndian(wav.AsSpan(34, 2))); // 16-bit
+
+                // Confirm non-silent audio waveform energy
+                long absEnergy = 0;
+                for (int off = 44; off + 2 <= Math.Min(wav.Length, 44 + 32768); off += 2)
+                {
+                    absEnergy += Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(off, 2)));
+                }
+                Assert.True(absEnergy > 50_000, $"Expected non-silent PCM energy for {stem.Id}");
+            }
+
+            // 2. Copy one real Ogg stem into user's local library folder & verify HTTP /api/cc0-wav and ?transcode=wav Range streaming
+            string srcOgg = Path.Combine(engineDir, "audio", "cc0_lobby_breakbeat.ogg");
+            File.Copy(srcOgg, Path.Combine(musicDir, "01 - Lobby Breakbeat.ogg"));
+
+            var cfg = new SaverConfig { AudioMode = AudioSourceMode.LocalMusicLibrary, LocalAudioPath = musicDir };
+            var disp = MakeDisplay(tech: PanelTech.OLED);
+            using var srv = new UnixLoopbackServer(engineDir, cfg, [disp], simulateOled: false);
+            using var http = new System.Net.Http.HttpClient();
+
+            using var cc0Resp = await http.GetAsync($"{srv.BaseTokenUrl}/api/cc0-wav/audio%2Fcc0_lobby_breakbeat.ogg");
+            Assert.Equal(System.Net.HttpStatusCode.OK, cc0Resp.StatusCode);
+            Assert.Equal("audio/wav", cc0Resp.Content.Headers.ContentType?.MediaType);
+            byte[] cc0Bytes = await cc0Resp.Content.ReadAsByteArrayAsync();
+            Assert.Equal("RIFF", Encoding.ASCII.GetString(cc0Bytes, 0, 4));
+
+            // Unknown or traversal stem names must be rejected (404)
+            using var badStem = await http.GetAsync($"{srv.BaseTokenUrl}/api/cc0-wav/..%2Findex.html");
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, badStem.StatusCode);
+
+            // Range request against on-the-fly transcoded local .ogg library track (?transcode=wav)
+            var rangeReq = new System.Net.Http.HttpRequestMessage(
+                System.Net.Http.HttpMethod.Get,
+                $"{srv.BaseTokenUrl}/api/audio-track/0?transcode=wav");
+            rangeReq.Headers.TryAddWithoutValidation("Range", "bytes=0-11");
+            using var rangeResp = await http.SendAsync(rangeReq);
+            Assert.Equal(System.Net.HttpStatusCode.PartialContent, rangeResp.StatusCode);
+            byte[] slice = await rangeResp.Content.ReadAsByteArrayAsync();
+            Assert.Equal(12, slice.Length);
+            Assert.Equal("RIFF", Encoding.ASCII.GetString(slice, 0, 4));
+            Assert.Equal("WAVE", Encoding.ASCII.GetString(slice, 8, 4));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

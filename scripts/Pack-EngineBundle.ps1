@@ -11,7 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$PatchRevision = "PATCH_REV=12"
+$PatchRevision = "PATCH_REV=13"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $mcAudioJsFull = [System.IO.Path]::Combine($repoRoot, "src", "MatrixCalmonical", "Assets", "mcAudio.js")

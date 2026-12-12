@@ -242,6 +242,19 @@ internal sealed class UnixLoopbackServer : IDisposable
             return;
         }
 
+        if (subPath.StartsWith("api/cc0-wav/", StringComparison.Ordinal) && method is "GET" or "HEAD")
+        {
+            string stemKey = Uri.UnescapeDataString(subPath["api/cc0-wav/".Length..]);
+            byte[]? wavBytes = OggVorbisWavTranscoder.GetOrTranscodeBundledStem(_engineDir, stemKey);
+            if (wavBytes is null)
+            {
+                await WriteTextResponseAsync(stream, 404, "Not Found", "text/plain; charset=utf-8", "CC0 stem not found").ConfigureAwait(false);
+                return;
+            }
+            await ServeByteBufferWithRangeAsync(stream, wavBytes, "audio/wav", headers, headOnly: method == "HEAD").ConfigureAwait(false);
+            return;
+        }
+
         if (subPath.StartsWith("api/audio-track/", StringComparison.Ordinal) && method is "GET" or "HEAD")
         {
             string idxStr = subPath["api/audio-track/".Length..];
@@ -249,7 +262,8 @@ internal sealed class UnixLoopbackServer : IDisposable
             if (slash > 0) idxStr = idxStr[..slash];
             if (int.TryParse(idxStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int trkIdx))
             {
-                await ServeAuthorizedAudioTrackAsync(stream, trkIdx, headers, headOnly: method == "HEAD").ConfigureAwait(false);
+                bool wantWav = query.Contains("transcode=wav", StringComparison.OrdinalIgnoreCase);
+                await ServeAuthorizedAudioTrackAsync(stream, trkIdx, headers, headOnly: method == "HEAD", transcodeOggToWav: wantWav).ConfigureAwait(false);
                 return;
             }
             await WriteTextResponseAsync(stream, 404, "Not Found", "text/plain", "Track not found").ConfigureAwait(false);
@@ -768,6 +782,7 @@ internal sealed class UnixLoopbackServer : IDisposable
 
         string injectedBlock = $"""
             <script>
+            window.__mcLoopbackBaseUrl = '{BaseTokenUrl}';
             window.__mcLoopbackEventUrl = '{BaseTokenUrl}/api/event';
             {protectionJs}
             {iframeBridgeJs}
@@ -810,7 +825,8 @@ internal sealed class UnixLoopbackServer : IDisposable
         NetworkStream stream,
         int trackIndex,
         Dictionary<string, string> headers,
-        bool headOnly)
+        bool headOnly,
+        bool transcodeOggToWav = false)
     {
         string? filePath = null;
         lock (_stateSync)
@@ -825,6 +841,21 @@ internal sealed class UnixLoopbackServer : IDisposable
         {
             await WriteTextResponseAsync(stream, 404, "Not Found", "text/plain", "Audio file unavailable").ConfigureAwait(false);
             return;
+        }
+
+        if (transcodeOggToWav && Path.GetExtension(filePath).Equals(".ogg", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                byte[] wavData = OggVorbisWavTranscoder.TranscodeOggFileToPcm16Wav(filePath, maxDurationSeconds: 900);
+                await ServeByteBufferWithRangeAsync(stream, wavData, "audio/wav", headers, headOnly).ConfigureAwait(false);
+                return;
+            }
+            catch
+            {
+                await WriteTextResponseAsync(stream, 415, "Unsupported Media Type", "text/plain", "Vorbis transcode failed").ConfigureAwait(false);
+                return;
+            }
         }
 
         var fi = new FileInfo(filePath);
@@ -915,6 +946,80 @@ internal sealed class UnixLoopbackServer : IDisposable
         finally
         {
             ArrayPool<byte>.Shared.Return(buf);
+        }
+    }
+
+    private static async Task ServeByteBufferWithRangeAsync(
+        NetworkStream stream,
+        byte[] buffer,
+        string mime,
+        Dictionary<string, string> headers,
+        bool headOnly)
+    {
+        long totalLen = buffer.LongLength;
+        long start = 0;
+        long end = Math.Max(0, totalLen - 1);
+        bool isPartial = false;
+
+        if (headers.TryGetValue("range", out string? rangeHdr) &&
+            rangeHdr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) &&
+            totalLen > 0)
+        {
+            string spec = rangeHdr["bytes=".Length..].Trim();
+            int comma = spec.IndexOf(',');
+            if (comma > 0) spec = spec[..comma].Trim();
+            int dash = spec.IndexOf('-');
+            if (dash >= 0)
+            {
+                string sPart = spec[..dash].Trim();
+                string ePart = spec[(dash + 1)..].Trim();
+                if (string.IsNullOrEmpty(sPart))
+                {
+                    if (long.TryParse(ePart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long suffixLen) && suffixLen > 0)
+                    {
+                        start = Math.Max(0, totalLen - suffixLen);
+                        end = totalLen - 1;
+                        isPartial = true;
+                    }
+                }
+                else if (long.TryParse(sPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ps) && ps >= 0)
+                {
+                    if (ps >= totalLen)
+                    {
+                        string unsat = string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{totalLen}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(unsat)).ConfigureAwait(false);
+                        return;
+                    }
+                    start = ps;
+                    isPartial = true;
+                    if (!string.IsNullOrEmpty(ePart) &&
+                        long.TryParse(ePart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long pe) &&
+                        pe >= start)
+                    {
+                        end = Math.Min(pe, totalLen - 1);
+                    }
+                }
+            }
+        }
+
+        long contentLen = totalLen == 0 ? 0 : (end - start + 1);
+        var sb = new StringBuilder();
+        sb.Append(isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
+        sb.Append($"Content-Type: {mime}\r\n");
+        sb.Append("Accept-Ranges: bytes\r\n");
+        if (isPartial && totalLen > 0)
+        {
+            sb.Append(string.Create(CultureInfo.InvariantCulture, $"Content-Range: bytes {start}-{end}/{totalLen}\r\n"));
+        }
+        sb.Append(string.Create(CultureInfo.InvariantCulture, $"Content-Length: {contentLen}\r\n"));
+        sb.Append("Cache-Control: no-store\r\nConnection: close\r\n\r\n");
+
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(sb.ToString())).ConfigureAwait(false);
+        if (!headOnly && contentLen > 0)
+        {
+            await stream.WriteAsync(buffer.AsMemory((int)start, (int)contentLen)).ConfigureAwait(false);
         }
     }
 
