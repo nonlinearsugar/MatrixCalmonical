@@ -1,4 +1,6 @@
 * text=auto eol=lf
+*.sh text eol=lf
+*.rb text eol=lf
 *.sln text eol=crlf
 *.png binary
 *.webp binary

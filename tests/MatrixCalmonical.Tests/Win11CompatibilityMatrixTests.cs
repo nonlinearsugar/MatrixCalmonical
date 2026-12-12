@@ -3367,6 +3367,142 @@ public sealed class Win11CompatibilityMatrixTests
 #endif
     }
 
+    [Fact]
+    public void Cycle10_DistributionManifestsHomebrewCaskLinuxInstallerAndUpdateScriptConsistency()
+    {
+        string repoRoot = FindRepoRoot();
+        string wingetVerPath = Path.Combine(repoRoot, "packaging", "winget", "nonlinearsugar.MatrixCalmonical.yaml");
+        string wingetInstPath = Path.Combine(repoRoot, "packaging", "winget", "nonlinearsugar.MatrixCalmonical.installer.yaml");
+        string wingetLocPath = Path.Combine(repoRoot, "packaging", "winget", "nonlinearsugar.MatrixCalmonical.locale.en-US.yaml");
+        string caskPath = Path.Combine(repoRoot, "packaging", "homebrew", "Casks", "matrixcalmonical.rb");
+        string linuxShPath = Path.Combine(repoRoot, "packaging", "linux", "install-linux.sh");
+        string linuxDocPath = Path.Combine(repoRoot, "packaging", "linux", "README.md");
+        string altStorePath = Path.Combine(repoRoot, "docs", "altstore.json");
+        string updateScriptPath = Path.Combine(repoRoot, "scripts", "Update-DistributionManifests.ps1");
+        string verifyScriptPath = Path.Combine(repoRoot, "scripts", "Verify-ReleaseArtifacts.ps1");
+
+        Assert.True(File.Exists(wingetVerPath));
+        Assert.True(File.Exists(wingetInstPath));
+        Assert.True(File.Exists(wingetLocPath));
+        Assert.True(File.Exists(caskPath));
+        Assert.True(File.Exists(linuxShPath));
+        Assert.True(File.Exists(linuxDocPath));
+        Assert.True(File.Exists(altStorePath));
+        Assert.True(File.Exists(updateScriptPath));
+        Assert.True(File.Exists(verifyScriptPath));
+
+        // 1. Cross-manifest version & SHA-256 consistency across WinGet, Homebrew Cask, and AltStore
+        string wingetVerRaw = File.ReadAllText(wingetVerPath);
+        string wingetInstRaw = File.ReadAllText(wingetInstPath);
+        string wingetLocRaw = File.ReadAllText(wingetLocPath);
+        string caskRaw = File.ReadAllText(caskPath);
+        using var altDoc = JsonDocument.Parse(File.ReadAllText(altStorePath));
+        string altLatestVer = altDoc.RootElement.GetProperty("apps")[0].GetProperty("versions")[0].GetProperty("version").GetString() ?? "";
+
+        Assert.False(string.IsNullOrWhiteSpace(altLatestVer));
+        Assert.Contains($"PackageVersion: {altLatestVer}", wingetVerRaw, StringComparison.Ordinal);
+        Assert.Contains($"PackageVersion: {altLatestVer}", wingetInstRaw, StringComparison.Ordinal);
+        Assert.Contains($"PackageVersion: {altLatestVer}", wingetLocRaw, StringComparison.Ordinal);
+        Assert.Contains($"version \"{altLatestVer}\"", caskRaw, StringComparison.Ordinal);
+
+        // Homebrew Cask structural & SHA-256 invariants
+        Assert.Contains("cask \"matrixcalmonical\" do", caskRaw, StringComparison.Ordinal);
+        Assert.Contains("depends_on macos: \">= :ventura\"", caskRaw, StringComparison.Ordinal);
+        Assert.Contains("app \"MatrixCalmonical.app\"", caskRaw, StringComparison.Ordinal);
+        Assert.Contains("binary \"#{appdir}/MatrixCalmonical.app/Contents/MacOS/matrixcalmonical\"", caskRaw, StringComparison.Ordinal);
+        Assert.Matches(@"sha256\s+arm:\s+""[0-9a-f]{64}""", caskRaw);
+        Assert.Matches(@"intel:\s+""[0-9a-f]{64}""", caskRaw);
+
+        // 2. Linux per-user installer script: LF-only line endings, strict bash safety, and SHA-256 verification before tar extraction
+        string linuxShRaw = File.ReadAllText(linuxShPath);
+        Assert.DoesNotContain("\r\n", linuxShRaw, StringComparison.Ordinal);
+        Assert.StartsWith("#!/usr/bin/env bash\n", linuxShRaw, StringComparison.Ordinal);
+        Assert.Contains("set -euo pipefail", linuxShRaw, StringComparison.Ordinal);
+        int shaVerifyPos = linuxShRaw.IndexOf("sha256sum -c", StringComparison.Ordinal);
+        int tarExtractPos = linuxShRaw.IndexOf("tar -C", StringComparison.Ordinal);
+        Assert.True(shaVerifyPos > 0 && tarExtractPos > shaVerifyPos, "install-linux.sh must verify SHA-256 before extracting tarball");
+
+        // 3. Isolated sandbox execution of Update-DistributionManifests.ps1 + Verify-ReleaseArtifacts.ps1
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_c10_pkg_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempRoot, "packaging", "winget"));
+        Directory.CreateDirectory(Path.Combine(tempRoot, "packaging", "homebrew", "Casks"));
+        Directory.CreateDirectory(Path.Combine(tempRoot, "docs"));
+        string fakeDist = Path.Combine(tempRoot, "dist");
+        Directory.CreateDirectory(fakeDist);
+
+        try
+        {
+            File.Copy(wingetVerPath, Path.Combine(tempRoot, "packaging", "winget", "nonlinearsugar.MatrixCalmonical.yaml"));
+            File.Copy(wingetInstPath, Path.Combine(tempRoot, "packaging", "winget", "nonlinearsugar.MatrixCalmonical.installer.yaml"));
+            File.Copy(wingetLocPath, Path.Combine(tempRoot, "packaging", "winget", "nonlinearsugar.MatrixCalmonical.locale.en-US.yaml"));
+            File.Copy(caskPath, Path.Combine(tempRoot, "packaging", "homebrew", "Casks", "matrixcalmonical.rb"));
+            File.Copy(altStorePath, Path.Combine(tempRoot, "docs", "altstore.json"));
+
+            string h1 = new('a', 64);
+            string h2 = new('b', 64);
+            string h3 = new('c', 64);
+            string h4 = new('d', 64);
+            string h5 = new('e', 64);
+
+            var psi = new System.Diagnostics.ProcessStartInfo("pwsh")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-File");
+            psi.ArgumentList.Add(updateScriptPath);
+            psi.ArgumentList.Add("-Version");
+            psi.ArgumentList.Add("v9.9.1");
+            psi.ArgumentList.Add("-ReleaseDate");
+            psi.ArgumentList.Add("2026-12-12");
+            psi.ArgumentList.Add("-RootDir");
+            psi.ArgumentList.Add(tempRoot);
+            psi.ArgumentList.Add("-WinX64Sha256");
+            psi.ArgumentList.Add(h1);
+            psi.ArgumentList.Add("-WinArm64Sha256");
+            psi.ArgumentList.Add(h2);
+            psi.ArgumentList.Add("-MacArm64Sha256");
+            psi.ArgumentList.Add(h3);
+            psi.ArgumentList.Add("-MacX64Sha256");
+            psi.ArgumentList.Add(h4);
+            psi.ArgumentList.Add("-IosArm64Sha256");
+            psi.ArgumentList.Add(h5);
+            psi.ArgumentList.Add("-IosArm64SizeBytes");
+            psi.ArgumentList.Add("20456789");
+
+            using var proc = System.Diagnostics.Process.Start(psi);
+            Assert.NotNull(proc);
+            string outText = proc!.StandardOutput.ReadToEnd();
+            string errText = proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+            Assert.True(proc.ExitCode == 0, $"Update-DistributionManifests.ps1 failed ({proc.ExitCode}): {errText}\n{outText}");
+
+            string updatedInst = File.ReadAllText(Path.Combine(tempRoot, "packaging", "winget", "nonlinearsugar.MatrixCalmonical.installer.yaml"));
+            string updatedCask = File.ReadAllText(Path.Combine(tempRoot, "packaging", "homebrew", "Casks", "matrixcalmonical.rb"));
+            using var updatedAlt = JsonDocument.Parse(File.ReadAllText(Path.Combine(tempRoot, "docs", "altstore.json")));
+
+            Assert.Contains("PackageVersion: 9.9.1", updatedInst, StringComparison.Ordinal);
+            Assert.Contains(h1.ToUpperInvariant(), updatedInst, StringComparison.Ordinal);
+            Assert.Contains(h2.ToUpperInvariant(), updatedInst, StringComparison.Ordinal);
+            Assert.Contains("version \"9.9.1\"", updatedCask, StringComparison.Ordinal);
+            Assert.Contains($"arm:   \"{h3}\",", updatedCask, StringComparison.Ordinal);
+            Assert.Contains($"intel: \"{h4}\"", updatedCask, StringComparison.Ordinal);
+
+            var versions = updatedAlt.RootElement.GetProperty("apps")[0].GetProperty("versions");
+            Assert.True(versions.GetArrayLength() >= 2, "Expected Update-DistributionManifests.ps1 to prepend new version while preserving release history");
+            Assert.Equal("9.9.1", versions[0].GetProperty("version").GetString());
+            Assert.Equal("991", versions[0].GetProperty("buildVersion").GetString());
+            Assert.Equal(20456789L, versions[0].GetProperty("size").GetInt64());
+            Assert.Equal(h5, versions[0].GetProperty("sha256").GetString());
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;
