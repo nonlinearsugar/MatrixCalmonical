@@ -870,7 +870,7 @@ public static class LocalMusicLibraryIndexer
             return;
         }
         string desc = decoded[..sep].Trim().ToUpperInvariant();
-        string val = decoded[(sep + 1)..].Trim('\0', ' ', '\t', '\r', '\n');
+        string val = decoded[(sep + 1)..].Trim('\0', '\uFEFF', ' ', '\t', '\r', '\n');
         if (!string.IsNullOrEmpty(desc) && !string.IsNullOrEmpty(val))
         {
             ApplyKeyValueTag(desc, val, acc);
@@ -905,7 +905,7 @@ public static class LocalMusicLibraryIndexer
                 return first;
             }
         }
-        return raw.Trim('\0', ' ', '\t', '\r', '\n');
+        return raw.Trim('\0', '\uFEFF', ' ', '\t', '\r', '\n');
     }
 
     private static string DecodeUtf16WithBom(ReadOnlySpan<byte> bytes)
@@ -1046,14 +1046,19 @@ public static class LocalMusicLibraryIndexer
                 {
                     break;
                 }
-                boxSize = (long)BinaryPrimitives.ReadUInt64BigEndian(hdr[8..16]);
+                ulong largeSize = BinaryPrimitives.ReadUInt64BigEndian(hdr[8..16]);
+                if (largeSize < 16 || largeSize > (ulong)(containerEnd - boxStart))
+                {
+                    break;
+                }
+                boxSize = (long)largeSize;
             }
             else if (size32 == 0)
             {
                 boxSize = containerEnd - boxStart;
             }
 
-            if (boxSize < 8 || boxStart + boxSize > containerEnd)
+            if (boxSize < 8 || boxSize > containerEnd - boxStart)
             {
                 break;
             }
@@ -1240,6 +1245,27 @@ public static class LocalMusicLibraryIndexer
         using var packetBuf = new MemoryStream(8192);
         Span<byte> pageHdr = stackalloc byte[27];
         Span<byte> segTable = stackalloc byte[255];
+        uint vorbisSampleRate = 0;
+        bool isOpusStream = false;
+        ushort opusPreSkip = 0;
+
+        static void InspectCodecIdPacket(MemoryStream buf, ref uint vorbisSr, ref bool isOpus, ref ushort preSkip)
+        {
+            if (buf.Length < 16)
+            {
+                return;
+            }
+            ReadOnlySpan<byte> pkt = buf.GetBuffer().AsSpan(0, (int)buf.Length);
+            if (pkt.Length >= 16 && pkt[0] == 0x01 && pkt[1..7].SequenceEqual("vorbis"u8))
+            {
+                vorbisSr = BinaryPrimitives.ReadUInt32LittleEndian(pkt[12..16]);
+            }
+            else if (pkt.Length >= 12 && pkt[..8].SequenceEqual("OpusHead"u8))
+            {
+                isOpus = true;
+                preSkip = BinaryPrimitives.ReadUInt16LittleEndian(pkt[10..12]);
+            }
+        }
 
         static bool TryParseBufferedCommentPacket(MemoryStream buf, TagAccumulator target)
         {
@@ -1284,12 +1310,20 @@ public static class LocalMusicLibraryIndexer
                 int segLen = segTable[i];
                 if (segLen > 0)
                 {
+                    if (s.Position + segLen > s.Length)
+                    {
+                        TryParseBufferedCommentPacket(packetBuf, acc);
+                        PopulateOggDurationFromTail(s, vorbisSampleRate, isOpusStream, opusPreSkip, acc);
+                        return;
+                    }
+
                     if (packetBuf.Length + segLen <= 4 * 1024 * 1024)
                     {
                         byte[] tmp = new byte[segLen];
                         if (s.ReadAtLeast(tmp, segLen, throwOnEndOfStream: false) < segLen)
                         {
                             TryParseBufferedCommentPacket(packetBuf, acc);
+                            PopulateOggDurationFromTail(s, vorbisSampleRate, isOpusStream, opusPreSkip, acc);
                             return;
                         }
                         packetBuf.Write(tmp, 0, segLen);
@@ -1302,8 +1336,13 @@ public static class LocalMusicLibraryIndexer
 
                 if (segLen < 255)
                 {
+                    if (vorbisSampleRate == 0 && !isOpusStream)
+                    {
+                        InspectCodecIdPacket(packetBuf, ref vorbisSampleRate, ref isOpusStream, ref opusPreSkip);
+                    }
                     if (TryParseBufferedCommentPacket(packetBuf, acc))
                     {
+                        PopulateOggDurationFromTail(s, vorbisSampleRate, isOpusStream, opusPreSkip, acc);
                         return;
                     }
                     packetBuf.SetLength(0);
@@ -1313,6 +1352,50 @@ public static class LocalMusicLibraryIndexer
 
         // If an unusually huge (>512-page) METADATA_BLOCK_PICTURE truncated the comment packet, still extract all preceding tags
         TryParseBufferedCommentPacket(packetBuf, acc);
+        PopulateOggDurationFromTail(s, vorbisSampleRate, isOpusStream, opusPreSkip, acc);
+    }
+
+    private static void PopulateOggDurationFromTail(
+        Stream s,
+        uint vorbisSampleRate,
+        bool isOpusStream,
+        ushort opusPreSkip,
+        TagAccumulator acc)
+    {
+        if (acc.DurationSeconds > 0 || (!isOpusStream && vorbisSampleRate == 0) || s.Length < 27)
+        {
+            return;
+        }
+
+        int tailLen = (int)Math.Min(16384, s.Length);
+        s.Position = s.Length - tailLen;
+        byte[] tail = new byte[tailLen];
+        int read = s.ReadAtLeast(tail, tailLen, throwOnEndOfStream: false);
+        if (read < 27)
+        {
+            return;
+        }
+
+        for (int i = read - 27; i >= 0; i--)
+        {
+            if (tail[i] == (byte)'O' && tail[i + 1] == (byte)'g' && tail[i + 2] == (byte)'g' && tail[i + 3] == (byte)'S')
+            {
+                long granule = BinaryPrimitives.ReadInt64LittleEndian(tail.AsSpan(i + 6, 8));
+                if (granule > 0)
+                {
+                    if (isOpusStream)
+                    {
+                        long effective = Math.Max(0, granule - opusPreSkip);
+                        if (effective > 0) acc.DurationSeconds = effective / 48000.0;
+                    }
+                    else if (vorbisSampleRate > 0)
+                    {
+                        acc.DurationSeconds = (double)granule / vorbisSampleRate;
+                    }
+                    return;
+                }
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1454,15 +1537,15 @@ public static class LocalMusicLibraryIndexer
             }
             Guid objGuid = new(objHdr[..16]);
             ulong objSize = BinaryPrimitives.ReadUInt64LittleEndian(objHdr[16..24]);
-            if (objSize < 24 || objStart + (long)objSize > hdrEnd)
+            if (objSize < 24 || objSize > (ulong)(hdrEnd - objStart))
             {
                 break;
             }
 
             long objEnd = objStart + (long)objSize;
-            int payloadLen = (int)objSize - 24;
+            ulong rawPayloadLen = objSize - 24;
 
-            if (objGuid == AsfFilePropertiesGuid && payloadLen >= 64)
+            if (objGuid == AsfFilePropertiesGuid && rawPayloadLen >= 64)
             {
                 if (s.ReadAtLeast(fp, 64, throwOnEndOfStream: false) == 64)
                 {
@@ -1472,8 +1555,9 @@ public static class LocalMusicLibraryIndexer
                     if (sec > 0) acc.DurationSeconds = sec;
                 }
             }
-            else if (objGuid == AsfContentDescriptionGuid && payloadLen is >= 10 and <= 131072)
+            else if (objGuid == AsfContentDescriptionGuid && rawPayloadLen is >= 10 and <= 131072)
             {
+                int payloadLen = (int)rawPayloadLen;
                 byte[] buf = new byte[payloadLen];
                 if (s.ReadAtLeast(buf, payloadLen, throwOnEndOfStream: false) == payloadLen)
                 {
@@ -1491,8 +1575,9 @@ public static class LocalMusicLibraryIndexer
                     }
                 }
             }
-            else if (objGuid == AsfExtendedContentGuid && payloadLen is >= 2 and <= 524288)
+            else if (objGuid == AsfExtendedContentGuid && rawPayloadLen is >= 2 and <= 524288)
             {
+                int payloadLen = (int)rawPayloadLen;
                 byte[] buf = new byte[payloadLen];
                 if (s.ReadAtLeast(buf, payloadLen, throwOnEndOfStream: false) == payloadLen)
                 {
@@ -1667,7 +1752,7 @@ public static class LocalMusicLibraryIndexer
         {
             return "";
         }
-        return s.Replace('\0', ' ').Trim();
+        return s.Replace('\0', ' ').Trim('\uFEFF', ' ', '\t', '\r', '\n');
     }
 
     private static int ReadSynchsafeInt28(ReadOnlySpan<byte> b) =>
@@ -1698,7 +1783,7 @@ public static class LocalMusicLibraryIndexer
 
     private static Dictionary<string, IndexedAudioTrack> LoadCacheMap(string cacheFilePath)
     {
-        bool useDefaultSingleton = string.Equals(cacheFilePath, DefaultCacheFilePath, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        bool useDefaultSingleton = string.Equals(cacheFilePath, DefaultCacheFilePath, (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
         lock (CacheSync)
         {
             if (useDefaultSingleton && _inMemoryCache is not null)
@@ -1740,7 +1825,7 @@ public static class LocalMusicLibraryIndexer
         Dictionary<string, IndexedAudioTrack> workingMap,
         IEnumerable<IndexedAudioTrack> updatedEntries)
     {
-        bool useDefaultSingleton = string.Equals(cacheFilePath, DefaultCacheFilePath, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        bool useDefaultSingleton = string.Equals(cacheFilePath, DefaultCacheFilePath, (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid()) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
         lock (CacheSync)
         {
             foreach (var entry in updatedEntries)

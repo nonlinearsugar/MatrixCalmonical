@@ -835,23 +835,45 @@ internal sealed class UnixLoopbackServer : IDisposable
         bool isPartial = false;
 
         if (headers.TryGetValue("range", out string? rangeHdr) &&
-            rangeHdr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase))
+            rangeHdr.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) &&
+            totalLen > 0)
         {
             string spec = rangeHdr["bytes=".Length..].Trim();
+            int comma = spec.IndexOf(',');
+            if (comma > 0) spec = spec[..comma].Trim();
             int dash = spec.IndexOf('-');
             if (dash >= 0)
             {
                 string sPart = spec[..dash].Trim();
                 string ePart = spec[(dash + 1)..].Trim();
-                if (long.TryParse(sPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ps))
+                if (string.IsNullOrEmpty(sPart))
                 {
-                    start = Math.Clamp(ps, 0, Math.Max(0, totalLen - 1));
-                    isPartial = true;
+                    // RFC 9110 suffix-byte-range-spec: "bytes=-N" requests the final N bytes
+                    if (long.TryParse(ePart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long suffixLen) && suffixLen > 0)
+                    {
+                        start = Math.Max(0, totalLen - suffixLen);
+                        end = totalLen - 1;
+                        isPartial = true;
+                    }
                 }
-                if (!string.IsNullOrEmpty(ePart) &&
-                    long.TryParse(ePart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long pe))
+                else if (long.TryParse(sPart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ps) && ps >= 0)
                 {
-                    end = Math.Clamp(pe, start, Math.Max(0, totalLen - 1));
+                    if (ps >= totalLen)
+                    {
+                        string unsat = string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{totalLen}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes(unsat)).ConfigureAwait(false);
+                        return;
+                    }
+                    start = ps;
+                    isPartial = true;
+                    if (!string.IsNullOrEmpty(ePart) &&
+                        long.TryParse(ePart, NumberStyles.Integer, CultureInfo.InvariantCulture, out long pe) &&
+                        pe >= start)
+                    {
+                        end = Math.Min(pe, totalLen - 1);
+                    }
                 }
             }
         }
@@ -1198,67 +1220,95 @@ internal sealed class UnixLoopbackServer : IDisposable
 
     private static async Task<ParsedHttpRequest?> ReadHttpRequestAsync(NetworkStream stream)
     {
-        using var hdrBuf = new MemoryStream(2048);
-        byte[] one = new byte[1];
-        int matchState = 0;
-        while (hdrBuf.Length < 32768)
+        byte[] scratch = ArrayPool<byte>.Shared.Rent(8192);
+        try
         {
-            int n = await stream.ReadAsync(one.AsMemory(0, 1)).ConfigureAwait(false);
-            if (n <= 0) return null;
-            byte b = one[0];
-            hdrBuf.WriteByte(b);
-            matchState = (matchState, b) switch
+            using var accum = new MemoryStream(4096);
+            int headerEndIdx = -1;
+
+            while (accum.Length < 32768)
             {
-                (0, (byte)'\r') => 1,
-                (1, (byte)'\n') => 2,
-                (2, (byte)'\r') => 3,
-                (3, (byte)'\n') => 4,
-                (_, (byte)'\r') => 1,
-                _ => 0
-            };
-            if (matchState == 4) break;
-        }
-        if (matchState != 4) return null;
-
-        string rawHeaders = Encoding.ASCII.GetString(hdrBuf.GetBuffer(), 0, (int)hdrBuf.Length);
-        string[] lines = rawHeaders.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length == 0) return null;
-
-        string[] first = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (first.Length < 2) return null;
-
-        string method = first[0].ToUpperInvariant();
-        string rawTarget = first[1];
-        int qPos = rawTarget.IndexOf('?');
-        string path = qPos >= 0 ? rawTarget[..qPos] : rawTarget;
-        string query = qPos >= 0 ? rawTarget[(qPos + 1)..] : "";
-
-        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 1; i < lines.Length; i++)
-        {
-            int col = lines[i].IndexOf(':');
-            if (col > 0)
-            {
-                headers[lines[i][..col].Trim()] = lines[i][(col + 1)..].Trim();
+                int n = await stream.ReadAsync(scratch.AsMemory(0, Math.Min(4096, 32768 - (int)accum.Length))).ConfigureAwait(false);
+                if (n <= 0)
+                {
+                    return null;
+                }
+                accum.Write(scratch, 0, n);
+                ReadOnlySpan<byte> span = accum.GetBuffer().AsSpan(0, (int)accum.Length);
+                int pos = span.IndexOf("\r\n\r\n"u8);
+                if (pos >= 0)
+                {
+                    headerEndIdx = pos + 4;
+                    break;
+                }
             }
-        }
 
-        byte[] body = [];
-        if (headers.TryGetValue("content-length", out string? clStr) &&
-            int.TryParse(clStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int contentLen) &&
-            contentLen is > 0 and <= 4 * 1024 * 1024)
-        {
-            body = new byte[contentLen];
-            int offset = 0;
-            while (offset < contentLen)
+            if (headerEndIdx < 0)
             {
-                int r = await stream.ReadAsync(body.AsMemory(offset, contentLen - offset)).ConfigureAwait(false);
-                if (r <= 0) break;
-                offset += r;
+                return null;
             }
-        }
 
-        return new ParsedHttpRequest(method, path, query, headers, body);
+            byte[] rawBuf = accum.GetBuffer();
+            int totalRead = (int)accum.Length;
+            string rawHeaders = Encoding.ASCII.GetString(rawBuf, 0, headerEndIdx - 4);
+            string[] lines = rawHeaders.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length == 0)
+            {
+                return null;
+            }
+
+            string[] first = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (first.Length < 2)
+            {
+                return null;
+            }
+
+            string method = first[0].ToUpperInvariant();
+            string rawTarget = first[1];
+            int qPos = rawTarget.IndexOf('?');
+            string path = qPos >= 0 ? rawTarget[..qPos] : rawTarget;
+            string query = qPos >= 0 ? rawTarget[(qPos + 1)..] : "";
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 1; i < lines.Length; i++)
+            {
+                int col = lines[i].IndexOf(':');
+                if (col > 0)
+                {
+                    headers[lines[i][..col].Trim()] = lines[i][(col + 1)..].Trim();
+                }
+            }
+
+            byte[] body = [];
+            if (headers.TryGetValue("content-length", out string? clStr) &&
+                int.TryParse(clStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int contentLen) &&
+                contentLen is > 0 and <= 4 * 1024 * 1024)
+            {
+                body = new byte[contentLen];
+                int alreadyReadBody = Math.Min(contentLen, Math.Max(0, totalRead - headerEndIdx));
+                if (alreadyReadBody > 0)
+                {
+                    Buffer.BlockCopy(rawBuf, headerEndIdx, body, 0, alreadyReadBody);
+                }
+
+                int offset = alreadyReadBody;
+                while (offset < contentLen)
+                {
+                    int r = await stream.ReadAsync(body.AsMemory(offset, contentLen - offset)).ConfigureAwait(false);
+                    if (r <= 0)
+                    {
+                        break;
+                    }
+                    offset += r;
+                }
+            }
+
+            return new ParsedHttpRequest(method, path, query, headers, body);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(scratch);
+        }
     }
 
     private static Dictionary<string, string> ParseQueryMap(string query)

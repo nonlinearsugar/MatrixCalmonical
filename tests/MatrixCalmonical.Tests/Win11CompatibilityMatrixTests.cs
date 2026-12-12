@@ -2315,4 +2315,193 @@ public sealed class Win11CompatibilityMatrixTests
         BinaryPrimitives.WriteUInt32BigEndian(mpegFrame.AsSpan(44, 4), totalFrames);
         fs.Write(mpegFrame);
     }
+
+    [Fact]
+    public void Cycle1_AudioParserHardening_OggOpusDurationDualBomUtf16TxxxAndAdversarial64BitBounds()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_c1_fuzz_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string cacheFile = Path.Combine(tempDir, "index-cache.json");
+        try
+        {
+            // 1. Ogg Vorbis with 48,000 Hz sample rate and trailing page granule_position = 480,000 -> exact 10.00s
+            string oggPath = Path.Combine(tempDir, "vorbis_10s.ogg");
+            using (var fs = File.Create(oggPath))
+            {
+                // Page 0: Vorbis ID header (0x01 + "vorbis" + ver(0) + ch(2) + sr(48000))
+                byte[] idPkt = new byte[30];
+                "\x01vorbis"u8.CopyTo(idPkt);
+                idPkt[11] = 2;
+                BinaryPrimitives.WriteUInt32LittleEndian(idPkt.AsSpan(12, 4), 48000u);
+                WriteSimpleOggPage(fs, idPkt, granule: 0);
+
+                // Page 1: Vorbis comment header
+                byte[] vc = BuildVorbisCommentPayload(["TITLE=Spybreak!", "ARTIST=Propellerheads"]);
+                byte[] cPkt = new byte[7 + vc.Length];
+                "\x03vorbis"u8.CopyTo(cPkt);
+                vc.CopyTo(cPkt.AsSpan(7));
+                WriteSimpleOggPage(fs, cPkt, granule: 0);
+
+                // Page 2: Audio tail page with granule_position = 480,000
+                WriteSimpleOggPage(fs, [0xAA, 0xBB, 0xCC, 0xDD], granule: 480_000);
+            }
+
+            // 2. Opus with 48,000 Hz granule clock and pre_skip = 312, granule = 240,312 -> exact 5.00s
+            string opusPath = Path.Combine(tempDir, "opus_5s.opus");
+            using (var fs = File.Create(opusPath))
+            {
+                byte[] head = new byte[19];
+                "OpusHead"u8.CopyTo(head);
+                head[8] = 1;
+                head[9] = 2;
+                BinaryPrimitives.WriteUInt16LittleEndian(head.AsSpan(10, 2), 312);
+                WriteSimpleOggPage(fs, head, granule: 0);
+
+                byte[] vc = BuildVorbisCommentPayload(["TITLE=Navras", "ARTIST=Juno Reactor"]);
+                byte[] tags = new byte[8 + vc.Length];
+                "OpusTags"u8.CopyTo(tags);
+                vc.CopyTo(tags.AsSpan(8));
+                WriteSimpleOggPage(fs, tags, granule: 0);
+
+                WriteSimpleOggPage(fs, [0x01, 0x02], granule: 240_312);
+            }
+
+            // 3. MP3 ID3v2.3 UTF-16 TXXX with dual BOM (01 FF FE <desc> 00 00 FF FE <val>)
+            string dualBomMp3 = Path.Combine(tempDir, "dual_bom.mp3");
+            using (var fs = File.Create(dualBomMp3))
+            {
+                using var payload = new MemoryStream();
+                payload.WriteByte(1); // UTF-16 with BOM
+                payload.Write([0xFF, 0xFE]);
+                payload.Write(Encoding.Unicode.GetBytes("ALBUMARTIST"));
+                payload.Write([0x00, 0x00]);
+                payload.Write([0xFF, 0xFE]); // Second BOM before value (Picard / Mp3tag style)
+                payload.Write(Encoding.Unicode.GetBytes("Don Davis"));
+                byte[] frameBody = payload.ToArray();
+
+                using var tag = new MemoryStream();
+                tag.Write("TXXX"u8);
+                Span<byte> sz = stackalloc byte[4];
+                BinaryPrimitives.WriteInt32BigEndian(sz, frameBody.Length);
+                tag.Write(sz);
+                tag.Write([0x00, 0x00]);
+                tag.Write(frameBody);
+                byte[] tagBytes = tag.ToArray();
+
+                fs.Write("ID3"u8);
+                fs.Write([0x03, 0x00, 0x00]);
+                WriteSynchsafe28(fs, tagBytes.Length);
+                fs.Write(tagBytes);
+                fs.Write(new byte[128]);
+            }
+
+            // 4. Adversarial 64-bit overflow M4A (size32=1, largesize=0xFFFFFFFFFFFFFFFF) & WMA (objSize=0x8000000000000020)
+            string badM4a = Path.Combine(tempDir, "overflow.m4a");
+            using (var fs = File.Create(badM4a))
+            {
+                Span<byte> box = stackalloc byte[24];
+                BinaryPrimitives.WriteUInt32BigEndian(box[..4], 1u);
+                "moov"u8.CopyTo(box[4..8]);
+                BinaryPrimitives.WriteUInt64BigEndian(box[8..16], ulong.MaxValue);
+                fs.Write(box);
+            }
+
+            string badWma = Path.Combine(tempDir, "overflow.wma");
+            using (var fs = File.Create(badWma))
+            {
+                Span<byte> asf = stackalloc byte[54];
+                new Guid("75B22630-668E-11CF-A6D9-00AA0062CE6C").TryWriteBytes(asf[..16]);
+                BinaryPrimitives.WriteUInt64LittleEndian(asf[16..24], 54UL);
+                BinaryPrimitives.WriteUInt32LittleEndian(asf[24..28], 1u);
+                BinaryPrimitives.WriteUInt64LittleEndian(asf[46..54], 0x8000_0000_0000_0020UL);
+                fs.Write(asf);
+            }
+
+            var snap = LocalMusicLibraryIndexer.ScanLibrary(tempDir, cacheFile);
+            Assert.Equal(5, snap.Tracks.Count);
+
+            var oggTrack = snap.Tracks.Single(t => t.FilePath.EndsWith("vorbis_10s.ogg", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("Spybreak!", oggTrack.Title);
+            Assert.Equal(10.0, oggTrack.DurationSeconds, precision: 2);
+
+            var opusTrack = snap.Tracks.Single(t => t.FilePath.EndsWith("opus_5s.opus", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("Navras", opusTrack.Title);
+            Assert.Equal(5.0, opusTrack.DurationSeconds, precision: 2);
+
+            var mp3Track = snap.Tracks.Single(t => t.FilePath.EndsWith("dual_bom.mp3", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("Don Davis", mp3Track.AlbumArtist);
+            Assert.DoesNotContain('\uFEFF', mp3Track.AlbumArtist);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Cycle1_UnixLoopbackServer_HandlesSuffixByteRangesOutOfBounds416AndConcurrentBurst()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_c1_srv_{Guid.NewGuid():N}");
+        string engineDir = Path.Combine(tempRoot, "engine");
+        string musicDir = Path.Combine(tempRoot, "music");
+        Directory.CreateDirectory(engineDir);
+        Directory.CreateDirectory(musicDir);
+        try
+        {
+            EngineExtractor.EnsureExtractedTo(engineDir, $"MatrixCalmonical_Test_{Guid.NewGuid():N}");
+            string trackPath = Path.Combine(musicDir, "01 - Test.ogg");
+            File.WriteAllBytes(trackPath, "0123456789ABCDEF"u8.ToArray()); // 16 bytes
+
+            var cfg = new SaverConfig { AudioMode = AudioSourceMode.LocalMusicLibrary, LocalAudioPath = musicDir };
+            var disp = MakeDisplay(tech: PanelTech.OLED);
+            using var srv = new UnixLoopbackServer(engineDir, cfg, [disp], simulateOled: false);
+            using var http = new System.Net.Http.HttpClient();
+
+            // 1. RFC 9110 suffix byte range: bytes=-6 -> last 6 bytes "ABCDEF" (10-15/16)
+            var suffixReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{srv.BaseTokenUrl}/api/audio-track/0");
+            suffixReq.Headers.TryAddWithoutValidation("Range", "bytes=-6");
+            using var suffixResp = await http.SendAsync(suffixReq);
+            Assert.Equal(System.Net.HttpStatusCode.PartialContent, suffixResp.StatusCode);
+            Assert.Equal("ABCDEF", await suffixResp.Content.ReadAsStringAsync());
+
+            // 2. Out-of-bounds range: bytes=99-120 -> 416 Range Not Satisfiable
+            var oobReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, $"{srv.BaseTokenUrl}/api/audio-track/0");
+            oobReq.Headers.TryAddWithoutValidation("Range", "bytes=99-120");
+            using var oobResp = await http.SendAsync(oobReq);
+            Assert.Equal(System.Net.HttpStatusCode.RequestedRangeNotSatisfiable, oobResp.StatusCode);
+
+            // 3. 16-client concurrent state + cycle-preset burst
+            var tasks = Enumerable.Range(0, 16).Select(async idx =>
+            {
+                if (idx % 4 == 0)
+                {
+                    using var postResp = await http.PostAsync(
+                        $"{srv.BaseTokenUrl}/api/cycle-preset",
+                        new System.Net.Http.StringContent("{}", Encoding.UTF8, "application/json"));
+                    Assert.Equal(System.Net.HttpStatusCode.OK, postResp.StatusCode);
+                }
+                else
+                {
+                    using var getResp = await http.GetAsync($"{srv.BaseTokenUrl}/api/state");
+                    Assert.Equal(System.Net.HttpStatusCode.OK, getResp.StatusCode);
+                }
+            });
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    private static void WriteSimpleOggPage(Stream fs, ReadOnlySpan<byte> packet, long granule)
+    {
+        Span<byte> hdr = stackalloc byte[27];
+        "OggS"u8.CopyTo(hdr[..4]);
+        BinaryPrimitives.WriteInt64LittleEndian(hdr[6..14], granule);
+        hdr[26] = 1;
+        fs.Write(hdr);
+        fs.WriteByte((byte)packet.Length);
+        fs.Write(packet);
+    }
 }
