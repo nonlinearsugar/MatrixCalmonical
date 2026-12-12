@@ -27,7 +27,8 @@
     <PublishTrimmed>false</PublishTrimmed>
     <RunAOTCompilation>false</RunAOTCompilation>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
-    <NoWarn>$(NoWarn);IL2026;IL2072;CA1422</NoWarn>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);IL2026;IL2072;CA1422;CS1570;CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

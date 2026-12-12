@@ -37,7 +37,7 @@ public sealed record ResolvedLocalPlaylist(
     string MatchSummary);
 
 /// <summary>
-/// 100% offline, zero-network local metadata matching catalog pairing each of the 16 Matrix & Animatrix visual presets
+/// 100% offline, zero-network local metadata matching catalog pairing each of the 16 Matrix &amp; Animatrix visual presets
 /// with its canonical soundtrack cue (Title / Album / Artist / Composer / Mood Genre) and bundled CC0 1.0 stem.
 /// </summary>
 public static class OfficialSoundtrackCatalog

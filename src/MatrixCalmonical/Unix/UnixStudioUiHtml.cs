@@ -2,7 +2,7 @@ namespace MatrixCalmonical;
 
 /// <summary>
 /// Full dark-emerald two-column MatrixCalmonical Settings Studio, First-Launch Welcome Chooser, and 7-Step Auto-Rotating
-/// Demo & Setup Wizard UI for Linux (WebKit2GTK / Chromium) and macOS (AppKit WKWebView).
+/// Demo &amp; Setup Wizard UI for Linux (WebKit2GTK / Chromium) and macOS (AppKit WKWebView).
 /// </summary>
 internal static class UnixStudioUiHtml
 {

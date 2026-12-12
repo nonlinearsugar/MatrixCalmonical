@@ -356,7 +356,9 @@ public static class EngineExtractor
         string stagingFull = Path.GetFullPath(stagingDir)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
-        string relativePath = entryFullName.Replace('/', Path.DirectorySeparatorChar);
+        string relativePath = entryFullName
+            .Replace('\\', Path.DirectorySeparatorChar)
+            .Replace('/', Path.DirectorySeparatorChar);
         destPath = Path.GetFullPath(Path.Combine(stagingDir, relativePath));
         return destPath.StartsWith(stagingFull, PathComparison);
     }

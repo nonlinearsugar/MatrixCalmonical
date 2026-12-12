@@ -1,4 +1,5 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
 
   <PropertyGroup>
     <TargetFramework>net10.0-ios</TargetFramework>
@@ -21,15 +22,15 @@
     <Company>nonlinearsugar</Company>
     <Copyright>Copyright (c) 2026 nonlinearsugar (MIT). Includes Rezmason/matrix by Jeremy Sachs (MIT).</Copyright>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
     <!-- Build open-source sideloadable iOS .app / .ipa without requiring proprietary Apple provisioning secrets in CI -->
     <EnableCodeSigning>false</EnableCodeSigning>
     <CodesignRequireProvisioningProfile>false</CodesignRequireProvisioningProfile>
-    <_ValidateXcodeVersion>false</_ValidateXcodeVersion>
     <MtouchLink>SdkOnly</MtouchLink>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
-    <NoWarn>$(NoWarn);IL2026;IL2072;IL2104;CA1422;MT7091</NoWarn>
+    <NoWarn>$(NoWarn);IL2026;IL2072;IL2104;CA1422;MT7091;CS1570;CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -66,4 +67,10 @@
     </ItemGroup>
   </Target>
 
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+  <!-- Allow building against newer minor Xcode releases (e.g. Xcode 26.6 vs 26.0) on GitHub Actions macos-latest -->
+  <Target Name="_ValidateXcodeVersion" />
+  <Target Name="_VerifyXcodeVersion" />
+  <Target Name="ValidateXcodeVersion" />
 </Project>

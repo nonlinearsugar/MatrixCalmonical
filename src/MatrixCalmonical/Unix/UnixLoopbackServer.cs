@@ -24,7 +24,7 @@ internal sealed record UnixSelfTestWebReport(
 /// <summary>
 /// Ephemeral 127.0.0.1-only HTTP/1.1 loopback server protected by a per-process 256-bit capability token.
 /// Serves the extracted Rezmason/matrix WebGL2/WebGPU shader bundle, streams authorized local music library tracks
-/// with HTTP Range support, and hosts the interactive Settings Studio & 7-Step Demo Wizard on Linux and macOS.
+/// with HTTP Range support, and hosts the interactive Settings Studio &amp; 7-Step Demo Wizard on Linux and macOS.
 /// </summary>
 internal sealed class UnixLoopbackServer : IDisposable
 {

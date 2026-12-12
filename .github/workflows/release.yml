@@ -442,6 +442,7 @@ jobs:
             -p:AndroidSigningKeyAlias=matrixcalmonical \
             -p:AndroidSigningKeyPass=matrixcalmonical \
             -p:AndroidSigningStorePass=matrixcalmonical \
+            -p:GenerateDocumentationFile=false \
             -p:TreatWarningsAsErrors=true \
             -o publish-android
 
@@ -515,14 +516,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
-          if [ -n "$LATEST_XCODE" ]; then
-            echo "Selecting Xcode: $LATEST_XCODE"
-            sudo xcode-select -s "$LATEST_XCODE"
+          dotnet workload install ios
+
+          # Prefer exact Xcode 26.0 if pre-installed on runner, else use active/latest Xcode (with _ValidateXcodeVersion override)
+          PREF_XCODE=$(ls -d /Applications/Xcode_26.0*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$PREF_XCODE" ]; then
+            echo "Selecting preferred Xcode: $PREF_XCODE"
+            sudo xcode-select -s "$PREF_XCODE"
           fi
           xcodebuild -version
-
-          dotnet workload install ios
 
           dotnet build src/MatrixCalmonical.iOS/MatrixCalmonical.iOS.csproj \
             -c Release \
@@ -530,8 +532,8 @@ jobs:
             -r ios-arm64 \
             -p:EnableCodeSigning=false \
             -p:CodesignRequireProvisioningProfile=false \
-            -p:_ValidateXcodeVersion=false \
             -p:BuildIpa=false \
+            -p:GenerateDocumentationFile=false \
             -p:TreatWarningsAsErrors=true
 
           APP_BUNDLE=$(find src/MatrixCalmonical.iOS/bin/Release -type d -name "MatrixCalmonical.app" | head -n 1)

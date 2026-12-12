@@ -6,7 +6,7 @@ namespace MatrixCalmonical;
 
 /// <summary>
 /// Zero-daemon native OS active-audio, read-only Now Playing metadata, and display-sleep power state detectors for
-/// Linux (ALSA/PipeWire procfs, DRM DPMS sysfs, MPRIS read-only) and macOS (CoreAudio DeviceIsRunningSomewhere &
+/// Linux (ALSA/PipeWire procfs, DRM DPMS sysfs, MPRIS read-only) and macOS (CoreAudio DeviceIsRunningSomewhere &amp;
 /// CoreGraphics CGDisplayIsAsleep).
 /// </summary>
 internal static class UnixAudioAndPowerProbe
