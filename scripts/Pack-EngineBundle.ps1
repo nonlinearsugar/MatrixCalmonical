@@ -11,11 +11,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$PatchRevision = "PATCH_REV=11"
+$PatchRevision = "PATCH_REV=12"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$mcAudioJsFull = Join-Path $repoRoot "src\MatrixCalmonical\Assets\mcAudio.js"
-$cc0AudioDirFull = Join-Path $repoRoot "src\MatrixCalmonical\Assets\Cc0Audio"
+$mcAudioJsFull = [System.IO.Path]::Combine($repoRoot, "src", "MatrixCalmonical", "Assets", "mcAudio.js")
+$cc0AudioDirFull = [System.IO.Path]::Combine($repoRoot, "src", "MatrixCalmonical", "Assets", "Cc0Audio")
 if (-not (Test-Path $mcAudioJsFull)) {
     throw "Missing mcAudio.js at: $mcAudioJsFull"
 }

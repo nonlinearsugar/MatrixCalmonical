@@ -2,13 +2,17 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00E676.svg)](LICENSE)
 [![Windows 11](https://img.shields.io/badge/Windows%2011-x64%20%7C%20ARM64-0078D6.svg)](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest)
-[![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20.scr-512BD4.svg)](src/MatrixCalmonical/MatrixCalmonical.csproj)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-111111.svg)](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest)
+[![Linux](https://img.shields.io/badge/Linux-x64%20%7C%20ARM64-FCC624.svg)](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest)
+[![Android](https://img.shields.io/badge/Android-APK%20%2B%20DreamService-3DDC84.svg)](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest)
+[![iOS & iPadOS](https://img.shields.io/badge/iOS%20%26%20iPadOS-arm64%20IPA-000000.svg)](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest)
+[![.NET 10 LTS Single-File](https://img.shields.io/badge/.NET%2010%20LTS-Zero--Daemon%20Native-512BD4.svg)](src/MatrixCalmonical/MatrixCalmonical.csproj)
 [![100% Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20%2F%20Zero%20Telemetry-19241E.svg)](SECURITY.md)
 [![SLSA Provenance](https://img.shields.io/badge/SLSA-GitHub%20Attested-2E7D32.svg)](SECURITY.md#verifying-release-binary-authenticity)
 [![120fps AV1 Showcase](https://img.shields.io/badge/Interactive%20Gallery-64s%20120fps%20AV1%20%2B%2015s%20Hover%20Video-00E676.svg)](https://nonlinearsugar.github.io/MatrixCalmonical/)
-[![Changelog](https://img.shields.io/badge/Changelog-v1.6.0-00C853.svg)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v1.7.0-00C853.svg)](CHANGELOG.md)
 
-A standalone, zero-daemon, **100% offline Windows 11 GPU screensaver (`.scr`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) digital-rain shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor VSync**, **automatic per-monitor OLED burn-in protection**, **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants, and an optional **100% local Windows Core Audio & Tag-Indexed Music Library layer** (off by default, with immediate audio/GPU cutoff on OS monitor sleep).
+A standalone, zero-daemon, **100% offline GPU digital-rain screensaver for Windows 11 (`.scr`), macOS (`MatrixCalmonical.app` + CLI), Linux (`x64` & `ARM64`), Android (`.apk` + OS `DreamService` Screensaver), and iOS / iPadOS (`.ipa`)** powered by Jeremy Sachs' canonical [`Rezmason/matrix`](https://github.com/Rezmason/matrix) shader engine — named **MatrixCalmonical** for its dual design: **Calm Ambient** by default for peaceful everyday screensaving, and **1:1 Canonical** on demand for authentic film speeds, density, and CRT glow. Engineered with **120Hz+ multi-monitor & ProMotion/LTPO VSync**, **automatic OLED burn-in protection**, **16 presets** spanning the *Matrix* films, *The Animatrix*, and upstream *Rezmason* variants, and an optional **100% local OS-guarded Audio & Tag-Indexed Music Library layer** (off by default, with immediate audio/GPU cutoff on OS monitor sleep or screen lock).
 
 [![Click to Play Full-Resolution 64-Second 120fps AV1 Showcase (All 16 Modes)](docs/images/hero-operator.webp)](https://nonlinearsugar.github.io/MatrixCalmonical/?play=showcase)
 
@@ -32,17 +36,53 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 ---
 
-## 30-Second Quick Start (Windows 11)
+## 30-Second Quick Start (Windows 11, macOS, Linux, Android & iOS)
 
+### Windows 11 (`x64` & `ARM64`)
 1. **Download:** Grab **`MatrixCalmonical-win-x64.scr`** (or `MatrixCalmonical-win-arm64.scr` on Snapdragon/ARM64 PCs) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest).
 2. **Open Settings:** Double-click `MatrixCalmonical-win-x64.scr`.
    - *First-run note:* Because this is a free, indie MIT open-source binary without a commercial EV certificate, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** (or [verify the cryptographic GitHub SLSA attestation](SECURITY.md#verifying-release-binary-authenticity) first).
-3. **Choose How to Start:** On first launch, choose **Guided Interactive Demo & Setup Wizard** *(Recommended)* to watch options auto-rotate live while you pick your favorites, **Use Full Recommended Defaults** for one-click Calm Ambient setup, or **Go Full Manual** for direct slider control — then click **Set as Screensaver** (per-user — **no Admin / UAC prompt required**).
-
-Prefer the terminal? Register or unregister silently from PowerShell:
+3. **Choose How to Start:** On first launch, choose **Guided Interactive Demo & Setup Wizard** *(Recommended)*, **Use Full Recommended Defaults**, or **Go Full Manual** — then click **Set as Screensaver** (per-user — **no Admin / UAC prompt required**), or register from PowerShell:
 ```powershell
 .\MatrixCalmonical-win-x64.scr --install
 ```
+
+### macOS (`Apple Silicon arm64` & `Intel x64`)
+```bash
+# Download MatrixCalmonical-macos-arm64.tar.gz (or macos-x64) from GitHub Releases:
+tar -xzf MatrixCalmonical-macos-arm64.tar.gz
+xattr -dr com.apple.quarantine MatrixCalmonical.app matrixcalmonical 2>/dev/null || true
+
+# Install MatrixCalmonical.app into ~/Applications + ~/.local/bin/matrixcalmonical:
+./matrixcalmonical --install
+
+# Launch Settings Studio / 7-Step Demo Wizard, or launch Fullscreen Multi-Monitor Screensaver:
+open ~/Applications/MatrixCalmonical.app
+~/.local/bin/matrixcalmonical --screensaver
+```
+
+### Linux (`x64` & `ARM64` — Wayland & X11)
+Uses native `GTK3 + WebKit2GTK` (`libwebkit2gtk-4.1-0` / `webkit2gtk3`) when installed, or falls back automatically to an isolated app/kiosk window on Chromium, Chrome, Brave, or Edge:
+```bash
+# Download MatrixCalmonical-linux-x64.tar.gz (or linux-arm64) from GitHub Releases:
+tar -xzf MatrixCalmonical-linux-x64.tar.gz
+./matrixcalmonical --install   # Installs ~/.local/bin/matrixcalmonical + desktop launcher entries
+
+# Open Settings Studio, 7-Step Wizard, or Fullscreen Multi-Monitor Screensaver:
+~/.local/bin/matrixcalmonical --config
+~/.local/bin/matrixcalmonical --wizard
+~/.local/bin/matrixcalmonical --screensaver
+```
+
+### Android (`MatrixCalmonical-android.apk` — Phones, Tablets, OLED Foldables & Android TV)
+1. Download **`MatrixCalmonical-android.apk`** (universal `arm64-v8a` + `x86_64`, v2/v3 signed & SLSA-attested) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest) and open it on your device (or run `adb install MatrixCalmonical-android.apk`).
+2. **Use as Native OS Screensaver:** Open **Android Settings → Display → Screen saver** (or **Android TV Ambient Mode**) and select **MatrixCalmonical** (tap the gear icon ⚙️ for the 7-Step Wizard & Settings Studio).
+3. **Or Launch Directly:** Open the **MatrixCalmonical** app for 120Hz/144Hz immersive digital rain — tap the screen anytime to reveal the auto-hiding touch bar (`⟳ Next World`, `✦ Wizard`, `⚙ Studio`, `🔊 Audio`).
+
+### iOS & iPadOS (`MatrixCalmonical-ios-arm64.ipa` — iPhone & iPad)
+1. Download **`MatrixCalmonical-ios-arm64.ipa`** from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest).
+2. Sideload onto any iPhone or iPad (`iOS / iPadOS 15.0+`) using [**AltStore**](https://altstore.io/), [**SideStore**](https://sidestore.io/), [**Sideloadly**](https://sideloadly.io/), **Feather**, or **Xcode** with your free Apple ID.
+3. Launch **MatrixCalmonical** for 120Hz ProMotion fullscreen digital rain with Super Retina OLED protection, `AVAudioSession` ambient audio guard, and touch access to all 16 *Matrix*/*Animatrix* worlds, the 7-Step Demo Wizard, and Settings Studio.
 
 ---
 
@@ -65,9 +105,9 @@ Prefer full granular control? The **Full Manual Settings Studio** gives you inst
 
 ---
 
-## 100% Local Audio, Tag-Indexed Music Library & Beat-Reactive Rain (`v1.6.0`)
+## 100% Local Audio, Tag-Indexed Music Library & Beat-Reactive Rain (`v1.7.0`)
 
-Audio is **Off (Muted) by default**, runs **only on your primary monitor** (`CoreWebView2.IsMuted = true` across all secondary monitors), **stops immediately alongside GPU rendering whenever Windows puts your screens to sleep** (`RegisterPowerSettingNotification` → `GUID_CONSOLE_DISPLAY_STATE` / `GUID_SESSION_DISPLAY_STATUS`), and uses **Windows Core Audio (`mmdevapi.dll`)** (`IAudioMeterInformation`) to stay completely silent if another app, call, or media player is already outputting sound.
+Audio is **Off (Muted) by default**, runs **only on your primary monitor**, **stops immediately alongside GPU rendering whenever the OS puts your screens to sleep** (Win32 `GUID_CONSOLE_DISPLAY_STATE`, macOS `CGDisplayIsAsleep`, Linux `/sys/class/drm/*/dpms`), and checks native OS audio state (Windows Core Audio `mmdevapi.dll`, macOS `CoreAudio.framework`, Linux ALSA `/proc/asound` + PulseAudio/PipeWire `pactl`) to stay completely silent if another app, call, or media player is already outputting sound.
 
 - **Fast Header-Only Local Music Library Indexer (`LocalMusicLibraryIndexer`):**
   - Parses embedded metadata headers (`Title`, `Artist`, `AlbumArtist`, `Album`, `Composer`, `Genre`, `Year`, `TrackNumber`, `DiscNumber`, `Duration`) while skipping multi-MB cover-art blocks and audio payloads across **`.flac`**, **`.mp3`** (`ID3v2.2`/`2.3`/`2.4` + `ID3v1`), **`.m4a`/`.mp4`/`.aac`** (`ALAC` & `AAC` `ilst` atoms), **`.ogg`/`.opus`**, **`.wav`** (`RIFF INFO` + `ID3`), **`.wma`** (`ASF`), and **`.m3u`/`.m3u8`** playlists.
@@ -192,17 +232,17 @@ gh attestation verify .\MatrixCalmonical-win-x64.scr --repo nonlinearsugar/Matri
 
 ## Building from Source
 
-Requires the **.NET 10 SDK** (`net10.0-windows10.0.19041.0`) on Windows 11:
+Requires the **.NET 10 SDK** (Windows 11 `net10.0-windows10.0.19041.0`, macOS `net10.0`, or Linux `net10.0`):
 
 ```powershell
 # 1. Clone Rezmason/matrix at the pinned audited commit
 git clone https://github.com/Rezmason/matrix.git vendor/rezmason-matrix
 git -C vendor/rezmason-matrix checkout 5ba90490453ceceb6812d6b1bc658a99a92411d0
 
-# 2. Run unit & Windows 11 compatibility test suite
+# 2. Run unit & cross-platform compatibility test suite
 dotnet test tests/MatrixCalmonical.Tests/MatrixCalmonical.Tests.csproj -c Release
 
-# 3. Publish standalone single-file .scr
+# 3. Publish standalone single-file binary (win-x64, win-arm64, osx-arm64, osx-x64, linux-x64, or linux-arm64)
 dotnet publish src/MatrixCalmonical/MatrixCalmonical.csproj `
   -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `

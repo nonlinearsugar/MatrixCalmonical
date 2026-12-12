@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <_IsUnixTarget Condition="'$(TargetUnix)' == 'true'">true</_IsUnixTarget>
+    <_IsUnixTarget Condition="'$(_IsUnixTarget)' == '' AND !$([MSBuild]::IsOSPlatform('Windows'))">true</_IsUnixTarget>
+    <TargetFramework Condition="'$(_IsUnixTarget)' != 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(_IsUnixTarget)' == 'true'">net10.0</TargetFramework>
+    <DefineConstants Condition="'$(_IsUnixTarget)' != 'true'">$(DefineConstants);WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(_IsUnixTarget)' == 'true'">$(DefineConstants);UNIX</DefineConstants>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>

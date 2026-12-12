@@ -15,6 +15,7 @@ internal static unsafe class DxgiProbe
 {
     public const int DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 = 12;
 
+#if WINDOWS
     private const int S_OK = 0;
     private const int DXGI_ERROR_NOT_FOUND = unchecked((int)0x887A0002);
 
@@ -168,6 +169,9 @@ internal static unsafe class DxgiProbe
 
         return NormalizeOutputs(results);
     }
+#else
+    public static IReadOnlyList<DxgiOutputInfo> ProbeAllOutputs() => [];
+#endif
 
     internal static DxgiOutputInfo SanitizeOutput(DxgiOutputInfo info)
     {
@@ -290,6 +294,7 @@ internal static unsafe class DxgiProbe
         return score;
     }
 
+#if WINDOWS
     private static IntPtr GetVtableSlot(IntPtr comObject, int slotIndex)
     {
         if (comObject == IntPtr.Zero)
@@ -325,4 +330,5 @@ internal static unsafe class DxgiProbe
             // Ignore driver COM Release faults during cleanup
         }
     }
+#endif
 }

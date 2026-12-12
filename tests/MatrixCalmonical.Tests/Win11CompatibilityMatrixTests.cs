@@ -2,11 +2,15 @@
 using System.Buffers.Binary;
 using System.Drawing;
 using System.IO.Compression;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+#if WINDOWS
 using Microsoft.Web.WebView2.Core;
+#endif
 using Xunit;
 
 namespace MatrixCalmonical.Tests;
@@ -41,6 +45,7 @@ public sealed class Win11CompatibilityMatrixTests
             EdidMap.TryGetValue(monitorDevicePath, out var edid) ? edid : null;
     }
 
+#if WINDOWS
     private sealed class InMemoryRegistryStore : IScreensaverRegistryStore
     {
         private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
@@ -54,6 +59,7 @@ public sealed class Win11CompatibilityMatrixTests
         public void DeleteValue(string name) =>
             _values.Remove(name);
     }
+#endif
 
     private static DisplayDescriptor MakeDisplay(
         string monitorKey = "TEST\\1",
@@ -242,6 +248,7 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Empty(DxgiProbe.NormalizeOutputs(null));
     }
 
+#if WINDOWS
     [Theory]
     [InlineData(CoreWebView2ProcessFailedKind.BrowserProcessExited, ProcessRecoveryAction.RecreateWebView)]
     [InlineData(CoreWebView2ProcessFailedKind.RenderProcessExited, ProcessRecoveryAction.Reload)]
@@ -277,6 +284,7 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Equal(3, withLocal.Count);
         Assert.Equal(@"C:\Users\nonlinearsugar\AppData\Local\MatrixCalmonical\wv2-highperf", withLocal[0]);
     }
+#endif
 
     // -------------------------------------------------------------------------
     // 2. Display / Monitor / DPI / HDR / OLED Topologies
@@ -604,7 +612,9 @@ public sealed class Win11CompatibilityMatrixTests
     {
         string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_extract_test_{Guid.NewGuid():N}");
         string targetDir = Path.Combine(tempRoot, "engine");
-        string mutexName = $@"Local\MC_TestExtract_{Guid.NewGuid():N}";
+        string mutexName = OperatingSystem.IsWindows()
+            ? $@"Local\MC_TestExtract_{Guid.NewGuid():N}"
+            : $"MC_TestExtract_{Guid.NewGuid():N}";
         try
         {
             string extracted = EngineExtractor.EnsureExtractedTo(targetDir, mutexName);
@@ -682,6 +692,7 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Contains("clamp(vec2<i32>(uv * config.gridSize), vec2<i32>(0, 0), maxCoord)", wgslRain);
     }
 
+#if WINDOWS
     [Fact]
     public void ScreensaverInstaller_MockRegistry_HandlesSpacesQuotesPreservationAndCleanup()
     {
@@ -873,6 +884,7 @@ public sealed class Win11CompatibilityMatrixTests
         using var reacquired = ScreensaverRunner.TryAcquireActiveSaverMutex(scopedMutex);
         Assert.NotNull(reacquired);
     }
+#endif
 
     [Fact]
     public void BuildInfo_EmbedsAndFormatsVersionBuildDateAndBuildTime()
@@ -1023,6 +1035,7 @@ public sealed class Win11CompatibilityMatrixTests
             Assert.True(loaded.UseCustomColor);
             Assert.True(File.Exists(primaryPath));
 
+#if WINDOWS
             var store = new InMemoryRegistryStore();
             store.SetString("SCRNSAVE.EXE", @"C:\Users\nonlinearsugar\AppData\Local\MatrixCanonical\MatrixCanonical.scr");
             store.SetString("ScreenSaveActive", "1");
@@ -1034,6 +1047,7 @@ public sealed class Win11CompatibilityMatrixTests
             Assert.True(uninst.Success);
             Assert.Null(store.GetString("SCRNSAVE.EXE"));
             Assert.Equal("0", store.GetString("ScreenSaveActive"));
+#endif
         }
         finally
         {
@@ -1519,6 +1533,7 @@ public sealed class Win11CompatibilityMatrixTests
         }
     }
 
+#if WINDOWS
     [Fact]
     public void SaverForm_TryParseDisplayPowerStateMessage_DetectsMonitorSleepWakeSuspendAndIgnoresLaptopDimming()
     {
@@ -1582,6 +1597,7 @@ public sealed class Win11CompatibilityMatrixTests
             Marshal.FreeHGlobal(buf);
         }
     }
+#endif
 
     private static void WriteSyntheticFlac(string path, int sampleRate, long totalSamples, string[] comments)
     {
@@ -1922,6 +1938,7 @@ public sealed class Win11CompatibilityMatrixTests
     [Fact]
     public void InputExitHook_AndOledAudioBloomCaps_EnforceMediaKeyPassthroughSyntheticFilterAndBurnInSafety()
     {
+#if WINDOWS
         // Hardware Volume (0xAD..0xAF) and Media (0xB0..0xB3) virtual keys
         for (uint vk = 0xAD; vk <= 0xB3; vk++)
         {
@@ -1936,13 +1953,14 @@ public sealed class Win11CompatibilityMatrixTests
         // Physical Escape triggers exit immediately even at 0 ms grace period
         Assert.True(InputExitHook.ShouldTriggerKeyboardExit(0x1Bu, flags: 0u, elapsedMs: 0, allowMediaKeys: true));
         Assert.False(InputExitHook.ShouldTriggerKeyboardExit(0x20u, flags: 0u, elapsedMs: 500, allowMediaKeys: true));
+#endif
 
-        // OLED beat-reactive bloom caps
+        // Cross-platform OLED beat-reactive bloom caps
         var lcd = MakeDisplay(tech: PanelTech.LCD);
         var oled = MakeDisplay(tech: PanelTech.OLED);
-        Assert.Equal(1.0, AudioSessionCoordinator.ComputeMaxAllowedBloom(lcd, "operator"));
-        Assert.Equal(0.22, AudioSessionCoordinator.ComputeMaxAllowedBloom(oled, "operator"));
-        Assert.Equal(0.30, AudioSessionCoordinator.ComputeMaxAllowedBloom(oled, "beyond"));
+        Assert.Equal(1.0, ShaderProfileBuilder.ComputeMaxAllowedBloom(lcd, "operator"));
+        Assert.Equal(0.22, ShaderProfileBuilder.ComputeMaxAllowedBloom(oled, "operator"));
+        Assert.Equal(0.30, ShaderProfileBuilder.ComputeMaxAllowedBloom(oled, "beyond"));
     }
 
     [Fact]
@@ -1976,5 +1994,325 @@ public sealed class Win11CompatibilityMatrixTests
             string notices = sr.ReadToEnd();
             Assert.Contains("CC0 1.0 Universal", notices);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. v1.7.0 Code Audit Fixes & Native Linux / macOS Cross-Platform Support
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void LocalMusicLibraryIndexer_AuditFixes_MultiPageOggCoverArtMp3XingDurationAndTxxxAlbumArtist()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"mc_v17_aud_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            // 1. Multi-page OGG Vorbis comment spanning 24 Ogg pages (~96 KB METADATA_BLOCK_PICTURE) must preserve tags
+            string oggMultiPage = Path.Combine(tempDir, "large_art.ogg");
+            WriteMultiPageOggVorbis(
+                oggMultiPage,
+                [
+                    "TITLE=Clubbed to Death (Kurayamino Variation)",
+                    "ARTIST=Rob Dougan",
+                    "ALBUM=The Matrix OST",
+                    "METADATA_BLOCK_PICTURE=" + new string('A', 96_000)
+                ]);
+            var parsedOgg = LocalMusicLibraryIndexer.ExtractTrackMetadata(oggMultiPage);
+            Assert.True(parsedOgg.HasEmbeddedTags);
+            Assert.Equal("Clubbed to Death (Kurayamino Variation)", parsedOgg.Title);
+            Assert.Equal("Rob Dougan", parsedOgg.Artist);
+            Assert.Equal("The Matrix OST", parsedOgg.Album);
+
+            // 2. MP3 without TLEN frame: extracts TXXX ALBUMARTIST + Xing VBR frame-count duration (3828 frames @ 44.1 kHz = 100.01s)
+            string mp3Xing = Path.Combine(tempDir, "xing_vbr.mp3");
+            WriteMp3WithTxxxAndXingHeader(
+                mp3Xing,
+                title: "Navras",
+                artist: "Juno Reactor",
+                txxxDesc: "ALBUMARTIST",
+                txxxVal: "Juno Reactor vs. Don Davis",
+                totalFrames: 3828);
+            var parsedMp3 = LocalMusicLibraryIndexer.ExtractTrackMetadata(mp3Xing);
+            Assert.Equal("Navras", parsedMp3.Title);
+            Assert.Equal("Juno Reactor vs. Don Davis", parsedMp3.AlbumArtist);
+            Assert.InRange(parsedMp3.DurationSeconds, 99.9, 100.1);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void UnixDisplayEnvironmentProbe_ParsesLinuxXrandrWithDrmEdidAndMacSystemProfilerProMotionAndQdOled()
+    {
+        // 1. Linux dual-monitor xrandr + kernel /sys/class/drm EDID (DisplayID 2.x Tag 0x21 OLED on DP-1 + HDMI-A-1 -> HDMI-1 IPS)
+        const string xrandrSample = """
+            Screen 0: minimum 8 x 8, current 6400 x 2160, maximum 32767 x 32767
+            DP-1 connected primary 3840x2160+0+0 (normal left inverted right x axis y axis) 698mm x 393mm
+               3840x2160     60.00 + 239.99*+ 120.00  
+            HDMI-1 connected 2560x1440+3840+0 (normal left inverted right x axis y axis) 597mm x 336mm
+               2560x1440    143.91*+  59.95  
+            DP-2 disconnected (normal left inverted right x axis y axis)
+            """;
+
+        byte[] oledEdid = BuildDisplayId2Edid(techBits: 0x02);
+        var drmMap = new Dictionary<string, (byte[]? Edid, int Width, int Height)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DP-1"] = (oledEdid, 3840, 2160),
+            ["HDMI-A-1"] = (null, 2560, 1440)
+        };
+
+        var linuxParsed = UnixDisplayEnvironmentProbe.ParseXrandrOutput(xrandrSample, drmMap, defaultScale: 1.5);
+        Assert.Equal(2, linuxParsed.Count);
+        Assert.True(linuxParsed[0].IsPrimary);
+        Assert.Equal(239.99, linuxParsed[0].RefreshRateHz);
+        Assert.Equal(143.91, linuxParsed[1].RefreshRateHz);
+
+        UnixDisplayEnvironmentProbe.Instance.SetNativeHostDisplays(linuxParsed);
+        try
+        {
+            var detectedLinux = PanelDetector.DetectAll(new SaverConfig(), simulateOled: false, UnixDisplayEnvironmentProbe.Instance);
+            Assert.Equal(2, detectedLinux.Count);
+            Assert.Equal(PanelTech.OLED, detectedLinux[0].PanelTech);
+            Assert.Equal("DisplayId2_Tag21_Oled", detectedLinux[0].ClassificationSource);
+            Assert.Equal(PanelTech.LCD, detectedLinux[1].PanelTech);
+        }
+        finally
+        {
+            UnixDisplayEnvironmentProbe.Instance.SetNativeHostDisplays(null);
+        }
+
+        // 2. macOS SPDisplaysDataType JSON: MacBook Pro Liquid Retina XDR (Mini-LED -> LCD 120Hz) + External AW3225QF (QD-OLED 240Hz HDR)
+        const string macJson = """
+            {
+              "SPDisplaysDataType": [
+                {
+                  "_name": "Apple M3 Max",
+                  "spdisplays_ndrvs": [
+                    {
+                      "_name": "Color LCD",
+                      "_spdisplays_pixels": "3456 x 2234",
+                      "spdisplays_main": "spdisplays_yes",
+                      "spdisplays_retina": "spdisplays_yes",
+                      "spdisplays_resolution": "1728 x 1117 @ 120.00Hz"
+                    },
+                    {
+                      "_name": "AW3225QF",
+                      "_spdisplays_pixels": "3840 x 2160",
+                      "spdisplays_hdr": "spdisplays_on",
+                      "spdisplays_resolution": "3840 x 2160 @ 240.00Hz"
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        var macParsed = UnixDisplayEnvironmentProbe.ParseMacSystemProfilerJson(macJson);
+        Assert.Equal(2, macParsed.Count);
+        Assert.Equal(120.0, macParsed[0].RefreshRateHz);
+        Assert.Equal(2.0, macParsed[0].DpiScale);
+        Assert.Equal(240.0, macParsed[1].RefreshRateHz);
+        Assert.True(macParsed[1].HdrActive);
+
+        UnixDisplayEnvironmentProbe.Instance.SetNativeHostDisplays(macParsed);
+        try
+        {
+            var detectedMac = PanelDetector.DetectAll(new SaverConfig(), simulateOled: false, UnixDisplayEnvironmentProbe.Instance);
+            Assert.Equal(PanelTech.LCD, detectedMac[0].PanelTech);
+            Assert.Equal(PanelTech.OLED, detectedMac[1].PanelTech);
+            Assert.True(detectedMac[1].HdrActive);
+        }
+        finally
+        {
+            UnixDisplayEnvironmentProbe.Instance.SetNativeHostDisplays(null);
+        }
+    }
+
+    [Fact]
+    public void UnixDesktopInstaller_GeneratesValidLinuxFreedesktopEntriesAndMacAppBundleStructure()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_unix_inst_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string fakeExe = Path.Combine(tempRoot, "matrixcalmonical-src");
+            File.WriteAllText(fakeExe, "binary-payload");
+
+            // 1. Linux per-user install (~/.local/bin/matrixcalmonical + 2 .desktop launchers)
+            string linuxHome = Path.Combine(tempRoot, "linux_home");
+            var linRes = UnixDesktopInstaller.InstallCurrentUser(fakeExe, linuxHome, forceMacOs: false);
+            Assert.True(linRes.Success);
+            Assert.True(UnixDesktopInstaller.IsInstalledForCurrentUser(linuxHome, forceMacOs: false));
+            Assert.True(File.Exists(Path.Combine(linuxHome, ".local", "bin", "matrixcalmonical")));
+            string desktopEntry = File.ReadAllText(Path.Combine(linuxHome, ".local", "share", "applications", "matrixcalmonical.desktop"));
+            Assert.Contains("--config", desktopEntry);
+
+            var linUn = UnixDesktopInstaller.UninstallCurrentUser(linuxHome, forceMacOs: false);
+            Assert.True(linUn.Success);
+            Assert.False(UnixDesktopInstaller.IsInstalledForCurrentUser(linuxHome, forceMacOs: false));
+
+            // 2. macOS per-user install (~/Applications/MatrixCalmonical.app/Contents/Info.plist + MacOS/matrixcalmonical)
+            string macHome = Path.Combine(tempRoot, "mac_home");
+            var macRes = UnixDesktopInstaller.InstallCurrentUser(fakeExe, macHome, forceMacOs: true);
+            Assert.True(macRes.Success);
+            Assert.True(UnixDesktopInstaller.IsInstalledForCurrentUser(macHome, forceMacOs: true));
+            string plistPath = Path.Combine(macHome, "Applications", "MatrixCalmonical.app", "Contents", "Info.plist");
+            Assert.True(File.Exists(plistPath));
+            Assert.Contains("io.github.nonlinearsugar.MatrixCalmonical", File.ReadAllText(plistPath));
+
+            var macUn = UnixDesktopInstaller.UninstallCurrentUser(macHome, forceMacOs: true);
+            Assert.True(macUn.Success);
+            Assert.False(UnixDesktopInstaller.IsInstalledForCurrentUser(macHome, forceMacOs: true));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task UnixLoopbackServer_EnforcesCapabilityTokenBlocksTraversalServesStudioAndStreamsByteRanges()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_loopback_{Guid.NewGuid():N}");
+        string engineDir = Path.Combine(tempRoot, "engine");
+        string musicDir = Path.Combine(tempRoot, "music");
+        Directory.CreateDirectory(musicDir);
+        try
+        {
+            EngineExtractor.EnsureExtractedTo(
+                engineDir,
+                OperatingSystem.IsWindows() ? $@"Local\MC_Loop_{Guid.NewGuid():N}" : $"MC_Loop_{Guid.NewGuid():N}");
+
+            string trackFile = Path.Combine(musicDir, "01 - Rob Dougan - Clubbed to Death.flac");
+            WriteSyntheticFlac(trackFile, 44100, 44100 * 10, ["TITLE=Clubbed to Death", "ARTIST=Rob Dougan"]);
+            byte[] expectedTrackBytes = await File.ReadAllBytesAsync(trackFile);
+
+            var cfg = new SaverConfig
+            {
+                AudioMode = AudioSourceMode.LocalMusicLibrary,
+                LocalAudioPath = musicDir
+            };
+            var displays = new[] { MakeDisplay(tech: PanelTech.OLED) };
+
+            using var server = new UnixLoopbackServer(engineDir, cfg, displays, simulateOled: true);
+            using var http = new HttpClient();
+
+            // 1. Missing or invalid capability token -> 403 Forbidden
+            using var forbidden = await http.GetAsync($"http://127.0.0.1:{server.Port}/badtoken/api/state");
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+            // 2. Path traversal escape attempt -> 404 Not Found
+            using var traversal = await http.GetAsync($"{server.BaseTokenUrl}/engine/..%2F..%2Fetc%2Fpasswd");
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, traversal.StatusCode);
+
+            // 3. Studio UI + State API + Injected Fullscreen Engine HTML
+            string studio = await http.GetStringAsync(server.GetStudioUrl(openWizard: true));
+            Assert.Contains("MATRIX CALMONICAL", studio);
+
+            string stateJson = await http.GetStringAsync($"{server.BaseTokenUrl}/api/state");
+            using (var doc = JsonDocument.Parse(stateJson))
+            {
+                Assert.Equal(16, doc.RootElement.GetProperty("presets").GetArrayLength());
+            }
+
+            string engineHtml = await http.GetStringAsync(server.BuildFullscreenDisplayUrl(0, isPrimary: true, suppressNewAudio: false));
+            Assert.Contains("__mcLoopbackEventUrl", engineHtml);
+            Assert.Contains("Oled2dLissajousOrbit", engineHtml);
+
+            // 4. HTTP 206 Partial Content byte-range streaming of authorized local audio track
+            var rangeReq = new HttpRequestMessage(HttpMethod.Get, $"{server.BaseTokenUrl}/api/audio-track/0");
+            rangeReq.Headers.Range = new RangeHeaderValue(4, 19);
+            using var rangeResp = await http.SendAsync(rangeReq);
+            Assert.Equal(System.Net.HttpStatusCode.PartialContent, rangeResp.StatusCode);
+            byte[] slice = await rangeResp.Content.ReadAsByteArrayAsync();
+            Assert.Equal(16, slice.Length);
+            Assert.Equal(expectedTrackBytes[4..20], slice);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    private static void WriteMultiPageOggVorbis(string path, string[] comments)
+    {
+        using var fs = File.Create(path);
+        // Page 0: Vorbis identification packet (< 255 bytes)
+        fs.Write("OggS"u8);
+        fs.Write(new byte[22]);
+        fs.WriteByte(1);
+        fs.WriteByte(11);
+        fs.Write("\x01vorbis\x00\x00\x00\x00"u8);
+
+        // Pages 1..N: Split large 0x03vorbis comment packet into realistic 4,080-byte (16 x 255-byte) Ogg pages
+        byte[] vc = BuildVorbisCommentPayload(comments);
+        byte[] pkt = new byte[7 + vc.Length];
+        "\x03vorbis"u8.CopyTo(pkt);
+        vc.CopyTo(pkt.AsSpan(7));
+
+        int offset = 0;
+        while (offset < pkt.Length)
+        {
+            int rem = pkt.Length - offset;
+            int pageBytes = Math.Min(16 * 255, rem);
+            bool finishesPacket = (offset + pageBytes) == pkt.Length;
+            int full255 = pageBytes / 255;
+            int tail = pageBytes % 255;
+            int segCount = full255 + (finishesPacket ? 1 : (tail > 0 ? 1 : 0));
+
+            fs.Write("OggS"u8);
+            fs.Write(new byte[22]);
+            fs.WriteByte((byte)segCount);
+            for (int i = 0; i < full255; i++) fs.WriteByte(255);
+            if (finishesPacket || tail > 0) fs.WriteByte((byte)tail);
+            fs.Write(pkt.AsSpan(offset, pageBytes));
+            offset += pageBytes;
+        }
+    }
+
+    private static void WriteMp3WithTxxxAndXingHeader(
+        string path,
+        string title,
+        string artist,
+        string txxxDesc,
+        string txxxVal,
+        uint totalFrames)
+    {
+        using var frames = new MemoryStream();
+        void AddUtf8Frame(string id, byte[] payloadWithoutEnc)
+        {
+            int len = 1 + payloadWithoutEnc.Length;
+            frames.Write(Encoding.ASCII.GetBytes(id));
+            Span<byte> sz = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(sz, len);
+            frames.Write(sz);
+            frames.Write([0x00, 0x00]);
+            frames.WriteByte(3); // UTF-8
+            frames.Write(payloadWithoutEnc);
+        }
+
+        AddUtf8Frame("TIT2", Encoding.UTF8.GetBytes(title));
+        AddUtf8Frame("TPE1", Encoding.UTF8.GetBytes(artist));
+        AddUtf8Frame("TXXX", Encoding.UTF8.GetBytes($"{txxxDesc}\0{txxxVal}"));
+
+        byte[] id3Body = frames.ToArray();
+        using var fs = File.Create(path);
+        fs.Write("ID3"u8);
+        fs.Write([0x03, 0x00, 0x00]);
+        WriteSynchsafe28(fs, id3Body.Length);
+        fs.Write(id3Body);
+
+        // MPEG1 Layer III 128 kbps 44.1 kHz Stereo frame header (0xFF 0xFB 0x90 0x00) + 32-byte side info + "Xing"
+        byte[] mpegFrame = new byte[417];
+        mpegFrame[0] = 0xFF;
+        mpegFrame[1] = 0xFB;
+        mpegFrame[2] = 0x90;
+        mpegFrame[3] = 0x00;
+        "Xing"u8.CopyTo(mpegFrame.AsSpan(36));
+        BinaryPrimitives.WriteUInt32BigEndian(mpegFrame.AsSpan(40, 4), 0x01u); // Frames flag
+        BinaryPrimitives.WriteUInt32BigEndian(mpegFrame.AsSpan(44, 4), totalFrames);
+        fs.Write(mpegFrame);
     }
 }

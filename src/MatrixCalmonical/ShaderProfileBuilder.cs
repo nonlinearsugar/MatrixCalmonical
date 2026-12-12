@@ -1,7 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Text.Json;
-using System.Windows.Forms;
 
 namespace MatrixCalmonical;
 
@@ -60,10 +61,76 @@ public static class ShaderProfileBuilder
         {
             PowerProfileMode.Performance => EffectivePowerProfile.HighPerf,
             PowerProfileMode.Efficiency => EffectivePowerProfile.LowPower,
-            _ => (onBatteryOverride ?? (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline))
+            _ => (onBatteryOverride ?? DetectIsOnBattery())
                 ? EffectivePowerProfile.LowPower
                 : EffectivePowerProfile.HighPerf
         };
+    }
+
+    internal static bool DetectIsOnBattery()
+    {
+#if WINDOWS
+        try
+        {
+            return System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus ==
+                   System.Windows.Forms.PowerLineStatus.Offline;
+        }
+        catch
+        {
+            return false;
+        }
+#else
+        try
+        {
+            if (OperatingSystem.IsLinux() && Directory.Exists("/sys/class/power_supply"))
+            {
+                bool sawBatteryDischarging = false;
+                foreach (string dir in Directory.EnumerateDirectories("/sys/class/power_supply"))
+                {
+                    string typeFile = Path.Combine(dir, "type");
+                    if (!File.Exists(typeFile)) continue;
+                    string kind = File.ReadAllText(typeFile).Trim();
+                    if (kind.Equals("Mains", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string onlineFile = Path.Combine(dir, "online");
+                        if (File.Exists(onlineFile) && File.ReadAllText(onlineFile).Trim() == "1")
+                        {
+                            return false;
+                        }
+                    }
+                    else if (kind.Equals("Battery", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string statusFile = Path.Combine(dir, "status");
+                        if (File.Exists(statusFile) &&
+                            File.ReadAllText(statusFile).Trim().Equals("Discharging", StringComparison.OrdinalIgnoreCase))
+                        {
+                            sawBatteryDischarging = true;
+                        }
+                    }
+                }
+                return sawBatteryDischarging;
+            }
+
+            if (OperatingSystem.IsMacOS())
+            {
+                var psi = new ProcessStartInfo("pmset", "-g batt")
+                {
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var p = Process.Start(psi);
+                if (p is not null)
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(500);
+                    return output.Contains("Battery Power", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
+        catch { }
+        return false;
+#endif
     }
 
     public static RenderProfile Build(
@@ -73,7 +140,8 @@ public static class ShaderProfileBuilder
         string? rendererOverride = null,
         System.Drawing.Size? previewDipSize = null,
         bool preload = false,
-        bool paused = false)
+        bool paused = false,
+        string? engineBaseUrl = null)
     {
         config.Sanitize();
         var power = forcedPower ?? ResolvePowerProfile(config);
@@ -175,7 +243,8 @@ public static class ShaderProfileBuilder
             bloomSize,
             bloomStrength,
             preload,
-            paused);
+            paused,
+            engineBaseUrl);
 
         int qIdx = url.IndexOf('?');
         string queryString = qIdx >= 0 ? url[(qIdx + 1)..] : "";
@@ -310,6 +379,16 @@ public static class ShaderProfileBuilder
         return (cols3d, safeDensity);
     }
 
+    public static double ComputeMaxAllowedBloom(DisplayDescriptor display, string preset)
+    {
+        if (display.PanelTech == PanelTech.LCD)
+        {
+            return 1.0;
+        }
+        bool isOperator = string.Equals(preset, "operator", StringComparison.OrdinalIgnoreCase);
+        return isOperator ? 0.22 : 0.30;
+    }
+
     public static double ComputeHdrBrightnessGain(double targetPeakNits, double sdrWhiteNits)
     {
         double safeTarget = double.IsFinite(targetPeakNits) && targetPeakNits > 0.0 ? targetPeakNits : 100.0;
@@ -337,7 +416,8 @@ public static class ShaderProfileBuilder
         double bloomSize,
         double bloomStrength,
         bool preload,
-        bool paused)
+        bool paused,
+        string? engineBaseUrl)
     {
         bool isCanonicalMode = config.BehaviorMode == SaverBehaviorMode.Canonical;
         var query = new List<(string Key, string Value)>
@@ -397,7 +477,10 @@ public static class ShaderProfileBuilder
             query.Add(("paused", "true"));
         }
 
-        var sb = new StringBuilder($"https://{VirtualHostName}/index.html?");
+        string baseEndpoint = string.IsNullOrWhiteSpace(engineBaseUrl)
+            ? $"https://{VirtualHostName}/index.html"
+            : engineBaseUrl.TrimEnd('?');
+        var sb = new StringBuilder(baseEndpoint.Contains('?') ? $"{baseEndpoint}&" : $"{baseEndpoint}?");
         for (int i = 0; i < query.Count; i++)
         {
             if (i > 0)
@@ -424,8 +507,9 @@ public static class ShaderProfileBuilder
         string cursorCss = hideCursor ? "cursor: none !important;" : "";
         string inputTrapJs = hideCursor ? """
   let startWall = performance.now();
+  let anchorPos = null;
   const MEDIA_KEYS = new Set(['AudioVolumeUp','AudioVolumeDown','AudioVolumeMute','MediaTrackNext','MediaTrackPrevious','MediaPlayPause','MediaStop']);
-  window.__mcResetInputGrace = () => { startWall = performance.now(); };
+  window.__mcResetInputGrace = () => { startWall = performance.now(); anchorPos = null; };
   window.addEventListener('keydown', (ev) => {
     if (window.__mcAllowMediaKeys && MEDIA_KEYS.has(ev.key)) return;
     if (ev.key === 'Escape' || (performance.now() - startWall) >= 1500) {
@@ -434,6 +518,23 @@ public static class ShaderProfileBuilder
   }, { capture: true, passive: true });
   window.addEventListener('mousedown', () => {
     if ((performance.now() - startWall) >= 1500) {
+      post({ type: 'userInput' });
+    }
+  }, { capture: true, passive: true });
+  window.addEventListener('wheel', () => {
+    if ((performance.now() - startWall) >= 1500) {
+      post({ type: 'userInput' });
+    }
+  }, { capture: true, passive: true });
+  window.addEventListener('mousemove', (ev) => {
+    if ((performance.now() - startWall) < 1500) return;
+    if (!anchorPos) {
+      anchorPos = { x: ev.screenX, y: ev.screenY };
+      return;
+    }
+    const dx = ev.screenX - anchorPos.x;
+    const dy = ev.screenY - anchorPos.y;
+    if (Math.hypot(dx, dy) > 18.0) {
       post({ type: 'userInput' });
     }
   }, { capture: true, passive: true });
@@ -449,6 +550,18 @@ public static class ShaderProfileBuilder
     try {
       if (window.chrome && window.chrome.webview) {
         window.chrome.webview.postMessage(payload);
+      } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mc) {
+        window.webkit.messageHandlers.mc.postMessage(JSON.stringify(payload));
+      } else if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ __mcBridge: true, ...payload }, '*');
+      }
+      if (typeof window.__mcLoopbackEventUrl === 'string' && window.__mcLoopbackEventUrl.length > 0) {
+        fetch(window.__mcLoopbackEventUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          keepalive: true,
+        }).catch(() => {});
       }
     } catch {}
   };

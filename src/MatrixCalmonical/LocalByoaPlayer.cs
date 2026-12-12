@@ -14,6 +14,7 @@ internal sealed class LocalByoaPlayer : IDisposable
     private DispatcherTimer? _fadeTimer;
     private IReadOnlyList<IndexedAudioTrack> _playlist = [];
     private int _currentIndex;
+    private int _consecutiveFailures;
     private double _targetVolume = 0.55;
     private int _fadeStep;
     private bool _disposed;
@@ -36,6 +37,7 @@ internal sealed class LocalByoaPlayer : IDisposable
 
         _playlist = resolvedPlaylist.OrderedTracks;
         _currentIndex = 0;
+        _consecutiveFailures = 0;
         _targetVolume = Math.Clamp(cfg.AudioVolume, 0.0, 1.0);
 
         InvokeOnDispatcher(() => StartCurrentTrackCore(fadeIn: true));
@@ -128,12 +130,36 @@ internal sealed class LocalByoaPlayer : IDisposable
         }
         catch
         {
-            AdvanceNextTrack();
+            HandleTrackFailureAndAdvance();
         }
     }
 
-    private void OnMediaEnded(object? sender, EventArgs e) => AdvanceNextTrack();
-    private void OnMediaFailed(object? sender, ExceptionEventArgs e) => AdvanceNextTrack();
+    private void OnMediaEnded(object? sender, EventArgs e)
+    {
+        _consecutiveFailures = 0;
+        AdvanceNextTrack();
+    }
+
+    private void OnMediaFailed(object? sender, ExceptionEventArgs e) =>
+        HandleTrackFailureAndAdvance();
+
+    private void HandleTrackFailureAndAdvance()
+    {
+        if (_disposed || _playlist.Count == 0)
+        {
+            return;
+        }
+
+        _consecutiveFailures++;
+        if (_consecutiveFailures >= _playlist.Count)
+        {
+            // Every track in the resolved playlist failed to open/decode; stop cleanly instead of recursing forever.
+            Stop();
+            return;
+        }
+
+        AdvanceNextTrack();
+    }
 
     private void AdvanceNextTrack()
     {

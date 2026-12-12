@@ -1,7 +1,9 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+#if WINDOWS
 using Microsoft.Win32;
+#endif
 
 namespace MatrixCalmonical;
 
@@ -57,6 +59,7 @@ internal interface IDisplayEnvironmentProbe
     byte[]? ReadEdid(string monitorDevicePath);
 }
 
+#if WINDOWS
 internal sealed class Win32DisplayEnvironmentProbe : IDisplayEnvironmentProbe
 {
     public static Win32DisplayEnvironmentProbe Instance { get; } = new();
@@ -83,6 +86,7 @@ internal sealed class Win32DisplayEnvironmentProbe : IDisplayEnvironmentProbe
     public byte[]? ReadEdid(string monitorDevicePath) =>
         PanelDetector.ReadEdidFromRegistry(monitorDevicePath);
 }
+#endif
 
 public static unsafe class PanelDetector
 {
@@ -111,7 +115,11 @@ public static unsafe class PanelDetector
     ];
 
     public static IReadOnlyList<DisplayDescriptor> DetectAll(SaverConfig config, bool simulateOled = false) =>
+#if WINDOWS
         DetectAll(config, simulateOled, Win32DisplayEnvironmentProbe.Instance);
+#else
+        DetectAll(config, simulateOled, UnixDisplayEnvironmentProbe.Instance);
+#endif
 
     internal static IReadOnlyList<DisplayDescriptor> DetectAll(
         SaverConfig config,
@@ -467,6 +475,7 @@ public static unsafe class PanelDetector
         return false;
     }
 
+#if WINDOWS
     internal static List<RawMonitorInfo> EnumerateMonitors()
     {
         var list = new List<RawMonitorInfo>();
@@ -720,6 +729,7 @@ public static unsafe class PanelDetector
             return null;
         }
     }
+#endif
 
     internal static string? ParseEdidMonitorName(byte[]? edid)
     {

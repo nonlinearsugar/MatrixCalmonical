@@ -276,10 +276,126 @@
     };
   };
 
+  let beatAnalyser = null;
+  let beatTimer = 0;
+  let beatPrevBass = 0;
+  let beatSmoothBass = 0;
+  let beatSmoothMid = 0;
+  let beatSmoothOnset = 0;
+  let beatReactiveEnabled = false;
+  let beatStrength = 0.5;
+  let beatMaxBloom = 1.0;
+
+  const ensureBeatAnalyser = (ac) => {
+    if (!beatAnalyser) {
+      beatAnalyser = ac.createAnalyser();
+      beatAnalyser.fftSize = 512;
+      beatAnalyser.smoothingTimeConstant = 0.65;
+      masterGain.connect(beatAnalyser);
+    }
+    return beatAnalyser;
+  };
+
+  const syncBeatLoop = (ac) => {
+    if (!beatReactiveEnabled || !isEnabled || isPaused || !ac) {
+      if (beatTimer) {
+        clearInterval(beatTimer);
+        beatTimer = 0;
+      }
+      return;
+    }
+    ensureBeatAnalyser(ac);
+    if (beatTimer) return;
+    const bins = new Uint8Array(beatAnalyser.frequencyBinCount);
+    beatTimer = setInterval(() => {
+      if (!beatAnalyser || !beatReactiveEnabled || !isEnabled || isPaused) return;
+      beatAnalyser.getByteFrequencyData(bins);
+      const binHz = (ac.sampleRate || 48000) / beatAnalyser.fftSize;
+      const bassEnd = Math.max(2, Math.min(bins.length, Math.ceil(160 / binHz)));
+      const midEnd = Math.max(bassEnd + 2, Math.min(bins.length, Math.ceil(2200 / binHz)));
+      let bassSum = 0;
+      for (let i = 0; i < bassEnd; i++) bassSum += bins[i] / 255;
+      let midSum = 0;
+      for (let i = bassEnd; i < midEnd; i++) midSum += bins[i] / 255;
+      const rawBass = Math.min(1.0, (bassSum / Math.max(1, bassEnd)) * 1.45);
+      const rawMid = Math.min(1.0, (midSum / Math.max(1, midEnd - bassEnd)) * 1.85);
+      const delta = Math.max(0.0, rawBass - beatPrevBass);
+      beatPrevBass = rawBass;
+      beatSmoothBass = rawBass > beatSmoothBass ? beatSmoothBass * 0.45 + rawBass * 0.55 : beatSmoothBass * 0.88 + rawBass * 0.12;
+      beatSmoothMid = rawMid > beatSmoothMid ? beatSmoothMid * 0.5 + rawMid * 0.5 : beatSmoothMid * 0.86 + rawMid * 0.14;
+      beatSmoothOnset = Math.max(beatSmoothOnset * 0.82, Math.min(1.0, delta * 2.4));
+      window.__mcUpdateAudioEnvelope({
+        active: true,
+        bass: beatSmoothBass,
+        mid: beatSmoothMid,
+        onset: beatSmoothOnset,
+        strength: beatStrength,
+        maxBloom: beatMaxBloom,
+      });
+    }, 33);
+  };
+
+  const postHostEvent = (payload) => {
+    try {
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage(payload);
+      } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mc) {
+        window.webkit.messageHandlers.mc.postMessage(JSON.stringify(payload));
+      } else if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ __mcBridge: true, ...payload }, "*");
+      }
+      if (typeof window.__mcLoopbackEventUrl === "string" && window.__mcLoopbackEventUrl.length > 0) {
+        fetch(window.__mcLoopbackEventUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          keepalive: true,
+        }).catch(() => {});
+      }
+    } catch {}
+  };
+
+  const startLocalStreamVoice = (ac, trackUrl) => {
+    const audioEl = new Audio();
+    audioEl.crossOrigin = "anonymous";
+    audioEl.preload = "auto";
+    audioEl.loop = false;
+    audioEl.src = trackUrl;
+    const mediaNode = ac.createMediaElementSource(audioEl);
+    const g = ac.createGain();
+    g.gain.value = 1.0;
+    mediaNode.connect(g);
+    g.connect(masterGain);
+
+    const onEnded = () => postHostEvent({ type: "trackEnded" });
+    const onError = () => postHostEvent({ type: "trackError" });
+    audioEl.addEventListener("ended", onEnded);
+    audioEl.addEventListener("error", onError);
+    audioEl.play().catch(() => onError());
+
+    return () => {
+      audioEl.removeEventListener("ended", onEnded);
+      audioEl.removeEventListener("error", onError);
+      try { audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load(); } catch {}
+      try { mediaNode.disconnect(); } catch {}
+      try { g.disconnect(); } catch {}
+    };
+  };
+
+  window.__mcSetAudioVolume = (vol) => {
+    targetVolume = Math.max(0.0, Math.min(1.0, Number(vol ?? targetVolume)));
+    if (isEnabled && !isPaused && ctx && masterGain) {
+      rampMasterVolume(targetVolume, 0.12);
+    }
+    return true;
+  };
+
   window.__mcConfigureAudio = async (opts) => {
     const myToken = ++configToken;
     if (!opts || !opts.enabled || opts.mode === "off") {
       isEnabled = false;
+      beatReactiveEnabled = false;
+      syncBeatLoop(null);
       if (ctx && masterGain) {
         rampMasterVolume(0.0, 0.25);
       }
@@ -289,17 +405,30 @@
 
     isEnabled = true;
     targetVolume = Math.max(0.0, Math.min(1.0, Number(opts.volume ?? 0.55)));
+    if (opts.beatReactive !== undefined) {
+      beatReactiveEnabled = !!opts.beatReactive;
+      beatStrength = Math.max(0.1, Math.min(1.0, Number(opts.reactivityStrength ?? 0.5)));
+      beatMaxBloom = Math.max(0.1, Math.min(1.0, Number(opts.maxBloom ?? 1.0)));
+    }
     const mode = String(opts.mode || "procedural").toLowerCase();
     const preset = String(opts.preset || "operator").toLowerCase();
     const stemUrl = String(opts.stemUrl || "audio/cc0_lobby_breakbeat.ogg");
-    const nextSig = mode === "cc0" ? `cc0:${stemUrl}` : `proc:${VOICE_BY_PRESET[preset] || "mainframe"}`;
+    const trackUrl = String(opts.trackUrl || "");
+    const nextSig = mode === "local" && trackUrl
+      ? `local:${trackUrl}`
+      : mode === "cc0"
+        ? `cc0:${stemUrl}`
+        : `proc:${VOICE_BY_PRESET[preset] || "mainframe"}`;
 
     const ac = ensureContext();
     if (!ac) return false;
 
     if (nextSig !== activeSignature) {
       stopActiveVoice();
-      if (mode === "cc0") {
+      if (mode === "local" && trackUrl) {
+        activeCleanup = startLocalStreamVoice(ac, trackUrl);
+        activeSignature = nextSig;
+      } else if (mode === "cc0") {
         try {
           const cleanup = await startCc0StemVoice(ac, stemUrl, myToken);
           if (myToken !== configToken) {
@@ -320,15 +449,20 @@
       }
     }
 
+    syncBeatLoop(ac);
     rampMasterVolume(isPaused ? 0.0 : targetVolume, 0.75);
     return true;
   };
 
   window.__mcSetAudioPaused = (paused) => {
     isPaused = !!paused;
+    syncBeatLoop(ctx);
     if (!ctx || !masterGain) return;
     if (isPaused) {
       rampMasterVolume(0.0, 0.25);
+      if (beatReactiveEnabled) {
+        window.__mcUpdateAudioEnvelope({ active: false });
+      }
       setTimeout(() => {
         if (isPaused && ctx && ctx.state === "running") {
           ctx.suspend().catch(() => {});
@@ -338,6 +472,7 @@
       if (ctx.state === "suspended") {
         ctx.resume().catch(() => {});
       }
+      syncBeatLoop(ctx);
       rampMasterVolume(targetVolume, 0.6);
     }
   };

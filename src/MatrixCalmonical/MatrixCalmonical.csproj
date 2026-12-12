@@ -1,20 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
-    <UseWPF>true</UseWPF>
-    <UseWindowsForms>true</UseWindowsForms>
+    <_IsUnixTarget Condition="'$(TargetUnix)' == 'true'">true</_IsUnixTarget>
+    <_IsUnixTarget Condition="'$(_IsUnixTarget)' == '' AND '$(RuntimeIdentifier)' != '' AND !$(RuntimeIdentifier.StartsWith('win'))">true</_IsUnixTarget>
+    <_IsUnixTarget Condition="'$(_IsUnixTarget)' == '' AND !$([MSBuild]::IsOSPlatform('Windows'))">true</_IsUnixTarget>
+
+    <TargetFramework Condition="'$(_IsUnixTarget)' != 'true'">net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework Condition="'$(_IsUnixTarget)' == 'true'">net10.0</TargetFramework>
+    <OutputType Condition="'$(_IsUnixTarget)' != 'true'">WinExe</OutputType>
+    <OutputType Condition="'$(_IsUnixTarget)' == 'true'">Exe</OutputType>
+    <UseWPF Condition="'$(_IsUnixTarget)' != 'true'">true</UseWPF>
+    <UseWindowsForms Condition="'$(_IsUnixTarget)' != 'true'">true</UseWindowsForms>
+    <DefineConstants Condition="'$(_IsUnixTarget)' != 'true'">$(DefineConstants);WINDOWS</DefineConstants>
+    <DefineConstants Condition="'$(_IsUnixTarget)' == 'true'">$(DefineConstants);UNIX</DefineConstants>
+    <AssemblyName Condition="'$(_IsUnixTarget)' != 'true'">MatrixCalmonical</AssemblyName>
+    <AssemblyName Condition="'$(_IsUnixTarget)' == 'true'">matrixcalmonical</AssemblyName>
+    <ApplicationManifest Condition="'$(_IsUnixTarget)' != 'true'">app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode Condition="'$(_IsUnixTarget)' != 'true'">PerMonitorV2</ApplicationHighDpiMode>
+
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>MatrixCalmonical</AssemblyName>
     <RootNamespace>MatrixCalmonical</RootNamespace>
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
     <Authors>nonlinearsugar</Authors>
     <Company>nonlinearsugar</Company>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NoWarn>WFAC010</NoWarn>
     <Copyright>Copyright (c) 2026 nonlinearsugar (MIT). Includes Rezmason/matrix by Jeremy Sachs (MIT).</Copyright>
@@ -26,8 +36,16 @@
     </AssemblyAttribute>
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(_IsUnixTarget)' != 'true'">
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <Compile Remove="Unix\UnixProgram.cs;Unix\MacAppKitHost.cs;Unix\LinuxDesktopHost.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(_IsUnixTarget)' == 'true'">
+    <Page Remove="**\*.xaml" />
+    <ApplicationDefinition Remove="**\*.xaml" />
+    <None Remove="**\*.xaml" />
+    <Compile Remove="AudioSessionCoordinator.cs;ConfigWindow.xaml.cs;CoreAudioController.cs;CreditsWindow.xaml.cs;FullscreenTestPool.cs;InputExitHook.cs;LocalByoaPlayer.cs;MiniPreviewHost.cs;NativeWin32.cs;Program.cs;SaverForm.cs;ScreensaverInstaller.cs;ScreensaverRunner.cs;SmtcMediaBridge.cs;WebViewEnvironmentHost.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -49,13 +67,17 @@
 
   <Target Name="PackEngineBundle" BeforeTargets="BeforeBuild;PrepareResources">
     <PropertyGroup>
-      <VendorDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\vendor\rezmason-matrix'))</VendorDir>
-      <NoticesPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\THIRD_PARTY_NOTICES.md'))</NoticesPath>
-      <PackScript>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\scripts\Pack-EngineBundle.ps1'))</PackScript>
-      <OutputZip>$(MSBuildProjectDirectory)\Assets\EngineBundle.zip</OutputZip>
+      <VendorDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../vendor/rezmason-matrix'))</VendorDir>
+      <NoticesPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../THIRD_PARTY_NOTICES.md'))</NoticesPath>
+      <PackScript>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../scripts/Pack-EngineBundle.ps1'))</PackScript>
+      <OutputZip>$(MSBuildProjectDirectory)/Assets/EngineBundle.zip</OutputZip>
+      <_PwshExe Condition="$([MSBuild]::IsOSPlatform('Windows'))">powershell.exe</_PwshExe>
+      <_PwshExe Condition="!$([MSBuild]::IsOSPlatform('Windows'))">pwsh</_PwshExe>
+      <_PwshArgs Condition="$([MSBuild]::IsOSPlatform('Windows'))">-NoProfile -ExecutionPolicy Bypass</_PwshArgs>
+      <_PwshArgs Condition="!$([MSBuild]::IsOSPlatform('Windows'))">-NoProfile</_PwshArgs>
     </PropertyGroup>
-    <Error Condition="!Exists('$(VendorDir)\index.html')" Text="Missing vendored Rezmason/matrix assets at '$(VendorDir)'. Fetch or clone Rezmason/matrix before building." />
-    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(PackScript)&quot; -VendorDir &quot;$(VendorDir)&quot; -NoticesPath &quot;$(NoticesPath)&quot; -OutputZip &quot;$(OutputZip)&quot;" />
+    <Error Condition="!Exists('$(VendorDir)/index.html')" Text="Missing vendored Rezmason/matrix assets at '$(VendorDir)'. Fetch or clone Rezmason/matrix before building." />
+    <Exec Command="$(_PwshExe) $(_PwshArgs) -File &quot;$(PackScript)&quot; -VendorDir &quot;$(VendorDir)&quot; -NoticesPath &quot;$(NoticesPath)&quot; -OutputZip &quot;$(OutputZip)&quot;" />
   </Target>
 
 </Project>

@@ -2,7 +2,10 @@
 bin/
 obj/
 publish-*/
+stage-*/
+ipa-stage/
 dist/
+*.keystore
 *.user
 *.suo
 .vs/

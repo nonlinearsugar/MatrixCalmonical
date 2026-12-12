@@ -1,0 +1,266 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+
+namespace MatrixCalmonical;
+
+public sealed record UnixInstallResult(bool Success, string Message, string? InstalledPath);
+
+/// <summary>
+/// Non-elevated per-user installer for Linux (~/.local/bin/matrixcalmonical + Freedesktop .desktop entries) and
+/// macOS (~/Applications/MatrixCalmonical.app bundle + ~/.local/bin/matrixcalmonical CLI link).
+/// </summary>
+internal static class UnixDesktopInstaller
+{
+    public static string GetUserHomeDirectory()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            return home;
+        }
+        return Environment.GetEnvironmentVariable("HOME") ?? Path.GetTempPath();
+    }
+
+    public static string GetCanonicalCliPath(string? homeOverride = null) =>
+        Path.Combine(homeOverride ?? GetUserHomeDirectory(), ".local", "bin", "matrixcalmonical");
+
+    public static string GetMacAppBundlePath(string? homeOverride = null) =>
+        Path.Combine(homeOverride ?? GetUserHomeDirectory(), "Applications", "MatrixCalmonical.app");
+
+    public static bool IsInstalledForCurrentUser(string? homeOverride = null, bool? forceMacOs = null)
+    {
+        bool isMac = forceMacOs ?? OperatingSystem.IsMacOS();
+        if (isMac)
+        {
+            string macBin = Path.Combine(GetMacAppBundlePath(homeOverride), "Contents", "MacOS", "matrixcalmonical");
+            return File.Exists(macBin) || File.Exists(GetCanonicalCliPath(homeOverride));
+        }
+        return File.Exists(GetCanonicalCliPath(homeOverride));
+    }
+
+    public static UnixInstallResult InstallCurrentUser(
+        string? sourceExeOverride = null,
+        string? homeOverride = null,
+        bool? forceMacOs = null)
+    {
+        try
+        {
+            string? src = sourceExeOverride ?? Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(src) || !File.Exists(src))
+            {
+                return new UnixInstallResult(false, "Unable to locate running matrixcalmonical executable.", null);
+            }
+
+            string home = homeOverride ?? GetUserHomeDirectory();
+            bool isMac = forceMacOs ?? OperatingSystem.IsMacOS();
+            string cliTarget = GetCanonicalCliPath(home);
+            Directory.CreateDirectory(Path.GetDirectoryName(cliTarget)!);
+
+            CopyExecutableAtomic(src, cliTarget);
+
+            if (isMac)
+            {
+                string appDir = GetMacAppBundlePath(home);
+                string contentsDir = Path.Combine(appDir, "Contents");
+                string macOsDir = Path.Combine(contentsDir, "MacOS");
+                Directory.CreateDirectory(macOsDir);
+
+                string bundleExe = Path.Combine(macOsDir, "matrixcalmonical");
+                CopyExecutableAtomic(src, bundleExe);
+
+                string version = BuildInfo.Current.Version;
+                File.WriteAllText(
+                    Path.Combine(contentsDir, "Info.plist"),
+                    BuildMacInfoPlist(version),
+                    new UTF8Encoding(false));
+
+                if (OperatingSystem.IsMacOS())
+                {
+                    TryAdHocCodesignMacBundle(appDir);
+                }
+
+                return new UnixInstallResult(
+                    true,
+                    $"Installed MatrixCalmonical.app to {appDir} and CLI to {cliTarget}",
+                    appDir);
+            }
+
+            // Linux Freedesktop .desktop launchers
+            string appsDir = Path.Combine(home, ".local", "share", "applications");
+            Directory.CreateDirectory(appsDir);
+
+            File.WriteAllText(
+                Path.Combine(appsDir, "matrixcalmonical.desktop"),
+                BuildLinuxDesktopEntry(cliTarget, screensaverMode: false),
+                new UTF8Encoding(false));
+
+            File.WriteAllText(
+                Path.Combine(appsDir, "matrixcalmonical-screensaver.desktop"),
+                BuildLinuxDesktopEntry(cliTarget, screensaverMode: true),
+                new UTF8Encoding(false));
+
+            return new UnixInstallResult(
+                true,
+                $"Installed matrixcalmonical to {cliTarget} with Freedesktop application & screensaver entries.",
+                cliTarget);
+        }
+        catch (Exception ex)
+        {
+            return new UnixInstallResult(false, $"Failed to install MatrixCalmonical: {ex.Message}", null);
+        }
+    }
+
+    public static UnixInstallResult UninstallCurrentUser(string? homeOverride = null, bool? forceMacOs = null)
+    {
+        try
+        {
+            string home = homeOverride ?? GetUserHomeDirectory();
+            bool isMac = forceMacOs ?? OperatingSystem.IsMacOS();
+            string cliTarget = GetCanonicalCliPath(home);
+
+            string? selfPath = Environment.ProcessPath;
+            if (File.Exists(cliTarget) &&
+                (string.IsNullOrEmpty(selfPath) || !string.Equals(Path.GetFullPath(selfPath), Path.GetFullPath(cliTarget), StringComparison.Ordinal)))
+            {
+                try { File.Delete(cliTarget); } catch { }
+            }
+
+            if (isMac)
+            {
+                string appDir = GetMacAppBundlePath(home);
+                if (Directory.Exists(appDir))
+                {
+                    try { Directory.Delete(appDir, recursive: true); } catch { }
+                }
+                return new UnixInstallResult(true, $"Removed {appDir} and CLI launcher.", null);
+            }
+
+            string appsDir = Path.Combine(home, ".local", "share", "applications");
+            foreach (string f in new[] { "matrixcalmonical.desktop", "matrixcalmonical-screensaver.desktop" })
+            {
+                string p = Path.Combine(appsDir, f);
+                if (File.Exists(p))
+                {
+                    try { File.Delete(p); } catch { }
+                }
+            }
+
+            return new UnixInstallResult(true, "Removed matrixcalmonical and Freedesktop .desktop entries.", null);
+        }
+        catch (Exception ex)
+        {
+            return new UnixInstallResult(false, $"Failed to uninstall MatrixCalmonical: {ex.Message}", null);
+        }
+    }
+
+    internal static string BuildMacInfoPlist(string version) => $"""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>CFBundleName</key>
+            <string>MatrixCalmonical</string>
+            <key>CFBundleDisplayName</key>
+            <string>MatrixCalmonical</string>
+            <key>CFBundleIdentifier</key>
+            <string>io.github.nonlinearsugar.MatrixCalmonical</string>
+            <key>CFBundleVersion</key>
+            <string>{version}</string>
+            <key>CFBundleShortVersionString</key>
+            <string>{version}</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleExecutable</key>
+            <string>matrixcalmonical</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>13.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+            <key>NSSupportsAutomaticGraphicsSwitching</key>
+            <true/>
+        </dict>
+        </plist>
+        """;
+
+    internal static string BuildLinuxDesktopEntry(string cliPath, bool screensaverMode)
+    {
+        string escaped = cliPath.Contains(' ') ? $"\"{cliPath}\"" : cliPath;
+        if (screensaverMode)
+        {
+            return $"""
+                [Desktop Entry]
+                Type=Application
+                Name=MatrixCalmonical (Start Screensaver)
+                Comment=Launch 120Hz+ GPU Matrix & Animatrix digital-rain screensaver across all monitors
+                Exec={escaped} --screensaver
+                Terminal=false
+                Categories=Utility;DesktopSettings;Screensaver;
+                Keywords=Matrix;Screensaver;OLED;WebGL;
+                """;
+        }
+
+        return $"""
+            [Desktop Entry]
+            Type=Application
+            Name=MatrixCalmonical Settings
+            Comment=Configure MatrixCalmonical presets, 7-step Demo Wizard, OLED protection, and local soundtrack pairing
+            Exec={escaped} --config
+            Terminal=false
+            Categories=Settings;DesktopSettings;Utility;
+            Keywords=Matrix;Screensaver;OLED;Settings;
+            """;
+    }
+
+    private static void CopyExecutableAtomic(string sourcePath, string targetPath)
+    {
+        string fullSrc = Path.GetFullPath(sourcePath);
+        string fullDst = Path.GetFullPath(targetPath);
+        if (!string.Equals(fullSrc, fullDst, StringComparison.Ordinal))
+        {
+            string tmp = $"{fullDst}.{Environment.ProcessId}.tmp";
+            File.Copy(fullSrc, tmp, overwrite: true);
+            EnsureExecutableModeBestEffort(tmp);
+            File.Move(tmp, fullDst, overwrite: true);
+        }
+        EnsureExecutableModeBestEffort(fullDst);
+    }
+
+    private static void EnsureExecutableModeBestEffort(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        try
+        {
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+        catch { }
+    }
+
+    private static void TryAdHocCodesignMacBundle(string appBundlePath)
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return;
+        }
+        try
+        {
+            var psi = new ProcessStartInfo("codesign", $"--force --deep --sign - \"{appBundlePath}\"")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(4000);
+        }
+        catch { }
+    }
+}

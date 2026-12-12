@@ -2284,7 +2284,16 @@ public partial class ConfigWindow : Window
         UpdateValueLabels();
         if (_auditionPreviewAudio)
         {
-            SyncPreviewAuditionState();
+            double vol = Math.Clamp(_workingConfig.AudioVolume, 0.0, 1.0);
+            if (_workingConfig.AudioMode == AudioSourceMode.LocalMusicLibrary && _auditionByoaPlayer.IsPlaying)
+            {
+                _auditionByoaPlayer.SetVolume(vol);
+            }
+            else if (_previewReady && _previewCore is not null && _previewLoaded)
+            {
+                string volInv = vol.ToString("0.###", CultureInfo.InvariantCulture);
+                _ = _previewCore.ExecuteScriptAsync($"if (window.__mcSetAudioVolume) window.__mcSetAudioVolume({volInv});");
+            }
         }
     }
 

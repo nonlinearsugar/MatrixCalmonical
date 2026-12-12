@@ -185,6 +185,7 @@ public sealed class CoreUnitTests
         Assert.Equal(expectedSafe, safe);
     }
 
+#if WINDOWS
     [Fact]
     public void ParseArguments_HandlesScreensaverPreviewSelfTestAndCliModes()
     {
@@ -257,6 +258,32 @@ public sealed class CoreUnitTests
             try { Directory.Delete(dirWithSpace, recursive: true); } catch { }
         }
     }
+#else
+    [Fact]
+    public void UnixParseArguments_HandlesScreensaverWizardFinderPsnAndSelfTestModes()
+    {
+        var s = Program.ParseArguments(["--screensaver", "--simulate-oled"]);
+        Assert.Equal(Program.LaunchMode.Screensaver, s.Mode);
+        Assert.True(s.SimulateOled);
+
+        var wiz = Program.ParseArguments(["-psn_0_12345", "--wizard"]);
+        Assert.Equal(Program.LaunchMode.Config, wiz.Mode);
+        Assert.True(wiz.OpenWizard);
+
+        var inst = Program.ParseArguments(["--install"]);
+        Assert.Equal(Program.LaunchMode.Install, inst.Mode);
+
+        var uninst = Program.ParseArguments(["--uninstall"]);
+        Assert.Equal(Program.LaunchMode.Uninstall, uninst.Mode);
+
+        var ver = Program.ParseArguments(["--version"]);
+        Assert.Equal(Program.LaunchMode.Version, ver.Mode);
+
+        var st = Program.ParseArguments(["--self-test", "--simulate-oled"]);
+        Assert.True(st.SelfTest);
+        Assert.True(st.SimulateOled);
+    }
+#endif
 
     [Fact]
     public void TryClassifyDisplayId2_RejectsTruncatedBlockLength()
@@ -274,6 +301,7 @@ public sealed class CoreUnitTests
         Assert.False(PanelDetector.TryClassifyDisplayId2(edid, out _, out _));
     }
 
+#if WINDOWS
     [Fact]
     public async Task TryAcquireActiveSaverMutex_BlocksConcurrentThreadAcquisition()
     {
@@ -302,6 +330,7 @@ public sealed class CoreUnitTests
     {
         Assert.Equal(expected, SaverForm.ClassifyProcessFailure(kind));
     }
+#endif
 
     [Fact]
     public void NormalizeMonitorOverrides_IsCaseInsensitiveAndDropsInvalidEntries()

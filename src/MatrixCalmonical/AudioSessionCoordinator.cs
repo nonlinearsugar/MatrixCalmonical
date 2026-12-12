@@ -31,15 +31,8 @@ internal sealed class AudioSessionCoordinator : IDisposable
         _mediaKeysAllowed = config.AudioMode != AudioSourceMode.Off;
     }
 
-    public static double ComputeMaxAllowedBloom(DisplayDescriptor display, string preset)
-    {
-        if (display.PanelTech == PanelTech.LCD)
-        {
-            return 1.0;
-        }
-        bool isOperator = string.Equals(preset, "operator", StringComparison.OrdinalIgnoreCase);
-        return isOperator ? 0.22 : 0.30;
-    }
+    public static double ComputeMaxAllowedBloom(DisplayDescriptor display, string preset) =>
+        ShaderProfileBuilder.ComputeMaxAllowedBloom(display, preset);
 
     public void ApplyInitialMutePolicy()
     {

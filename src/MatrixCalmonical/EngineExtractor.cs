@@ -11,7 +11,17 @@ public static class EngineExtractor
     private const string ResourceName = "MatrixCalmonical.Assets.EngineBundle.zip";
     private const string HashResourceName = "MatrixCalmonical.Assets.EngineBundle.sha256";
     private const string StampFileName = ".bundle.sha256";
-    private const string ExtractMutexName = @"Local\MatrixCalmonical_EngineExtract";
+    private static readonly object InProcessExtractSync = new();
+
+    private static string DefaultExtractMutexName =>
+        OperatingSystem.IsWindows()
+            ? @"Local\MatrixCalmonical_EngineExtract"
+            : "MatrixCalmonical_EngineExtract";
+
+    private static StringComparison PathComparison =>
+        (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid())
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
 
     private static readonly string[] CoreSentinelFiles =
     [
@@ -114,21 +124,33 @@ public static class EngineExtractor
             ?? throw new InvalidOperationException($"Cannot determine parent directory for '{targetDir}'.");
         Directory.CreateDirectory(parentDir);
 
-        string effectiveMutexName = string.IsNullOrWhiteSpace(mutexName) ? ExtractMutexName : mutexName;
-        using var extractMutex = new Mutex(initiallyOwned: false, name: effectiveMutexName);
+        string effectiveMutexName = string.IsNullOrWhiteSpace(mutexName) ? DefaultExtractMutexName : mutexName;
+        Mutex? extractMutex = null;
         bool mutexAcquired = false;
+        Monitor.Enter(InProcessExtractSync);
         try
         {
-            try
+            if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
             {
-                mutexAcquired = extractMutex.WaitOne(TimeSpan.FromSeconds(15));
-            }
-            catch (AbandonedMutexException)
-            {
-                mutexAcquired = true;
+                try
+                {
+                    extractMutex = new Mutex(initiallyOwned: false, name: effectiveMutexName);
+                    mutexAcquired = extractMutex.WaitOne(TimeSpan.FromSeconds(15));
+                }
+                catch (AbandonedMutexException)
+                {
+                    mutexAcquired = true;
+                }
+                catch (Exception ex) when (!OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException or NotSupportedException or PlatformNotSupportedException)
+                {
+                    // Minimal container / sandboxed Unix environments without /dev/shm named semaphores proceed in-process.
+                    extractMutex?.Dispose();
+                    extractMutex = null;
+                    mutexAcquired = false;
+                }
             }
 
-            if (!mutexAcquired)
+            if (extractMutex is not null && !mutexAcquired)
             {
                 throw new TimeoutException($"Timed out waiting for engine extraction mutex '{effectiveMutexName}'.");
             }
@@ -211,10 +233,12 @@ public static class EngineExtractor
         }
         finally
         {
-            if (mutexAcquired)
+            if (mutexAcquired && extractMutex is not null)
             {
                 try { extractMutex.ReleaseMutex(); } catch { }
             }
+            extractMutex?.Dispose();
+            Monitor.Exit(InProcessExtractSync);
         }
 
         string indexPath = Path.Combine(targetDir, "index.html");
@@ -334,7 +358,7 @@ public static class EngineExtractor
             + Path.DirectorySeparatorChar;
         string relativePath = entryFullName.Replace('/', Path.DirectorySeparatorChar);
         destPath = Path.GetFullPath(Path.Combine(stagingDir, relativePath));
-        return destPath.StartsWith(stagingFull, StringComparison.OrdinalIgnoreCase);
+        return destPath.StartsWith(stagingFull, PathComparison);
     }
 
     private static void CopyDirectoryOverwrite(string sourceDir, string destDir)
@@ -352,7 +376,7 @@ public static class EngineExtractor
         string sourceStamp = Path.Combine(sourceDir, StampFileName);
         foreach (string file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
         {
-            if (string.Equals(file, sourceStamp, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(file, sourceStamp, PathComparison))
             {
                 continue;
             }

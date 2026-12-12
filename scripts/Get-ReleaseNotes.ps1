@@ -59,65 +59,89 @@ if ([string]::IsNullOrWhiteSpace($sectionBody)) {
         $sectionBody = "### Changes`n" + ($commits -join "`n")
     }
     else {
-        $sectionBody = "Maintenance and stability updates for MatrixCalmonical $tagName."
+        $sectionBody = "Maintenance and cross-platform updates for MatrixCalmonical $tagName."
     }
 }
 
-# 2. Resolve SHA-256 checksums from AssetsDir/*.sha256 or explicit parameters
-if (-not [string]::IsNullOrWhiteSpace($AssetsDir) -and (Test-Path $AssetsDir)) {
-    $x64File = Join-Path $AssetsDir "MatrixCalmonical-win-x64.scr.sha256"
-    $arm64File = Join-Path $AssetsDir "MatrixCalmonical-win-arm64.scr.sha256"
-    if ([string]::IsNullOrWhiteSpace($X64Sha256) -and (Test-Path $x64File)) {
-        $X64Sha256 = ((Get-Content $x64File -Raw).Trim() -split '\s+')[0].ToUpperInvariant()
+function Read-AssetSha256 {
+    param([string]$FileName, [string]$Fallback = "")
+    if (-not [string]::IsNullOrWhiteSpace($Fallback)) {
+        return $Fallback.Trim().ToUpperInvariant()
     }
-    if ([string]::IsNullOrWhiteSpace($Arm64Sha256) -and (Test-Path $arm64File)) {
-        $Arm64Sha256 = ((Get-Content $arm64File -Raw).Trim() -split '\s+')[0].ToUpperInvariant()
+    if (-not [string]::IsNullOrWhiteSpace($AssetsDir) -and (Test-Path $AssetsDir)) {
+        $shaFile = Join-Path $AssetsDir "$FileName.sha256"
+        if (Test-Path $shaFile) {
+            return (((Get-Content $shaFile -Raw).Trim() -split '\s+')[0]).ToUpperInvariant()
+        }
     }
+    return ""
 }
 
-$X64Sha256 = $X64Sha256.Trim().ToUpperInvariant()
-$Arm64Sha256 = $Arm64Sha256.Trim().ToUpperInvariant()
+$assetCatalog = @(
+    @{ File = "MatrixCalmonical-win-x64.scr";        Label = "Windows 11 x64 (``.scr``)";                                     Sha = (Read-AssetSha256 "MatrixCalmonical-win-x64.scr" $X64Sha256) },
+    @{ File = "MatrixCalmonical-win-arm64.scr";      Label = "Windows 11 ARM64 (``.scr``)";                                   Sha = (Read-AssetSha256 "MatrixCalmonical-win-arm64.scr" $Arm64Sha256) },
+    @{ File = "MatrixCalmonical-macos-arm64.tar.gz"; Label = "macOS Apple Silicon M1–M4 (``.app`` + CLI)";                    Sha = (Read-AssetSha256 "MatrixCalmonical-macos-arm64.tar.gz") },
+    @{ File = "MatrixCalmonical-macos-x64.tar.gz";   Label = "macOS Intel x64 (``.app`` + CLI)";                              Sha = (Read-AssetSha256 "MatrixCalmonical-macos-x64.tar.gz") },
+    @{ File = "MatrixCalmonical-linux-x64.tar.gz";   Label = "Linux x64 (self-contained binary)";                             Sha = (Read-AssetSha256 "MatrixCalmonical-linux-x64.tar.gz") },
+    @{ File = "MatrixCalmonical-linux-arm64.tar.gz"; Label = "Linux ARM64 (self-contained binary)";                           Sha = (Read-AssetSha256 "MatrixCalmonical-linux-arm64.tar.gz") },
+    @{ File = "MatrixCalmonical-android.apk";        Label = "Android 8.0+ Universal ``arm64``/``x64`` (App + DreamService)"; Sha = (Read-AssetSha256 "MatrixCalmonical-android.apk") },
+    @{ File = "MatrixCalmonical-ios-arm64.ipa";      Label = "iOS / iPadOS 15.0+ ``arm64`` (Sideloadable ``.ipa``)";          Sha = (Read-AssetSha256 "MatrixCalmonical-ios-arm64.ipa") }
+)
 
-# 3. Assemble complete release notes markdown
+$presentAssets = @($assetCatalog | Where-Object { -not [string]::IsNullOrWhiteSpace($_.Sha) })
+
 $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add("## MatrixCalmonical $tagName")
 $lines.Add("")
-$lines.Add("Standalone, zero-daemon, 100% offline Windows 11 GPU Matrix screensaver (``.scr``) powered by Jeremy Sachs' [``Rezmason/matrix``](https://github.com/Rezmason/matrix) shader engine.")
+$lines.Add("Standalone, zero-daemon, 100% offline GPU *Matrix* & *Animatrix* digital-rain screensaver for **Windows 11** (``.scr``), **macOS** (``.app`` + CLI), **Linux** (Wayland/X11), **Android** (``.apk`` + OS ``DreamService`` Screensaver), and **iOS / iPadOS** (``.ipa``), powered by Jeremy Sachs' [``Rezmason/matrix``](https://github.com/Rezmason/matrix) shader engine.")
 $lines.Add("")
 $lines.Add($sectionBody)
 $lines.Add("")
 $lines.Add("---")
 $lines.Add("")
-$lines.Add("### Release Binaries & Verification")
+$lines.Add("### Release Binaries & SHA-256 Checksums")
 $lines.Add("")
 
-if ($X64Sha256 -or $Arm64Sha256) {
-    $lines.Add("| Binary | Architecture | SHA-256 |")
+if ($presentAssets.Count -gt 0) {
+    $lines.Add("| Binary | Platform & Architecture | SHA-256 |")
     $lines.Add("| :--- | :--- | :--- |")
-    if ($X64Sha256) {
-        $lines.Add("| ``MatrixCalmonical-win-x64.scr`` | Windows x64 (self-contained ``.NET 10``) | ``$X64Sha256`` |")
-    }
-    if ($Arm64Sha256) {
-        $lines.Add("| ``MatrixCalmonical-win-arm64.scr`` | Windows ARM64 (self-contained ``.NET 10``) | ``$Arm64Sha256`` |")
+    foreach ($a in $presentAssets) {
+        $lines.Add("| ``$($a.File)`` | $($a.Label) | ``$($a.Sha)`` |")
     }
     $lines.Add("")
 }
 
 $fence = '```'
+$lines.Add("#### Windows 11 (PowerShell)")
 $lines.Add("${fence}powershell")
-$lines.Add('# Verify SHA-256 checksum')
 $lines.Add('Get-FileHash .\MatrixCalmonical-win-x64.scr -Algorithm SHA256')
-if ($verObj -ge [version]"1.1.1") {
-    $lines.Add("")
-    $lines.Add('# Verify cryptographic GitHub Actions SLSA build provenance')
-    $lines.Add("gh attestation verify .\MatrixCalmonical-win-x64.scr --repo $RepoSlug")
-}
-if ($verObj -ge [version]"1.1.2") {
-    $lines.Add("")
-    $lines.Add('# Optional: register as current-user Windows screensaver (zero UAC required)')
-    $lines.Add('.\MatrixCalmonical-win-x64.scr --install')
-}
+$lines.Add("gh attestation verify .\MatrixCalmonical-win-x64.scr --repo $RepoSlug")
+$lines.Add('.\MatrixCalmonical-win-x64.scr --install')
 $lines.Add($fence)
+$lines.Add("")
+
+$lines.Add("#### macOS (Apple Silicon ``arm64`` / Intel ``x64``)")
+$lines.Add("${fence}bash")
+$lines.Add("gh attestation verify MatrixCalmonical-macos-arm64.tar.gz --repo $RepoSlug")
+$lines.Add("tar -xzf MatrixCalmonical-macos-arm64.tar.gz")
+$lines.Add("xattr -dr com.apple.quarantine MatrixCalmonical.app 2>/dev/null || true")
+$lines.Add("./matrixcalmonical --install   # Installs ~/Applications/MatrixCalmonical.app + ~/.local/bin/matrixcalmonical")
+$lines.Add("./matrixcalmonical -s          # Launch 120Hz+ ProMotion / QD-OLED fullscreen screensaver")
+$lines.Add($fence)
+$lines.Add("")
+
+$lines.Add("#### Linux (``x64`` / ``arm64``, Wayland & X11)")
+$lines.Add("${fence}bash")
+$lines.Add("gh attestation verify MatrixCalmonical-linux-x64.tar.gz --repo $RepoSlug")
+$lines.Add("tar -xzf MatrixCalmonical-linux-x64.tar.gz")
+$lines.Add("./matrixcalmonical --install   # Installs ~/.local/bin/matrixcalmonical + Freedesktop .desktop entries")
+$lines.Add("./matrixcalmonical -s          # Launch multi-monitor GPU screensaver")
+$lines.Add($fence)
+$lines.Add("")
+
+$lines.Add("#### Android (Phones, Tablets, Foldables & Android TV) & iOS / iPadOS")
+$lines.Add("- **Android (``MatrixCalmonical-android.apk``):** Verify with ``gh attestation verify MatrixCalmonical-android.apk --repo $RepoSlug``, then install directly on device or via ``adb install MatrixCalmonical-android.apk``. Select **MatrixCalmonical** in **Android Settings → Display → Screen saver** (or launch the app directly for 120Hz+ fullscreen rain + touch Studio & 7-Step Wizard).")
+$lines.Add("- **iOS / iPadOS (``MatrixCalmonical-ios-arm64.ipa``):** Verify with ``gh attestation verify MatrixCalmonical-ios-arm64.ipa --repo $RepoSlug``, then sideload onto iPhone or iPad (iOS 15.0+) using **AltStore**, **SideStore**, **Sideloadly**, **Feather**, or **Xcode**.")
 $lines.Add("")
 
 if ($prevTag) {

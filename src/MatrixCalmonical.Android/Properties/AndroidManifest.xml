@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="io.github.nonlinearsugar.matrixcalmonical">
+
+  <!-- Strictly restricted to 127.0.0.1 ephemeral capability-token loopback via @xml/network_security_config and LoopbackOnlyWebViewClient -->
+  <uses-permission android:name="android.permission.INTERNET" />
+
+  <!-- Support phones, tablets, foldables, Chromebooks, and Android TV / Google TV Ambient Screensaver -->
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <uses-feature android:name="android.software.leanback" android:required="false" />
+
+  <application
+      android:allowBackup="true"
+      android:label="MatrixCalmonical"
+      android:icon="@drawable/ic_launcher"
+      android:roundIcon="@drawable/ic_launcher"
+      android:banner="@drawable/ic_launcher"
+      android:hardwareAccelerated="true"
+      android:usesCleartextTraffic="false"
+      android:networkSecurityConfig="@xml/network_security_config"
+      android:supportsRtl="true"
+      android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+  </application>
+</manifest>

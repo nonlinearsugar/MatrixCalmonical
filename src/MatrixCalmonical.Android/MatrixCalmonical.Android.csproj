@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>MatrixCalmonical</RootNamespace>
+    <AssemblyName>MatrixCalmonical.Android</AssemblyName>
+    <DefineConstants>$(DefineConstants);UNIX;ANDROID_APP</DefineConstants>
+
+    <ApplicationId>io.github.nonlinearsugar.matrixcalmonical</ApplicationId>
+    <ApplicationTitle>MatrixCalmonical</ApplicationTitle>
+    <ApplicationDisplayVersion>1.7.0</ApplicationDisplayVersion>
+    <ApplicationVersion>170</ApplicationVersion>
+    <Version>1.7.0</Version>
+    <Authors>nonlinearsugar</Authors>
+    <Company>nonlinearsugar</Company>
+    <Copyright>Copyright (c) 2026 nonlinearsugar (MIT). Includes Rezmason/matrix by Jeremy Sachs (MIT).</Copyright>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <NoWarn>$(NoWarn);IL2026;IL2072;CA1422</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\MatrixCalmonical\BuildInfo.cs" Link="Shared\BuildInfo.cs" />
+    <Compile Include="..\MatrixCalmonical\DemoWizardCatalog.cs" Link="Shared\DemoWizardCatalog.cs" />
+    <Compile Include="..\MatrixCalmonical\DxgiProbe.cs" Link="Shared\DxgiProbe.cs" />
+    <Compile Include="..\MatrixCalmonical\EngineExtractor.cs" Link="Shared\EngineExtractor.cs" />
+    <Compile Include="..\MatrixCalmonical\LocalMusicLibraryIndexer.cs" Link="Shared\LocalMusicLibraryIndexer.cs" />
+    <Compile Include="..\MatrixCalmonical\OfficialSoundtrackCatalog.cs" Link="Shared\OfficialSoundtrackCatalog.cs" />
+    <Compile Include="..\MatrixCalmonical\PanelDetector.cs" Link="Shared\PanelDetector.cs" />
+    <Compile Include="..\MatrixCalmonical\SaverConfig.cs" Link="Shared\SaverConfig.cs" />
+    <Compile Include="..\MatrixCalmonical\ShaderProfileBuilder.cs" Link="Shared\ShaderProfileBuilder.cs" />
+    <Compile Include="..\MatrixCalmonical\Unix\UnixAudioAndPowerProbe.cs" Link="Shared\UnixAudioAndPowerProbe.cs" />
+    <Compile Include="..\MatrixCalmonical\Unix\UnixDesktopInstaller.cs" Link="Shared\UnixDesktopInstaller.cs" />
+    <Compile Include="..\MatrixCalmonical\Unix\UnixDisplayEnvironmentProbe.cs" Link="Shared\UnixDisplayEnvironmentProbe.cs" />
+    <Compile Include="..\MatrixCalmonical\Unix\UnixLoopbackServer.cs" Link="Shared\UnixLoopbackServer.cs" />
+    <Compile Include="..\MatrixCalmonical\Unix\UnixStudioUiHtml.cs" Link="Shared\UnixStudioUiHtml.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\MatrixCalmonical\Assets\EngineBundle.zip" LogicalName="MatrixCalmonical.Assets.EngineBundle.zip" />
+    <EmbeddedResource Include="..\MatrixCalmonical\Assets\EngineBundle.sha256" LogicalName="MatrixCalmonical.Assets.EngineBundle.sha256" />
+  </ItemGroup>
+
+  <Target Name="EmbedBuildTimestamp" BeforeTargets="CoreGenerateAssemblyInfo;GetAssemblyAttributes">
+    <PropertyGroup>
+      <_BuildTimestampUtc>$([System.DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))</_BuildTimestampUtc>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>BuildTimestampUtc</_Parameter1>
+        <_Parameter2>$(_BuildTimestampUtc)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,4 +1,4 @@
-name: Build & Release MatrixCalmonical.scr
+name: Build & Release MatrixCalmonical (Windows, macOS, Linux, Android & iOS)
 
 on:
   push:
@@ -56,7 +56,7 @@ jobs:
             -NoticesPath "THIRD_PARTY_NOTICES.md" `
             -OutputZip "src/MatrixCalmonical/Assets/EngineBundle.zip"
 
-      - name: Run unit tests (x64 only)
+      - name: Run unit tests (win-x64)
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
@@ -88,7 +88,7 @@ jobs:
           "$hash  ${{ matrix.artifact }}" | Set-Content -Path "$outScr.sha256" -Encoding ascii -NoNewline
           Write-Host "Built $outScr (SHA-256: $hash)"
 
-      - name: Self-test compiled .scr (x64 only)
+      - name: Self-test compiled .scr (win-x64)
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
@@ -111,9 +111,7 @@ jobs:
             }
             Write-Host "=== $arg (ExitCode=$exitCode) ==="
             if (-not [string]::IsNullOrWhiteSpace($out)) { Write-Host $out }
-            if (-not [string]::IsNullOrWhiteSpace($err)) {
-              Write-Host "STDERR:`n$err"
-            }
+            if (-not [string]::IsNullOrWhiteSpace($err)) { Write-Host "STDERR:`n$err" }
             if ($exitCode -ne 0) { exit $exitCode }
           }
 
@@ -131,8 +129,450 @@ jobs:
             dist/${{ matrix.artifact }}
             dist/${{ matrix.artifact }}.sha256
 
+  build-linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    strategy:
+      matrix:
+        include:
+          - rid: linux-x64
+            artifact: MatrixCalmonical-linux-x64.tar.gz
+          - rid: linux-arm64
+            artifact: MatrixCalmonical-linux-arm64.tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Ensure Rezmason/matrix vendor assets & pack EngineBundle.zip
+        shell: pwsh
+        run: |
+          $pin = (Get-Content "VENDOR_PIN.json" -Raw | ConvertFrom-Json).rezmasonMatrixCommit
+          $vendor = "vendor/rezmason-matrix"
+          if (-not (Test-Path "$vendor/index.html")) {
+            if (Test-Path $vendor) { Remove-Item $vendor -Recurse -Force }
+            git init $vendor
+            git -C $vendor remote add origin https://github.com/Rezmason/matrix.git
+            git -C $vendor fetch --depth 1 origin $pin
+            git -C $vendor checkout --detach FETCH_HEAD
+            if (Test-Path "$vendor/.git") { Remove-Item "$vendor/.git" -Recurse -Force }
+          }
+          ./scripts/Pack-EngineBundle.ps1 `
+            -VendorDir "vendor/rezmason-matrix" `
+            -NoticesPath "THIRD_PARTY_NOTICES.md" `
+            -OutputZip "src/MatrixCalmonical/Assets/EngineBundle.zip"
+
+      - name: Run cross-platform unit tests on Linux (linux-x64)
+        if: matrix.rid == 'linux-x64'
+        shell: pwsh
+        run: |
+          dotnet test tests/MatrixCalmonical.Tests/MatrixCalmonical.Tests.csproj -c Release -p:TreatWarningsAsErrors=true --verbosity normal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish single-file Linux binary & package tar.gz (${{ matrix.rid }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          PUB_DIR="publish-${{ matrix.rid }}"
+          dotnet publish src/MatrixCalmonical/MatrixCalmonical.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=none \
+            -p:DebugSymbols=false \
+            -p:TreatWarningsAsErrors=true \
+            -o "$PUB_DIR"
+
+          chmod 0755 "$PUB_DIR/matrixcalmonical"
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$PUB_DIR/"
+
+          mkdir -p dist
+          OUT_TAR="dist/${{ matrix.artifact }}"
+          tar -C "$PUB_DIR" -czf "$OUT_TAR" matrixcalmonical LICENSE THIRD_PARTY_NOTICES.md README.md
+          sha256sum "$OUT_TAR" | awk '{print $1 "  ${{ matrix.artifact }}"}' | tr -d '\n' > "$OUT_TAR.sha256"
+          echo "Built $OUT_TAR ($(cat "$OUT_TAR.sha256"))"
+
+      - name: Self-test compiled Linux binary (linux-x64)
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="./publish-linux-x64/matrixcalmonical"
+          "$BIN" --version
+          "$BIN" --self-test
+          "$BIN" --self-test --simulate-oled
+
+      - name: Generate build provenance attestation (${{ matrix.rid }})
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/${{ matrix.artifact }}
+
+      - name: Upload artifact (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.artifact }}.sha256
+
+  build-macos:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    strategy:
+      matrix:
+        include:
+          - rid: osx-arm64
+            artifact: MatrixCalmonical-macos-arm64.tar.gz
+          - rid: osx-x64
+            artifact: MatrixCalmonical-macos-x64.tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Ensure Rezmason/matrix vendor assets & pack EngineBundle.zip
+        shell: pwsh
+        run: |
+          $pin = (Get-Content "VENDOR_PIN.json" -Raw | ConvertFrom-Json).rezmasonMatrixCommit
+          $vendor = "vendor/rezmason-matrix"
+          if (-not (Test-Path "$vendor/index.html")) {
+            if (Test-Path $vendor) { Remove-Item $vendor -Recurse -Force }
+            git init $vendor
+            git -C $vendor remote add origin https://github.com/Rezmason/matrix.git
+            git -C $vendor fetch --depth 1 origin $pin
+            git -C $vendor checkout --detach FETCH_HEAD
+            if (Test-Path "$vendor/.git") { Remove-Item "$vendor/.git" -Recurse -Force }
+          }
+          ./scripts/Pack-EngineBundle.ps1 `
+            -VendorDir "vendor/rezmason-matrix" `
+            -NoticesPath "THIRD_PARTY_NOTICES.md" `
+            -OutputZip "src/MatrixCalmonical/Assets/EngineBundle.zip"
+
+      - name: Run cross-platform unit tests on macOS (osx-arm64)
+        if: matrix.rid == 'osx-arm64'
+        shell: pwsh
+        run: |
+          dotnet test tests/MatrixCalmonical.Tests/MatrixCalmonical.Tests.csproj -c Release -p:TreatWarningsAsErrors=true --verbosity normal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish macOS MatrixCalmonical.app bundle, ad-hoc codesign & package tar.gz (${{ matrix.rid }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          PUB_DIR="publish-${{ matrix.rid }}"
+          STAGE_DIR="stage-${{ matrix.rid }}"
+          APP_DIR="$STAGE_DIR/MatrixCalmonical.app"
+          VER=$(grep -Eo '<Version>[0-9]+\.[0-9]+\.[0-9]+</Version>' src/MatrixCalmonical/MatrixCalmonical.csproj | sed -E 's/<\/?Version>//g')
+
+          dotnet publish src/MatrixCalmonical/MatrixCalmonical.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            --self-contained true \
+            -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true \
+            -p:DebugType=none \
+            -p:DebugSymbols=false \
+            -p:TreatWarningsAsErrors=true \
+            -o "$PUB_DIR"
+
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$APP_DIR/Contents/MacOS"
+          cp "$PUB_DIR/matrixcalmonical" "$APP_DIR/Contents/MacOS/matrixcalmonical"
+          chmod 0755 "$APP_DIR/Contents/MacOS/matrixcalmonical"
+
+          cat > "$APP_DIR/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleName</key>
+              <string>MatrixCalmonical</string>
+              <key>CFBundleDisplayName</key>
+              <string>MatrixCalmonical</string>
+              <key>CFBundleIdentifier</key>
+              <string>io.github.nonlinearsugar.MatrixCalmonical</string>
+              <key>CFBundleVersion</key>
+              <string>${VER}</string>
+              <key>CFBundleShortVersionString</key>
+              <string>${VER}</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleExecutable</key>
+              <string>matrixcalmonical</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>13.0</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+              <key>NSSupportsAutomaticGraphicsSwitching</key>
+              <true/>
+          </dict>
+          </plist>
+          EOF
+
+          # Ad-hoc codesign so Apple Silicon (arm64) & Intel macOS execute the single-file Mach-O bundle cleanly
+          codesign --force --deep --sign - "$APP_DIR"
+          ln -s "MatrixCalmonical.app/Contents/MacOS/matrixcalmonical" "$STAGE_DIR/matrixcalmonical"
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$STAGE_DIR/"
+
+          mkdir -p dist
+          OUT_TAR="dist/${{ matrix.artifact }}"
+          COPYFILE_DISABLE=1 tar -C "$STAGE_DIR" -czf "$OUT_TAR" MatrixCalmonical.app matrixcalmonical LICENSE THIRD_PARTY_NOTICES.md README.md
+          shasum -a 256 "$OUT_TAR" | awk '{print $1 "  ${{ matrix.artifact }}"}' | tr -d '\n' > "$OUT_TAR.sha256"
+          echo "Built $OUT_TAR ($(cat "$OUT_TAR.sha256"))"
+
+      - name: Self-test signed macOS MatrixCalmonical.app (osx-arm64)
+        if: matrix.rid == 'osx-arm64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="./stage-osx-arm64/MatrixCalmonical.app/Contents/MacOS/matrixcalmonical"
+          "$BIN" --version
+          "$BIN" --self-test
+          "$BIN" --self-test --simulate-oled
+
+      - name: Generate build provenance attestation (${{ matrix.rid }})
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/${{ matrix.artifact }}
+
+      - name: Upload artifact (${{ matrix.rid }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.artifact }}.sha256
+
+  build-android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Ensure Rezmason/matrix vendor assets & pack EngineBundle.zip
+        shell: pwsh
+        run: |
+          $pin = (Get-Content "VENDOR_PIN.json" -Raw | ConvertFrom-Json).rezmasonMatrixCommit
+          $vendor = "vendor/rezmason-matrix"
+          if (-not (Test-Path "$vendor/index.html")) {
+            if (Test-Path $vendor) { Remove-Item $vendor -Recurse -Force }
+            git init $vendor
+            git -C $vendor remote add origin https://github.com/Rezmason/matrix.git
+            git -C $vendor fetch --depth 1 origin $pin
+            git -C $vendor checkout --detach FETCH_HEAD
+            if (Test-Path "$vendor/.git") { Remove-Item "$vendor/.git" -Recurse -Force }
+          }
+          ./scripts/Pack-EngineBundle.ps1 `
+            -VendorDir "vendor/rezmason-matrix" `
+            -NoticesPath "THIRD_PARTY_NOTICES.md" `
+            -OutputZip "src/MatrixCalmonical/Assets/EngineBundle.zip"
+
+      - name: Install .NET Android workload, build & sign universal APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then
+            export JAVA_HOME="$JAVA_HOME_21_X64"
+            export PATH="$JAVA_HOME/bin:$PATH"
+          elif [ -n "${JAVA_HOME_17_X64:-}" ]; then
+            export JAVA_HOME="$JAVA_HOME_17_X64"
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using JAVA_HOME=${JAVA_HOME:-default}, ANDROID_SDK=$SDK_DIR"
+
+          dotnet workload install android
+
+          dotnet build src/MatrixCalmonical.Android/MatrixCalmonical.Android.csproj \
+            -t:InstallAndroidDependencies \
+            -f net10.0-android \
+            -p:AndroidSdkDirectory="$SDK_DIR" \
+            -p:AcceptAndroidSDKLicenses=true
+
+          KS_PATH="${RUNNER_TEMP}/mc-release.keystore"
+          rm -f "$KS_PATH"
+          keytool -genkeypair -noprompt \
+            -keystore "$KS_PATH" \
+            -alias matrixcalmonical \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass matrixcalmonical -keypass matrixcalmonical \
+            -dname "CN=nonlinearsugar, OU=OpenSource, O=MatrixCalmonical, C=US"
+
+          dotnet publish src/MatrixCalmonical.Android/MatrixCalmonical.Android.csproj \
+            -c Release \
+            -f net10.0-android \
+            -p:AndroidSdkDirectory="$SDK_DIR" \
+            -p:AndroidPackageFormat=apk \
+            -p:AndroidKeyStore=true \
+            -p:AndroidSigningKeyStore="$KS_PATH" \
+            -p:AndroidSigningKeyAlias=matrixcalmonical \
+            -p:AndroidSigningKeyPass=matrixcalmonical \
+            -p:AndroidSigningStorePass=matrixcalmonical \
+            -p:TreatWarningsAsErrors=true \
+            -o publish-android
+
+          SIGNED_APK=$(find publish-android src/MatrixCalmonical.Android/bin/Release -type f -name "*-Signed.apk" | head -n 1)
+          if [ -z "$SIGNED_APK" ]; then
+            SIGNED_APK=$(find publish-android src/MatrixCalmonical.Android/bin/Release -type f -name "*.apk" | head -n 1)
+          fi
+          test -n "$SIGNED_APK" && test -f "$SIGNED_APK"
+
+          mkdir -p dist
+          OUT_APK="dist/MatrixCalmonical-android.apk"
+          cp "$SIGNED_APK" "$OUT_APK"
+
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$OUT_APK"
+          fi
+
+          sha256sum "$OUT_APK" | awk '{print $1 "  MatrixCalmonical-android.apk"}' | tr -d '\n' > "$OUT_APK.sha256"
+          echo "Built $OUT_APK ($(cat "$OUT_APK.sha256"))"
+
+      - name: Generate build provenance attestation (Android APK)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/MatrixCalmonical-android.apk
+
+      - name: Upload artifact (Android APK)
+        uses: actions/upload-artifact@v7
+        with:
+          name: MatrixCalmonical-android.apk
+          path: |
+            dist/MatrixCalmonical-android.apk
+            dist/MatrixCalmonical-android.apk.sha256
+
+  build-ios:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Ensure Rezmason/matrix vendor assets & pack EngineBundle.zip
+        shell: pwsh
+        run: |
+          $pin = (Get-Content "VENDOR_PIN.json" -Raw | ConvertFrom-Json).rezmasonMatrixCommit
+          $vendor = "vendor/rezmason-matrix"
+          if (-not (Test-Path "$vendor/index.html")) {
+            if (Test-Path $vendor) { Remove-Item $vendor -Recurse -Force }
+            git init $vendor
+            git -C $vendor remote add origin https://github.com/Rezmason/matrix.git
+            git -C $vendor fetch --depth 1 origin $pin
+            git -C $vendor checkout --detach FETCH_HEAD
+            if (Test-Path "$vendor/.git") { Remove-Item "$vendor/.git" -Recurse -Force }
+          }
+          ./scripts/Pack-EngineBundle.ps1 `
+            -VendorDir "vendor/rezmason-matrix" `
+            -NoticesPath "THIRD_PARTY_NOTICES.md" `
+            -OutputZip "src/MatrixCalmonical/Assets/EngineBundle.zip"
+
+      - name: Install .NET iOS workload, build arm64 app & package IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting Xcode: $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE"
+          fi
+          xcodebuild -version
+
+          dotnet workload install ios
+
+          dotnet build src/MatrixCalmonical.iOS/MatrixCalmonical.iOS.csproj \
+            -c Release \
+            -f net10.0-ios \
+            -r ios-arm64 \
+            -p:EnableCodeSigning=false \
+            -p:CodesignRequireProvisioningProfile=false \
+            -p:_ValidateXcodeVersion=false \
+            -p:BuildIpa=false \
+            -p:TreatWarningsAsErrors=true
+
+          APP_BUNDLE=$(find src/MatrixCalmonical.iOS/bin/Release -type d -name "MatrixCalmonical.app" | head -n 1)
+          test -n "$APP_BUNDLE" && test -d "$APP_BUNDLE"
+          test -f "$APP_BUNDLE/MatrixCalmonical"
+          chmod 0755 "$APP_BUNDLE/MatrixCalmonical"
+          file "$APP_BUNDLE/MatrixCalmonical"
+
+          # Ad-hoc sign Mach-O bundle for sideloaders (AltStore / SideStore / Sideloadly / Feather / TrollStore / Xcode)
+          codesign --force --deep --sign - "$APP_BUNDLE"
+
+          rm -rf ipa-stage dist
+          mkdir -p ipa-stage/Payload dist
+          cp -R "$APP_BUNDLE" ipa-stage/Payload/MatrixCalmonical.app
+          (cd ipa-stage && COPYFILE_DISABLE=1 zip -qry "../dist/MatrixCalmonical-ios-arm64.ipa" Payload)
+
+          unzip -l dist/MatrixCalmonical-ios-arm64.ipa | head -n 25
+          shasum -a 256 dist/MatrixCalmonical-ios-arm64.ipa | awk '{print $1 "  MatrixCalmonical-ios-arm64.ipa"}' | tr -d '\n' > dist/MatrixCalmonical-ios-arm64.ipa.sha256
+          echo "Built dist/MatrixCalmonical-ios-arm64.ipa ($(cat dist/MatrixCalmonical-ios-arm64.ipa.sha256))"
+
+      - name: Generate build provenance attestation (iOS IPA)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/MatrixCalmonical-ios-arm64.ipa
+
+      - name: Upload artifact (iOS IPA)
+        uses: actions/upload-artifact@v7
+        with:
+          name: MatrixCalmonical-ios-arm64.ipa
+          path: |
+            dist/MatrixCalmonical-ios-arm64.ipa
+            dist/MatrixCalmonical-ios-arm64.ipa.sha256
+
   release:
-    needs: build-windows
+    needs:
+      - build-windows
+      - build-linux
+      - build-macos
+      - build-android
+      - build-ios
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -166,4 +606,7 @@ jobs:
           generate_release_notes: false
           files: |
             release-assets/*.scr
+            release-assets/*.tar.gz
+            release-assets/*.apk
+            release-assets/*.ipa
             release-assets/*.sha256

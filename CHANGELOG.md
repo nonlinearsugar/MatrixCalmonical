@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.7.0] - 2026-12-11
+
+### Added
+- **Native macOS (`osx-arm64`, `osx-x64`), Linux (`linux-x64`, `linux-arm64`), Android (`.apk`), and iOS / iPadOS (`.ipa`) Releases (`Unix/`, `MatrixCalmonical.Android/`, `MatrixCalmonical.iOS/`, `.github/workflows/release.yml`):**
+  - **macOS (`MatrixCalmonical.app` + `matrixcalmonical` CLI):** Native `.NET 10` single-file builds with typed `arm64`/`x86_64` Objective-C bindings (`MacAppKitHost.cs`) to `AppKit.framework` & `WebKit.framework` (`NSScreenSaverWindowLevel` per-monitor borderless `WKWebView` windows, ProMotion `120Hz+` / `240Hz` refresh detection, `SPDisplaysDataType` OLED probing, `CoreAudio.framework` `kAudioDevicePropertyDeviceIsRunningSomewhere` active-sound guard, `CoreGraphics.framework` `CGDisplayIsAsleep` monitor-sleep audio/GPU shutoff, dark Aqua Settings Studio & 7-Step Wizard, and `~/Applications/MatrixCalmonical.app` `--install`).
+  - **Linux (`matrixcalmonical` for Wayland & X11):** Native `.NET 10` single-file builds (`LinuxDesktopHost.cs`) dynamically binding `libgtk-3.so.0` + `libwebkit2gtk-4.1.so.0` / `4.0.so.37` for per-monitor fullscreen windows with automatic isolated Chromium/Chrome/Brave/Edge `--app` / `--kiosk` / `--headless=new` fallback, kernel `/sys/class/drm/card*-*/edid` DisplayID 2.x & EDID OLED detection (`xrandr` / `wlr-randr`), `/proc/asound` + `pactl` active-audio guard, DRM `dpms` display-sleep shutoff, read-only `playerctl` MPRIS ticker, and `~/.local/bin` + Freedesktop `.desktop` `--install`.
+  - **Android (`MatrixCalmonical-android.apk` — Universal `arm64-v8a` & `x86_64`):** Native `.NET 10 for Android` app + OS **`DreamService` Screen Saver / Daydream** (`Settings -> Display -> Screen saver` & Android TV Ambient Screensaver) with 120Hz/144Hz LTPO high-refresh display mode selection, AMOLED burn-in protection, `AudioManager.IsMusicActive` external-audio guard, immediate `OnDreamingStopped` / `OnPause` audio & GPU shutoff, `@xml/network_security_config` + `LoopbackOnlyWebViewClient` air-gap firewall, and responsive touch Studio + 7-Step Wizard.
+  - **iOS & iPadOS (`MatrixCalmonical-ios-arm64.ipa`):** Native `.NET 10 for iOS` universal iPhone/iPad package (sideloadable via AltStore, SideStore, Sideloadly, Feather, or Xcode) with `120Hz` ProMotion (`CADisableMinimumFrameDurationOnPhone`), Super Retina OLED burn-in protection, `AVAudioSessionCategory.Ambient` (`OtherAudioPlaying` guard), `IdleTimerDisabled` dock/StandBy mode, and immediate `WillResignActive` / screen-lock audio & GPU shutoff.
+  - **Per-Session Capability-Token Loopback Studio, Wizard & Audio Streamer (`UnixLoopbackServer.cs`, `UnixStudioUiHtml.cs`, `Assets/mcAudio.js`):** Ephemeral `127.0.0.1:0` server gated by a per-launch 256-bit capability token and strict `Content-Security-Policy: default-src 'self'` header providing the full 16-preset Settings Studio, 7-Step Auto-Rotating Demo Wizard, touch HUD drawer, HTTP `206 Partial Content` local audio streaming, Web Audio 3-band (`Bass`, `Mid`, `Onset`) `AnalyserNode` FFT beat-reactivity, and cryptographic **SLSA Build Provenance Attestations** across all **8 release binaries**.
+
+### Fixed
+- **Codebase Audit Fixes (`LocalByoaPlayer.cs`, `ConfigWindow.xaml.cs`, `LocalMusicLibraryIndexer.cs`, `EngineExtractor.cs`, `Pack-EngineBundle.ps1`):**
+  - Prevented synchronous recursion / infinite `OnMediaFailed` retry loops in `LocalByoaPlayer` when every track in a playlist is offline or unreadable (`_consecutiveFailures` circuit breaker).
+  - Fixed `ConfigWindow` live volume slider dragging restarting Track `0` from `0:00` on every slider tick during local music audition (`SetVolume` / `__mcSetAudioVolume` applied in-place).
+  - Raised `LocalMusicLibraryIndexer` Ogg Vorbis / Opus page scanning from `12` pages (~48 KB) to `512` pages (`4 MB` cap) with partial-packet comment recovery so `.ogg`/`.opus` tracks embedding large `METADATA_BLOCK_PICTURE` cover art retain all metadata tags.
+  - Added MPEG `Xing`/`Info` VBR, Fraunhofer `VBRI`, and CBR frame-header duration computation plus `TXXX`/`TXX` user text frames (`ALBUMARTIST`, `COMPOSER`) to `LocalMusicLibraryIndexer` so `.mp3` files without ID3 `TLEN` report accurate track durations while reading `< 4 KB`.
+  - Made `LocalMusicLibraryIndexer` cache dictionary keys and `EngineExtractor` Zip-Slip / mutex guards OS-aware (`StringComparer.Ordinal` on case-sensitive Linux filesystems; Unix-safe mutex naming) and normalized path separators in `scripts/Pack-EngineBundle.ps1` (`PATCH_REV=12`).
+
+---
+
 ## [1.6.0] - 2026-12-07
 
 ### Added
@@ -174,6 +194,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.7.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.3.0...v1.4.0
