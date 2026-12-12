@@ -131,6 +131,32 @@ public sealed class SaverConfig
         Converters = { new AudioSourceModeJsonConverter(), new JsonStringEnumConverter() }
     };
 
+    private static readonly JsonSerializerOptions PortableJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+        Converters = { new AudioSourceModeJsonConverter(), new JsonStringEnumConverter() }
+    };
+
+    private static readonly HashSet<string> KnownPortableJsonKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        nameof(ConfigVersion),
+        nameof(BehaviorMode),
+        nameof(Preset),
+        nameof(FontOverride),
+        nameof(Renderer),
+        nameof(SymbolSizeDip),
+        nameof(AnimationSpeed),
+        nameof(Density),
+        nameof(FallSpeed),
+        nameof(UseCustomColor),
+        nameof(PowerMode),
+        nameof(AudioMode)
+    };
+
     public int ConfigVersion { get; set; } = CurrentConfigVersion;
     public bool FirstRunCompleted { get; set; } = false;
     public SaverBehaviorMode BehaviorMode { get; set; } = SaverBehaviorMode.Calm;
@@ -481,6 +507,152 @@ public sealed class SaverConfig
         }
         copy.PresetMusicOverrides = pmCopy;
         return copy;
+    }
+
+    /// <summary>
+    /// Builds a deterministic suggested filename for exporting a shareable MatrixCalmonical JSON profile.
+    /// </summary>
+    public string BuildSuggestedProfileFileName()
+    {
+        Sanitize();
+        string modeSlug = BehaviorMode == SaverBehaviorMode.Canonical ? "canonical" : "calm";
+        return $"MatrixCalmonical-{Preset}-{modeSlug}.json";
+    }
+
+    /// <summary>
+    /// Exports a cross-platform portable JSON profile with all machine-local filesystem paths and hardware monitor IDs stripped
+    /// so profiles can be shared safely across Windows, macOS, Linux, Android, and iOS with zero PII leakage.
+    /// </summary>
+    public string ExportPortableProfileJson()
+    {
+        var portable = Clone();
+        portable.Sanitize();
+        portable.FirstRunCompleted = true;
+        portable.LocalAudioPath = "";
+        portable.MonitorOverrides.Clear();
+        portable.GlobalMusicOverride = StripLocalPathsFromOverride(portable.GlobalMusicOverride);
+
+        var cleanedMap = new Dictionary<string, PresetMusicOverride>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, ov) in portable.PresetMusicOverrides)
+        {
+            var stripped = StripLocalPathsFromOverride(ov);
+            if (!stripped.IsDefaultAuto)
+            {
+                cleanedMap[k] = stripped;
+            }
+        }
+        portable.PresetMusicOverrides = cleanedMap;
+        return JsonSerializer.Serialize(portable, PortableJsonOptions);
+    }
+
+    private static PresetMusicOverride StripLocalPathsFromOverride(PresetMusicOverride? ov)
+    {
+        var cleaned = SanitizeMusicOverride(ov);
+        if (cleaned.FilterKind == LocalModeFilterKind.PlaylistOrPath)
+        {
+            cleaned.FilterKind = LocalModeFilterKind.AutoSoundtrackMatch;
+            cleaned.FilterValue = "";
+        }
+        cleaned.LocalPathOverride = "";
+        return cleaned;
+    }
+
+    /// <summary>
+    /// Parses and sanitizes an imported JSON profile (accepting both Windows PascalCase and Unix/Mobile camelCase JSON),
+    /// while preserving the host machine's existing local music root and per-monitor hardware overrides when omitted.
+    /// </summary>
+    public static bool TryImportPortableProfileJson(
+        string? json,
+        SaverConfig? hostBaseline,
+        out SaverConfig imported,
+        out string errorMessage)
+    {
+        imported = hostBaseline?.Clone() ?? new SaverConfig();
+        errorMessage = "";
+
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            errorMessage = "Profile file is empty.";
+            return false;
+        }
+
+        if (json.Length > 256 * 1024)
+        {
+            errorMessage = "Profile file exceeds maximum allowed size (256 KB).";
+            return false;
+        }
+
+        try
+        {
+            var docOpts = new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip
+            };
+            using (var doc = JsonDocument.Parse(json, docOpts))
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    errorMessage = "Profile JSON root must be a JSON object.";
+                    return false;
+                }
+
+                bool hasRecognizedField = false;
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (KnownPortableJsonKeys.Contains(prop.Name))
+                    {
+                        hasRecognizedField = true;
+                        break;
+                    }
+                }
+
+                if (!hasRecognizedField)
+                {
+                    errorMessage = "JSON file does not contain any recognized MatrixCalmonical profile fields.";
+                    return false;
+                }
+            }
+
+            var parsed = JsonSerializer.Deserialize<SaverConfig>(json, PortableJsonOptions);
+            if (parsed is null)
+            {
+                errorMessage = "Unable to deserialize MatrixCalmonical profile.";
+                return false;
+            }
+
+            parsed.MonitorOverrides = NormalizeMonitorOverrides(parsed.MonitorOverrides);
+            parsed.PresetMusicOverrides = NormalizePresetMusicOverrides(parsed.PresetMusicOverrides);
+            parsed.Sanitize();
+
+            if (hostBaseline is not null)
+            {
+                parsed.FirstRunCompleted = hostBaseline.FirstRunCompleted || parsed.FirstRunCompleted;
+                if (string.IsNullOrWhiteSpace(parsed.LocalAudioPath) && !string.IsNullOrWhiteSpace(hostBaseline.LocalAudioPath))
+                {
+                    parsed.LocalAudioPath = hostBaseline.LocalAudioPath;
+                }
+                if (parsed.MonitorOverrides.Count == 0 && hostBaseline.MonitorOverrides.Count > 0)
+                {
+                    parsed.MonitorOverrides = new Dictionary<string, MonitorPanelOverride>(
+                        hostBaseline.MonitorOverrides,
+                        StringComparer.OrdinalIgnoreCase);
+                }
+            }
+
+            imported = parsed;
+            return true;
+        }
+        catch (JsonException jex)
+        {
+            errorMessage = $"Invalid JSON syntax: {jex.Message}";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Unable to import profile: {ex.Message}";
+            return false;
+        }
     }
 
     internal static Dictionary<string, PresetMusicOverride> NormalizePresetMusicOverrides(

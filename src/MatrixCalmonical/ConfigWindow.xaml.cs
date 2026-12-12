@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -63,6 +64,7 @@ public partial class ConfigWindow : Window
     private long _libraryScanGeneration;
 
     private ConfigSurfaceMode _surfaceMode = ConfigSurfaceMode.ManualStudio;
+    private string _manualPresetCategoryFilter = "All";
     private DemoWizardState _wizardState = new();
     private SaverConfig? _preWizardSnapshot;
     private bool _preWizardSimOled;
@@ -737,6 +739,7 @@ public partial class ConfigWindow : Window
             CalmModeRadio.IsChecked = !isCanonical;
             CanonicalModeRadio.IsChecked = isCanonical;
 
+            UpdateManualPresetEraFilterVisuals();
             PresetCombo.SelectedValue = _workingConfig.Preset;
             FontCombo.SelectedValue = _workingConfig.FontOverride;
             RendererCombo.SelectedValue = _workingConfig.Renderer;
@@ -1453,6 +1456,7 @@ public partial class ConfigWindow : Window
         var fresh = new SaverConfig();
         CopyConfigValues(fresh, _workingConfig, preserveFirstRun: true);
         _auditionPreviewAudio = false;
+        _manualPresetCategoryFilter = "All";
 
         _previewWebGpuFallbackAttempted = false;
         _previewRendererOverride = null;
@@ -1462,6 +1466,263 @@ public partial class ConfigWindow : Window
         SyncPreviewAuditionState();
         SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
         InvalidateAndRewarmTestPool();
+    }
+
+    internal void ApplyManualPresetEraFilter(string filter, bool jumpToFirstIfFilteredOut)
+    {
+        _manualPresetCategoryFilter = string.IsNullOrWhiteSpace(filter) ? "All" : filter;
+        var allowedIds = DemoWizardCatalog.GetPresetsForFilter(_manualPresetCategoryFilter)
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (jumpToFirstIfFilteredOut &&
+            allowedIds.Count > 0 &&
+            !allowedIds.Contains(_workingConfig.Preset))
+        {
+            string firstId = DemoWizardCatalog.GetPresetsForFilter(_manualPresetCategoryFilter)[0].Id;
+            _previewRecoveryTimestampsMs.Clear();
+            _workingConfig.ApplyPresetDefaults(firstId);
+        }
+
+        SyncControlsFromConfig();
+        if (jumpToFirstIfFilteredOut)
+        {
+            SyncPreviewAuditionState();
+            SchedulePreviewRefresh(immediate: true);
+        }
+    }
+
+    private void UpdateManualPresetEraFilterVisuals()
+    {
+        var allowedIds = DemoWizardCatalog.GetPresetsForFilter(_manualPresetCategoryFilter)
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (object itemObj in PresetCombo.Items)
+        {
+            if (itemObj is ComboBoxItem cbi && cbi.Tag is string tag)
+            {
+                bool keepVisible = allowedIds.Count == 0 ||
+                                   allowedIds.Contains(tag) ||
+                                   string.Equals(tag, _workingConfig.Preset, StringComparison.OrdinalIgnoreCase);
+                cbi.Visibility = keepVisible ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        Style activeBtnStyle = (Style)FindResource("AccentOutlineButton");
+        Style normalBtnStyle = (Style)FindResource("DarkButton");
+        ManualFilterAll.Style = _manualPresetCategoryFilter == "All" ? activeBtnStyle : normalBtnStyle;
+        ManualFilterFilms.Style = _manualPresetCategoryFilter == "Films" ? activeBtnStyle : normalBtnStyle;
+        ManualFilterAnimatrix.Style = _manualPresetCategoryFilter == "Animatrix" ? activeBtnStyle : normalBtnStyle;
+        ManualFilter3D.Style = _manualPresetCategoryFilter == "3D" ? activeBtnStyle : normalBtnStyle;
+        ManualFilterVariants.Style = _manualPresetCategoryFilter == "Variants" ? activeBtnStyle : normalBtnStyle;
+    }
+
+    private void ManualPresetFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string filter)
+        {
+            ApplyManualPresetEraFilter(filter, jumpToFirstIfFilteredOut: true);
+        }
+    }
+
+    internal bool TryApplyImportedProfileJson(string json, out string errorMessage)
+    {
+        if (!SaverConfig.TryImportPortableProfileJson(json, _workingConfig, out var imported, out errorMessage))
+        {
+            return false;
+        }
+
+        CopyConfigValues(imported, _workingConfig, preserveFirstRun: true);
+        _manualPresetCategoryFilter = "All";
+        _wizardState = DemoWizardState.FromConfig(_workingConfig);
+        _previewWebGpuFallbackAttempted = false;
+        _previewRendererOverride = null;
+        _previewRecoveryTimestampsMs.Clear();
+
+        if (_surfaceMode == ConfigSurfaceMode.InteractiveWizard)
+        {
+            ApplyWizardStateAndRefreshUi(redetectDisplays: true, immediatePreview: true);
+        }
+        else
+        {
+            SyncControlsFromConfig();
+            SyncPreviewAuditionState();
+            SchedulePreviewRefresh(redetectDisplays: true, immediate: true);
+            InvalidateAndRewarmTestPool();
+        }
+        _installNote = $"Imported profile ({_workingConfig.Preset} · {_workingConfig.BehaviorMode})";
+        UpdateStatusLine();
+        return true;
+    }
+
+    private void ExportProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_surfaceMode == ConfigSurfaceMode.ManualStudio)
+        {
+            SyncConfigFromControls();
+        }
+
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export Portable MatrixCalmonical Profile (.json)",
+            Filter = "MatrixCalmonical Profile (*.json)|*.json",
+            DefaultExt = ".json",
+            FileName = _workingConfig.BuildSuggestedProfileFileName()
+        };
+
+        if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+        {
+            try
+            {
+                string portableJson = _workingConfig.ExportPortableProfileJson();
+                File.WriteAllText(dlg.FileName, portableJson, System.Text.Encoding.UTF8);
+                _installNote = $"Exported portable profile: {Path.GetFileName(dlg.FileName)}";
+                UpdateStatusLine();
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(
+                    this,
+                    $"Could not write profile to '{dlg.FileName}':\n\n{ex.Message}",
+                    "MatrixCalmonical — Export Profile",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private void ImportProfile_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Import Portable MatrixCalmonical Profile (.json)",
+            Filter = "MatrixCalmonical Profile (*.json)|*.json|All Files (*.*)|*.*"
+        };
+
+        if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+        {
+            try
+            {
+                string rawJson = File.ReadAllText(dlg.FileName, System.Text.Encoding.UTF8);
+                if (!TryApplyImportedProfileJson(rawJson, out string err))
+                {
+                    System.Windows.MessageBox.Show(
+                        this,
+                        $"Could not import '{Path.GetFileName(dlg.FileName)}':\n\n{err}",
+                        "MatrixCalmonical — Import Profile",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show(
+                    this,
+                    $"Could not read '{dlg.FileName}':\n\n{ex.Message}",
+                    "MatrixCalmonical — Import Profile",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private void ConfigWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        Key effectiveKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (HandleStudioShortcutKey(effectiveKey, Keyboard.Modifiers, Keyboard.FocusedElement))
+        {
+            e.Handled = true;
+        }
+    }
+
+    internal bool HandleStudioShortcutKey(Key key, ModifierKeys modifiers, object? focusedElement)
+    {
+        if (_isClosed || _testingFullscreen)
+        {
+            return false;
+        }
+
+        bool ctrlOnly = (modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift)) == ModifierKeys.Control;
+        if (ctrlOnly && key == Key.S)
+        {
+            if (_surfaceMode == ConfigSurfaceMode.InteractiveWizard)
+            {
+                DemoWizardCatalog.ApplyToConfig(_wizardState, _workingConfig, _displays);
+                if (TrySaveConfig())
+                {
+                    Close();
+                }
+            }
+            else
+            {
+                Save_Click(this, new RoutedEventArgs());
+            }
+            return true;
+        }
+
+        if ((modifiers == ModifierKeys.None && key == Key.F5) || (ctrlOnly && key == Key.T))
+        {
+            TestFullscreen_Click(this, new RoutedEventArgs());
+            return true;
+        }
+
+        if (modifiers == ModifierKeys.None && key == Key.Escape)
+        {
+            if (IsAnyComboDropDownOpen(focusedElement as DependencyObject))
+            {
+                return false;
+            }
+
+            if (_surfaceMode == ConfigSurfaceMode.InteractiveWizard)
+            {
+                WizardCancelToManual_Click(this, new RoutedEventArgs());
+                return true;
+            }
+            if (_surfaceMode == ConfigSurfaceMode.WelcomeChoice)
+            {
+                WelcomeGoManual_Click(this, new RoutedEventArgs());
+                return true;
+            }
+
+            Close();
+            return true;
+        }
+
+        if (modifiers == ModifierKeys.None &&
+            _surfaceMode == ConfigSurfaceMode.InteractiveWizard &&
+            _wizardState.CurrentStep != WizardStepId.Summary &&
+            focusedElement is not System.Windows.Controls.TextBox and not System.Windows.Controls.ComboBox and not System.Windows.Controls.ComboBoxItem and not System.Windows.Controls.Slider)
+        {
+            if (key == Key.Left)
+            {
+                WizardPrevOption_Click(this, new RoutedEventArgs());
+                return true;
+            }
+            if (key == Key.Right)
+            {
+                WizardNextOption_Click(this, new RoutedEventArgs());
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsAnyComboDropDownOpen(DependencyObject? focused)
+    {
+        var cur = focused;
+        while (cur is not null)
+        {
+            if (cur is System.Windows.Controls.ComboBox cb && cb.IsDropDownOpen)
+            {
+                return true;
+            }
+            cur = cur is Visual || cur is System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(cur)
+                : LogicalTreeHelper.GetParent(cur);
+        }
+        return false;
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)

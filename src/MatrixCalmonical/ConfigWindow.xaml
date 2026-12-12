@@ -10,7 +10,8 @@
         WindowStartupLocation="CenterScreen"
         Background="#0B0F0D"
         Foreground="#E8F3EC"
-        FontFamily="Segoe UI">
+        FontFamily="Segoe UI"
+        PreviewKeyDown="ConfigWindow_PreviewKeyDown">
 
     <Window.Resources>
         <SolidColorBrush x:Key="BgBrush" Color="#0B0F0D" />
@@ -1068,6 +1069,15 @@
                                 </RadioButton>
                             </Grid>
 
+                            <!-- Quick Era Filter Pills for Manual Studio Preset Selector -->
+                            <WrapPanel x:Name="ManualPresetFilterPanel" Margin="0,0,0,8">
+                                <Button x:Name="ManualFilterAll" Content="All (16)" Tag="All" Style="{StaticResource AccentOutlineButton}" Height="25" Padding="9,2" FontSize="11" Margin="0,0,6,4" ToolTip="Show all 16 Matrix, Animatrix, 3D &amp; lore presets." Click="ManualPresetFilter_Click" />
+                                <Button x:Name="ManualFilterFilms" Content="Films (5)" Tag="Films" Style="{StaticResource DarkButton}" Height="25" Padding="9,2" FontSize="11" Margin="0,0,6,4" ToolTip="Filter to Matrix feature film presets (1999–2021)." Click="ManualPresetFilter_Click" />
+                                <Button x:Name="ManualFilterAnimatrix" Content="Animatrix (3)" Tag="Animatrix" Style="{StaticResource DarkButton}" Height="25" Padding="9,2" FontSize="11" Margin="0,0,6,4" ToolTip="Filter to The Animatrix anthology presets." Click="ManualPresetFilter_Click" />
+                                <Button x:Name="ManualFilter3D" Content="3D (4)" Tag="3D" Style="{StaticResource DarkButton}" Height="25" Padding="9,2" FontSize="11" Margin="0,0,6,4" ToolTip="Filter to volumetric 3D fly-through presets." Click="ManualPresetFilter_Click" />
+                                <Button x:Name="ManualFilterVariants" Content="Lore &amp; Variants (5)" Tag="Variants" Style="{StaticResource DarkButton}" Height="25" Padding="9,2" FontSize="11" Margin="0,0,0,4" ToolTip="Filter to Architect older-Matrix lore &amp; upstream Rezmason variants." Click="ManualPresetFilter_Click" />
+                            </WrapPanel>
+
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="210" />
@@ -1084,6 +1094,7 @@
                                     <TextBlock Text="Films, Animatrix &amp; upstream variants" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
                                 <ComboBox Grid.Row="0" Grid.Column="1" x:Name="PresetCombo"
+                                          AutomationProperties.Name="Film and Lore Style Preset"
                                           SelectedValuePath="Tag"
                                           MaxDropDownHeight="380"
                                           ToolTip="Pick a faithful preset from the Matrix films, The Animatrix, or upstream Rezmason variants. Applies Calm or Canonical defaults based on the mode selected above."
@@ -1111,6 +1122,7 @@
                                     <TextBlock Text="Swap alphabet while keeping preset rules" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
                                 <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FontCombo"
+                                          AutomationProperties.Name="Glyph Font Override"
                                           SelectedValuePath="Tag"
                                           ToolTip="Keep 'Preset Default' for the film's authentic alphabet, or mix any bundled MSDF symbol set into the active preset."
                                           SelectionChanged="OnAnyControlChanged">
@@ -1130,6 +1142,7 @@
                                     <TextBlock Text="Shader backend for GPU rendering" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
                                 <ComboBox Grid.Row="2" Grid.Column="1" x:Name="RendererCombo"
+                                          AutomationProperties.Name="Web Graphics API Backend"
                                           SelectedValuePath="Tag"
                                           ToolTip="regl (WebGL/D3D11 ANGLE) is battle-tested and instant hot-swap capable. webgpu is experimental and falls back automatically on errors."
                                           SelectionChanged="OnAnyControlChanged">
@@ -1175,6 +1188,7 @@
                                     <TextBlock Text="Physical glyph size across monitors" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
                                 <Slider Grid.Row="0" Grid.Column="1" x:Name="SymbolSizeSlider" Minimum="5.0" Maximum="64.0"
+                                        AutomationProperties.Name="Symbol Size Pixels"
                                         ToolTip="Controls how large each character appears in device-independent pixels, keeping glyphs consistent across ultrawide, 4K, and secondary monitors."
                                         ValueChanged="OnSliderChanged" />
                                 <TextBlock Grid.Row="0" Grid.Column="2" x:Name="SymbolSizeValue" HorizontalAlignment="Right" Foreground="#8BA597" />
@@ -1184,6 +1198,7 @@
                                     <TextBlock Text="Overall animation pace multiplier" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
                                 <Slider Grid.Row="1" Grid.Column="1" x:Name="MasterSpeedSlider" Minimum="0.10" Maximum="3.00"
+                                        AutomationProperties.Name="Master Animation Speed"
                                         ToolTip="Scales fall speed, cipher mutation, and 3D fly-through together without altering your relative balance."
                                         ValueChanged="OnSliderChanged" />
                                 <TextBlock Grid.Row="1" Grid.Column="2" x:Name="MasterSpeedValue" HorizontalAlignment="Right" Foreground="#8BA597" />
@@ -1193,6 +1208,7 @@
                                     <TextBlock Text="How crowded the streams appear" Style="{StaticResource ControlHint}" />
                                 </StackPanel>
                                 <Slider Grid.Row="2" Grid.Column="1" x:Name="DensitySlider" Minimum="0.15" Maximum="2.50"
+                                        AutomationProperties.Name="Rain Stream Density"
                                         ToolTip="Lowers or raises the number of active digital rain streams without shrinking glyph size."
                                         ValueChanged="OnSliderChanged" />
                                 <TextBlock Grid.Row="2" Grid.Column="2" x:Name="DensityValue" HorizontalAlignment="Right" Foreground="#8BA597" />
@@ -1688,13 +1704,15 @@
         <!-- Footer Bar (Visible in Full Manual Studio) -->
         <DockPanel x:Name="ManualFooterBar" Grid.Row="1" Margin="0,12,0,0">
             <TextBlock DockPanel.Dock="Left"
-                       Text="Zero-daemon standalone .scr · Settings saved to %APPDATA%\MatrixCalmonical\config.json · Engine: Rezmason/matrix (MIT)"
+                       Text="Zero-daemon standalone .scr · Config: %APPDATA%\MatrixCalmonical\config.json · Shortcuts: Ctrl+S Save · F5 Test · Esc Cancel"
                        FontSize="11"
                        Foreground="#8BA597" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="ImportProfileButton" Content="Import Profile..." Style="{StaticResource DarkButton}" ToolTip="Import a portable MatrixCalmonical .json profile (Windows, macOS, Linux, Android, or iOS)." Click="ImportProfile_Click" Margin="0,0,8,0" />
+                <Button x:Name="ExportProfileButton" Content="Export Profile..." Style="{StaticResource DarkButton}" ToolTip="Export a shareable zero-PII .json profile (strips local filesystem paths &amp; monitor IDs)." Click="ExportProfile_Click" Margin="0,0,8,0" />
                 <Button Content="Reset Defaults" Style="{StaticResource DarkButton}" ToolTip="Restore factory defaults and clear per-monitor overrides." Click="ResetDefaults_Click" Margin="0,0,8,0" />
-                <Button Content="Cancel" Style="{StaticResource DarkButton}" ToolTip="Close settings without saving changes." IsCancel="True" Click="Cancel_Click" Margin="0,0,8,0" />
-                <Button Content="Save &amp; Close" Style="{StaticResource PrimaryButton}" ToolTip="Save all settings to %APPDATA%\MatrixCalmonical\config.json and exit." IsDefault="True" Click="Save_Click" />
+                <Button Content="Cancel" Style="{StaticResource DarkButton}" ToolTip="Close settings without saving changes (Esc)." Click="Cancel_Click" Margin="0,0,8,0" />
+                <Button Content="Save &amp; Close" Style="{StaticResource PrimaryButton}" ToolTip="Save all settings to %APPDATA%\MatrixCalmonical\config.json and exit (Ctrl+S)." IsDefault="True" Click="Save_Click" />
             </StackPanel>
         </DockPanel>
     </Grid>

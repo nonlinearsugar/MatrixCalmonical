@@ -3148,6 +3148,225 @@ public sealed class Win11CompatibilityMatrixTests
         }
     }
 
+    [Fact]
+    public async Task Cycle9_StudioAndWpfWizardUxFilterExportImportAndKeyboardParity()
+    {
+        // 1. Portable zero-PII profile export strips local paths & monitor hardware IDs while preserving visual/tag settings
+        var sourceCfg = new SaverConfig
+        {
+            BehaviorMode = SaverBehaviorMode.Canonical,
+            Preset = "trinity",
+            FontOverride = "coptic",
+            GlyphFlip = true,
+            UseCustomColor = true,
+            CustomHueDegrees = 42.0,
+            CustomSaturation = 0.95,
+            PowerMode = PowerProfileMode.Performance,
+            BlankAfterMinutes = 30,
+            OledOrbitXPx = 34,
+            OledOrbitYPx = 22,
+            OledOrbitPeriodSec = 240,
+            AudioMode = AudioSourceMode.LocalMusicLibrary,
+            LocalAudioPath = "/home/secretuser/Music/MatrixCollection",
+            AudioReactiveRain = true,
+            ShowNowPlayingHud = true
+        };
+        sourceCfg.MonitorOverrides["DEL41A9_SERIAL_999"] = MonitorPanelOverride.ForceOLED;
+        sourceCfg.PresetMusicOverrides["trinity"] = new PresetMusicOverride
+        {
+            FilterKind = LocalModeFilterKind.Album,
+            FilterValue = "The Matrix Resurrections (OST)"
+        };
+        sourceCfg.PresetMusicOverrides["operator"] = new PresetMusicOverride
+        {
+            FilterKind = LocalModeFilterKind.PlaylistOrPath,
+            FilterValue = "/home/secretuser/Playlists/lobby.m3u8",
+            LocalPathOverride = "/home/secretuser/Playlists/lobby.m3u8"
+        };
+
+        Assert.Equal("MatrixCalmonical-trinity-canonical.json", sourceCfg.BuildSuggestedProfileFileName());
+        string exportedJson = sourceCfg.ExportPortableProfileJson();
+        Assert.DoesNotContain("secretuser", exportedJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DEL41A9_SERIAL_999", exportedJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("lobby.m3u8", exportedJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("The Matrix Resurrections (OST)", exportedJson, StringComparison.Ordinal);
+
+        // Importing onto another host preserves the destination host's LocalAudioPath & MonitorOverrides
+        var hostBaseline = new SaverConfig
+        {
+            FirstRunCompleted = true,
+            LocalAudioPath = "/Users/targethost/Music"
+        };
+        hostBaseline.MonitorOverrides["HOST_OLED_1"] = MonitorPanelOverride.ForceOLED;
+
+        Assert.True(SaverConfig.TryImportPortableProfileJson(exportedJson, hostBaseline, out var imported, out string err), err);
+        Assert.Equal(SaverBehaviorMode.Canonical, imported.BehaviorMode);
+        Assert.Equal("trinity", imported.Preset);
+        Assert.Equal("coptic", imported.FontOverride);
+        Assert.True(imported.GlyphFlip);
+        Assert.True(imported.UseCustomColor);
+        Assert.Equal(42.0, imported.CustomHueDegrees);
+        Assert.Equal(240, imported.OledOrbitPeriodSec);
+        Assert.Equal("/Users/targethost/Music", imported.LocalAudioPath);
+        Assert.Equal(MonitorPanelOverride.ForceOLED, imported.MonitorOverrides["HOST_OLED_1"]);
+        Assert.Equal("The Matrix Resurrections (OST)", imported.PresetMusicOverrides["trinity"].FilterValue);
+        Assert.False(imported.PresetMusicOverrides.ContainsKey("operator"));
+
+        // Unrelated or corrupt JSON is rejected cleanly
+        Assert.False(SaverConfig.TryImportPortableProfileJson("{\"name\":\"not-a-matrix-profile\"}", hostBaseline, out _, out string badErr));
+        Assert.Contains("recognized MatrixCalmonical", badErr, StringComparison.Ordinal);
+        Assert.False(SaverConfig.TryImportPortableProfileJson("{broken", hostBaseline, out _, out _));
+
+        // 2. Unix/Mobile Studio HTML parity: 7-Step Wizard extras, Era Filters, Export/Import, ARIA & Keyboard Shortcuts
+        string studioHtml = UnixStudioUiHtml.Build("http://127.0.0.1:9999/tok", forceWizardOnOpen: false);
+        Assert.Contains("id=\"wizFilterRow\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"wizTypographyExtras\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"wizSleepExtras\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"wizAuditionBtn\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"manualPresetFilters\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"exportProfileBtn\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"importProfileBtn\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"orbitPeriodSlider\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("role=\"dialog\" aria-modal=\"true\"", studioHtml, StringComparison.Ordinal);
+        Assert.Contains("e.key === 'ArrowLeft'", studioHtml, StringComparison.Ordinal);
+
+        // 3. Loopback Server /api/apply-preset (preserves custom color/monitor overrides) + /api/export-profile + /api/import-profile
+        string tempEngine = Path.Combine(Path.GetTempPath(), $"mc_c9_ux_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempEngine);
+        try
+        {
+            EngineExtractor.EnsureExtractedTo(tempEngine, $"MatrixCalmonical_C9_{Guid.NewGuid():N}");
+            var disp = MakeDisplay(tech: PanelTech.LCD);
+            using var srv = new UnixLoopbackServer(tempEngine, hostBaseline.Clone(), [disp], simulateOled: false);
+            using var http = new System.Net.Http.HttpClient();
+
+            // /api/apply-preset preserves UseCustomColor, CustomHueDegrees, and MonitorOverrides!
+            string applyBody = """
+                {
+                  "preset": "beyond",
+                  "behaviorMode": "Canonical",
+                  "simulateOled": false,
+                  "config": {
+                    "preset": "operator",
+                    "behaviorMode": "Calm",
+                    "useCustomColor": true,
+                    "customHueDegrees": 185,
+                    "customSaturation": 0.9,
+                    "powerMode": "Efficiency",
+                    "monitorOverrides": { "HOST_OLED_1": "ForceOLED" }
+                  }
+                }
+                """;
+            using var applyResp = await http.PostAsync(
+                $"{srv.BaseTokenUrl}/api/apply-preset",
+                new System.Net.Http.StringContent(applyBody, Encoding.UTF8, "application/json"));
+            Assert.Equal(System.Net.HttpStatusCode.OK, applyResp.StatusCode);
+            using (var applyDoc = JsonDocument.Parse(await applyResp.Content.ReadAsStringAsync()))
+            {
+                var c = applyDoc.RootElement.GetProperty("config");
+                Assert.Equal("beyond", c.GetProperty("preset").GetString());
+                Assert.Equal("Canonical", c.GetProperty("behaviorMode").GetString());
+                Assert.True(c.GetProperty("useCustomColor").GetBoolean());
+                Assert.Equal(185.0, c.GetProperty("customHueDegrees").GetDouble());
+                Assert.Equal("Efficiency", c.GetProperty("powerMode").GetString());
+                Assert.Equal("ForceOLED", c.GetProperty("monitorOverrides").GetProperty("HOST_OLED_1").GetString());
+            }
+
+            // /api/export-profile + /api/import-profile round-trip (camelCase <-> PascalCase interoperability)
+            using var expResp = await http.PostAsync(
+                $"{srv.BaseTokenUrl}/api/export-profile",
+                new System.Net.Http.StringContent("{}", Encoding.UTF8, "application/json"));
+            Assert.Equal(System.Net.HttpStatusCode.OK, expResp.StatusCode);
+            string serverPortableJson;
+            using (var expDoc = JsonDocument.Parse(await expResp.Content.ReadAsStringAsync()))
+            {
+                Assert.True(expDoc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal("MatrixCalmonical-beyond-canonical.json", expDoc.RootElement.GetProperty("fileName").GetString());
+                serverPortableJson = expDoc.RootElement.GetProperty("profileJson").GetString() ?? "";
+                Assert.DoesNotContain("targethost", serverPortableJson, StringComparison.OrdinalIgnoreCase);
+            }
+
+            string impPayload = JsonSerializer.Serialize(new { profileJson = exportedJson, simulateOled = false });
+            using var impResp = await http.PostAsync(
+                $"{srv.BaseTokenUrl}/api/import-profile",
+                new System.Net.Http.StringContent(impPayload, Encoding.UTF8, "application/json"));
+            Assert.Equal(System.Net.HttpStatusCode.OK, impResp.StatusCode);
+            using (var impDoc = JsonDocument.Parse(await impResp.Content.ReadAsStringAsync()))
+            {
+                Assert.True(impDoc.RootElement.GetProperty("ok").GetBoolean());
+                var ic = impDoc.RootElement.GetProperty("config");
+                Assert.Equal("trinity", ic.GetProperty("preset").GetString());
+                Assert.Equal("/Users/targethost/Music", ic.GetProperty("localAudioPath").GetString());
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(tempEngine, recursive: true); } catch { }
+        }
+
+#if WINDOWS
+        // 4. Windows WPF ConfigWindow offscreen verification: Manual Era Filter, Profile Import, & Keyboard Shortcuts
+        Exception? staEx = null;
+        var staThread = new Thread(() =>
+        {
+            try
+            {
+                _ = System.Windows.Application.Current
+                    ?? new System.Windows.Application
+                    {
+                        ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown
+                    };
+
+                var win = new ConfigWindow(enablePreload: false)
+                {
+                    Left = -32000,
+                    Top = -32000,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    WindowStartupLocation = System.Windows.WindowStartupLocation.Manual
+                };
+                try
+                {
+                    // Test portable JSON import into WPF ConfigWindow
+                    Assert.True(win.TryApplyImportedProfileJson(exportedJson, out string wpfErr), wpfErr);
+                    Assert.Equal("trinity", win.PresetCombo.SelectedValue);
+
+                    // Test Manual Era Filter jumping when current preset ("trinity" = 3D) is filtered to "Animatrix"
+                    win.ApplyManualPresetEraFilter("Animatrix", jumpToFirstIfFilteredOut: true);
+                    Assert.Equal("second_renaissance", win.PresetCombo.SelectedValue);
+
+                    // Test Wizard keyboard shortcuts: Right Arrow advances option, Escape cancels Wizard back to ManualStudio
+                    win.EnterWizardMode(startAutoRotate: false);
+                    Assert.Equal(ConfigSurfaceMode.InteractiveWizard, win.ActiveSurfaceMode);
+                    string beforePacing = win.WizardState.PacingId;
+                    Assert.True(win.HandleStudioShortcutKey(System.Windows.Input.Key.Right, System.Windows.Input.ModifierKeys.None, null));
+                    Assert.NotEqual(beforePacing, win.WizardState.PacingId);
+
+                    Assert.True(win.HandleStudioShortcutKey(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None, null));
+                    Assert.Equal(ConfigSurfaceMode.ManualStudio, win.ActiveSurfaceMode);
+                    // Escape from Wizard restores pre-Wizard preset ("second_renaissance")
+                    Assert.Equal("second_renaissance", win.PresetCombo.SelectedValue);
+                }
+                finally
+                {
+                    win.Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                staEx = ex;
+            }
+        });
+        staThread.SetApartmentState(ApartmentState.STA);
+        staThread.Start();
+        staThread.Join();
+        if (staEx is not null)
+        {
+            throw new InvalidOperationException($"WPF ConfigWindow STA test failed: {staEx}", staEx);
+        }
+#endif
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

@@ -381,6 +381,132 @@ internal sealed class UnixLoopbackServer : IDisposable
             return;
         }
 
+        if (subPath == "api/apply-preset" && method == "POST")
+        {
+            using var doc = JsonDocument.Parse(body);
+            bool simOled = doc.RootElement.TryGetProperty("simulateOled", out var so) && so.GetBoolean();
+            SaverConfig sessionSnap;
+            lock (_stateSync) sessionSnap = _sessionConfig.Clone();
+
+            SaverConfig nextCfg;
+            if (doc.RootElement.TryGetProperty("config", out var cfgEl) && cfgEl.ValueKind == JsonValueKind.Object)
+            {
+                nextCfg = JsonSerializer.Deserialize<SaverConfig>(cfgEl.GetRawText(), ApiJsonOptions) ?? new SaverConfig();
+                if (!cfgEl.TryGetProperty("localAudioPath", out _) &&
+                    !cfgEl.TryGetProperty("LocalAudioPath", out _) &&
+                    !string.IsNullOrWhiteSpace(sessionSnap.LocalAudioPath))
+                {
+                    nextCfg.LocalAudioPath = sessionSnap.LocalAudioPath;
+                }
+                nextCfg.MonitorOverrides = SaverConfig.NormalizeMonitorOverrides(nextCfg.MonitorOverrides);
+                nextCfg.PresetMusicOverrides = SaverConfig.NormalizePresetMusicOverrides(nextCfg.PresetMusicOverrides);
+            }
+            else
+            {
+                nextCfg = sessionSnap;
+            }
+
+            if (doc.RootElement.TryGetProperty("behaviorMode", out var bmEl) &&
+                bmEl.ValueKind == JsonValueKind.String &&
+                Enum.TryParse<SaverBehaviorMode>(bmEl.GetString(), ignoreCase: true, out var parsedMode))
+            {
+                nextCfg.BehaviorMode = parsedMode;
+            }
+
+            string targetPreset = doc.RootElement.TryGetProperty("preset", out var prEl) && prEl.ValueKind == JsonValueKind.String
+                ? (prEl.GetString() ?? nextCfg.Preset)
+                : nextCfg.Preset;
+
+            nextCfg.ApplyPresetDefaults(targetPreset);
+            nextCfg.Sanitize();
+
+            var displays = PanelDetector.DetectAll(nextCfg, simOled);
+            lock (_stateSync)
+            {
+                _sessionConfig = nextCfg;
+                _sessionDisplays = displays;
+                _simulateOled = simOled;
+            }
+            RefreshAuthorizedPlaylist(nextCfg);
+            await WriteJsonResponseAsync(stream, new
+            {
+                ok = true,
+                config = nextCfg,
+                preview = BuildPreviewPayloadDto(nextCfg, displays)
+            }).ConfigureAwait(false);
+            return;
+        }
+
+        if (subPath == "api/export-profile" && method == "POST")
+        {
+            SaverConfig toExport;
+            if (body.Length > 0)
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("config", out var cfgEl) && cfgEl.ValueKind == JsonValueKind.Object)
+                {
+                    toExport = JsonSerializer.Deserialize<SaverConfig>(cfgEl.GetRawText(), ApiJsonOptions) ?? new SaverConfig();
+                }
+                else
+                {
+                    lock (_stateSync) toExport = _sessionConfig.Clone();
+                }
+            }
+            else
+            {
+                lock (_stateSync) toExport = _sessionConfig.Clone();
+            }
+
+            toExport.Sanitize();
+            await WriteJsonResponseAsync(stream, new
+            {
+                ok = true,
+                fileName = toExport.BuildSuggestedProfileFileName(),
+                profileJson = toExport.ExportPortableProfileJson()
+            }).ConfigureAwait(false);
+            return;
+        }
+
+        if (subPath == "api/import-profile" && method == "POST")
+        {
+            using var doc = JsonDocument.Parse(body);
+            string rawProfile = doc.RootElement.TryGetProperty("profileJson", out var pj) && pj.ValueKind == JsonValueKind.String
+                ? (pj.GetString() ?? "")
+                : "";
+            bool simOled;
+            SaverConfig baseline;
+            lock (_stateSync)
+            {
+                baseline = _sessionConfig.Clone();
+                simOled = doc.RootElement.TryGetProperty("simulateOled", out var so) && (so.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    ? so.GetBoolean()
+                    : _simulateOled;
+            }
+
+            if (!SaverConfig.TryImportPortableProfileJson(rawProfile, baseline, out var imported, out string err))
+            {
+                await WriteJsonResponseAsync(stream, new { ok = false, error = err }).ConfigureAwait(false);
+                return;
+            }
+
+            var displays = PanelDetector.DetectAll(imported, simOled);
+            lock (_stateSync)
+            {
+                _sessionConfig = imported;
+                _sessionDisplays = displays;
+                _simulateOled = simOled;
+            }
+            RefreshAuthorizedPlaylist(imported);
+            await WriteJsonResponseAsync(stream, new
+            {
+                ok = true,
+                config = imported,
+                wizardState = DemoWizardState.FromConfig(imported),
+                preview = BuildPreviewPayloadDto(imported, displays)
+            }).ConfigureAwait(false);
+            return;
+        }
+
         if (subPath == "api/wizard-apply" && method == "POST")
         {
             var wizState = JsonSerializer.Deserialize<DemoWizardState>(body, ApiJsonOptions) ?? new DemoWizardState();
@@ -1251,7 +1377,9 @@ internal sealed class UnixLoopbackServer : IDisposable
                 id = p.Preset,
                 title = p.DisplayName,
                 volumetric = p.Volumetric,
-                defaultFont = p.DefaultFont
+                defaultFont = p.DefaultFont,
+                category = DemoWizardCatalog.PresetOptions
+                    .FirstOrDefault(w => string.Equals(w.Id, p.Preset, StringComparison.OrdinalIgnoreCase))?.Category ?? "Variants"
             }),
             fonts = SaverConfig.AvailableFonts,
             cc0Stems = OfficialSoundtrackCatalog.Cc0Stems,
