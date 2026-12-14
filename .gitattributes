@@ -7,3 +7,5 @@
 *.mp4 binary
 *.zip binary
 *.scr binary
+*.ico binary
+*.msi binary

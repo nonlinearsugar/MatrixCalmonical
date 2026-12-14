@@ -1,0 +1,16 @@
+<!-- SignPath.io Artifact Configuration for MatrixCalmonical (Windows x64 & ARM64) -->
+<!-- Paste into SignPath -> Projects -> matrixcalmonical -> Artifact Configurations -> zip-scr-and-msi -->
+<artifact-configuration xmlns="http://schema.signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <!-- 1. Standalone single-file portable Windows screensaver (.scr) -->
+    <pe-file path="MatrixCalmonical-win-*.scr" />
+
+    <!-- 2. Per-user zero-%TEMP% Windows Installer (.msi) + inner MatrixCalmonical.scr inside embedded CAB -->
+    <!--    (Sibling Microsoft .NET / WebView2Loader DLLs retain their native Microsoft Corporation signatures) -->
+    <msi-file path="MatrixCalmonical-win-*.msi">
+      <cab-file path="*.cab">
+        <pe-file path="MatrixCalmonical.scr" />
+      </cab-file>
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

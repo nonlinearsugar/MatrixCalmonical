@@ -39,14 +39,12 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 ## 30-Second Quick Start (Windows 11, macOS, Linux, Android & iOS)
 
-### Windows 11 (`x64` & `ARM64`)
-1. **Download:** Grab **`MatrixCalmonical-win-x64.scr`** (or `MatrixCalmonical-win-arm64.scr` on Snapdragon/ARM64 PCs) from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest).
-2. **Open Settings:** Double-click `MatrixCalmonical-win-x64.scr`.
-   - *First-run note:* Because this is a free, indie MIT open-source binary without a commercial EV certificate, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** (or [verify the cryptographic GitHub SLSA attestation](SECURITY.md#verifying-release-binary-authenticity) first).
-3. **Choose How to Start:** On first launch, choose **Guided Interactive Demo & Setup Wizard** *(Recommended)*, **Use Full Recommended Defaults**, or **Go Full Manual** — then click **Set as Screensaver** (per-user — **no Admin / UAC prompt required**), or register from PowerShell:
-```powershell
-.\MatrixCalmonical-win-x64.scr --install
-```
+### Windows 11 (`x64` & `ARM64` — Per-User `.msi` Installer or Portable `.scr`)
+1. **Option A — Per-User Zero-`%TEMP%` Windows Installer (`MatrixCalmonical-win-x64.msi` / `win-arm64.msi`, Recommended for ThreatLocker / WDAC / Enterprise):**
+   - Installs per-user into `%LOCALAPPDATA%\Programs\MatrixCalmonical\` (**zero UAC / Admin required**) with unbundled native runtime DLLs so **zero executable files ever extract to `%TEMP%`**, creates Start Menu shortcuts, and supports silent deployment (`msiexec /i MatrixCalmonical-win-x64.msi /qn`).
+2. **Option B — Zero-Install Single-File Portable `.scr` (`MatrixCalmonical-win-x64.scr` / `win-arm64.scr`):**
+   - Grab **`MatrixCalmonical-win-x64.scr`** from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest) and double-click it to open Settings (or register per-user via `.\MatrixCalmonical-win-x64.scr --install`).
+   - *Code Signing & Verification:* See [**CODE_SIGNING.md**](CODE_SIGNING.md) and [**SECURITY.md**](SECURITY.md#verifying-release-binary-authenticity). Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 ### macOS (`Apple Silicon arm64` & `Intel x64`)
 ```bash

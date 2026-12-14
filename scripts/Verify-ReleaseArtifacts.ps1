@@ -26,6 +26,16 @@ $expected = @(
     @{ Name = "MatrixCalmonical-ios-arm64.ipa";      MinBytes = 10000000L; MagicHex = "504B0304" }
 )
 
+$optionalMsi = @(
+    @{ Name = "MatrixCalmonical-win-x64.msi";   MinBytes = 20000000L; MagicHex = "D0CF11E0" },
+    @{ Name = "MatrixCalmonical-win-arm64.msi"; MinBytes = 20000000L; MagicHex = "D0CF11E0" }
+)
+foreach ($msiSpec in $optionalMsi) {
+    if (Test-Path (Join-Path $ArtifactsDir $msiSpec.Name)) {
+        $expected += $msiSpec
+    }
+}
+
 $digests = @{}
 $sizes = @{}
 
@@ -109,5 +119,5 @@ if ($VerifyAttestations) {
             throw "gh attestation verify failed for '$($spec.Name)' (exit $LASTEXITCODE)."
         }
     }
-    Write-Host "OK  All 8 release binaries passed GitHub SLSA provenance attestation verification."
+    Write-Host "OK  All $($expected.Count) release binaries passed GitHub SLSA provenance attestation verification."
 }

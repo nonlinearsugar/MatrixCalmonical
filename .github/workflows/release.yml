@@ -22,8 +22,10 @@ jobs:
         include:
           - rid: win-x64
             artifact: MatrixCalmonical-win-x64.scr
+            msi_artifact: MatrixCalmonical-win-x64.msi
           - rid: win-arm64
             artifact: MatrixCalmonical-win-arm64.scr
+            msi_artifact: MatrixCalmonical-win-arm64.msi
 
     steps:
       - name: Checkout repository
@@ -88,6 +90,68 @@ jobs:
           "$hash  ${{ matrix.artifact }}" | Set-Content -Path "$outScr.sha256" -Encoding ascii -NoNewline
           Write-Host "Built $outScr (SHA-256: $hash)"
 
+      - name: Build per-user zero-TEMP Windows Installer .msi (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          ./scripts/Build-WindowsMsi.ps1 `
+            -Rid "${{ matrix.rid }}" `
+            -OutputMsi "dist/${{ matrix.msi_artifact }}" `
+            -WriteSha256
+
+      - name: Check optional SignPath Foundation configuration
+        id: signpath_cfg
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          SP_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SP_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SP_PROJ: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+        run: |
+          $enabled = (-not [string]::IsNullOrWhiteSpace($env:SP_TOKEN)) -and (-not [string]::IsNullOrWhiteSpace($env:SP_ORG))
+          $proj = if ([string]::IsNullOrWhiteSpace($env:SP_PROJ)) { "matrixcalmonical" } else { $env:SP_PROJ.Trim() }
+          $policy = if ("${{ github.ref }}" -like "refs/tags/v*") { "release-signing" } else { "test-signing" }
+          "enabled=$($enabled.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "project_slug=$proj" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "policy_slug=$policy" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Upload unsigned Windows bundle for SignPath (${{ matrix.rid }})
+        id: upload_for_signpath
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-windows-${{ matrix.rid }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.msi_artifact }}
+
+      - name: Submit Authenticode signing request to SignPath Foundation (${{ matrix.rid }})
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ steps.signpath_cfg.outputs.project_slug }}
+          signing-policy-slug: ${{ steps.signpath_cfg.outputs.policy_slug }}
+          github-artifact-id: ${{ steps.upload_for_signpath.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-dist
+
+      - name: Promote signed binaries & refresh SHA-256 digests (${{ matrix.rid }})
+        if: steps.signpath_cfg.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          foreach ($f in @("${{ matrix.artifact }}", "${{ matrix.msi_artifact }}")) {
+            $signedPath = Join-Path "signed-dist" $f
+            if (-not (Test-Path $signedPath)) { throw "Missing signed output: $signedPath" }
+            $sig = Get-AuthenticodeSignature $signedPath
+            Write-Host "Authenticode [$f]: Status=$($sig.Status) Signer=$($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "Authenticode signature invalid on $signedPath ($($sig.Status))" }
+            Copy-Item $signedPath "dist/$f" -Force
+            $h = (Get-FileHash "dist/$f" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $f" | Set-Content -Path "dist/$f.sha256" -Encoding ascii -NoNewline
+          }
+
       - name: Self-test compiled .scr (win-x64)
         if: matrix.rid == 'win-x64'
         shell: pwsh
@@ -119,7 +183,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: actions/attest@v4
         with:
-          subject-path: dist/${{ matrix.artifact }}
+          subject-path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.msi_artifact }}
 
       - name: Upload artifact (${{ matrix.rid }})
         uses: actions/upload-artifact@v7
@@ -128,6 +194,8 @@ jobs:
           path: |
             dist/${{ matrix.artifact }}
             dist/${{ matrix.artifact }}.sha256
+            dist/${{ matrix.msi_artifact }}
+            dist/${{ matrix.msi_artifact }}.sha256
 
   build-linux:
     runs-on: ubuntu-latest
@@ -629,6 +697,7 @@ jobs:
           generate_release_notes: false
           files: |
             release-assets/*.scr
+            release-assets/*.msi
             release-assets/*.tar.gz
             release-assets/*.apk
             release-assets/*.ipa

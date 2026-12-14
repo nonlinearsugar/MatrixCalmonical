@@ -78,8 +78,10 @@ function Read-AssetSha256 {
 }
 
 $assetCatalog = @(
-    @{ File = "MatrixCalmonical-win-x64.scr";        Label = "Windows 11 x64 (``.scr``)";                                     Sha = (Read-AssetSha256 "MatrixCalmonical-win-x64.scr" $X64Sha256) },
-    @{ File = "MatrixCalmonical-win-arm64.scr";      Label = "Windows 11 ARM64 (``.scr``)";                                   Sha = (Read-AssetSha256 "MatrixCalmonical-win-arm64.scr" $Arm64Sha256) },
+    @{ File = "MatrixCalmonical-win-x64.msi";        Label = "Windows 11 x64 Per-User Installer (``.msi``, zero-``%TEMP%``)"; Sha = (Read-AssetSha256 "MatrixCalmonical-win-x64.msi") },
+    @{ File = "MatrixCalmonical-win-arm64.msi";      Label = "Windows 11 ARM64 Per-User Installer (``.msi``, zero-``%TEMP%``)"; Sha = (Read-AssetSha256 "MatrixCalmonical-win-arm64.msi") },
+    @{ File = "MatrixCalmonical-win-x64.scr";        Label = "Windows 11 x64 Portable (``.scr``)";                            Sha = (Read-AssetSha256 "MatrixCalmonical-win-x64.scr" $X64Sha256) },
+    @{ File = "MatrixCalmonical-win-arm64.scr";      Label = "Windows 11 ARM64 Portable (``.scr``)";                          Sha = (Read-AssetSha256 "MatrixCalmonical-win-arm64.scr" $Arm64Sha256) },
     @{ File = "MatrixCalmonical-macos-arm64.tar.gz"; Label = "macOS Apple Silicon M1–M4 (``.app`` + CLI)";                    Sha = (Read-AssetSha256 "MatrixCalmonical-macos-arm64.tar.gz") },
     @{ File = "MatrixCalmonical-macos-x64.tar.gz";   Label = "macOS Intel x64 (``.app`` + CLI)";                              Sha = (Read-AssetSha256 "MatrixCalmonical-macos-x64.tar.gz") },
     @{ File = "MatrixCalmonical-linux-x64.tar.gz";   Label = "Linux x64 (self-contained binary)";                             Sha = (Read-AssetSha256 "MatrixCalmonical-linux-x64.tar.gz") },

@@ -61,6 +61,41 @@ public static class ScreensaverInstaller
             "MatrixCalmonical",
             "MatrixCalmonical.scr");
 
+    public static string PerUserProgramsInstallDir =>
+        Path.Combine(
+            GetLocalAppDataRoot(),
+            "Programs",
+            "MatrixCalmonical");
+
+    /// <summary>
+    /// Returns true when the executable resides alongside unbundled native runtime libraries
+    /// (IncludeNativeLibrariesForSelfExtract=false, used by the zero-%TEMP% Windows MSI package for ThreatLocker/WDAC).
+    /// Such installations must be registered in-place rather than copying the .scr away from its sibling DLLs.
+    /// </summary>
+    internal static bool IsZeroTempUnbundledLayout(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string? dir = Path.GetDirectoryName(Path.GetFullPath(exePath));
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            {
+                return false;
+            }
+
+            return File.Exists(Path.Combine(dir, "wpfgfx_cor3.dll")) ||
+                   File.Exists(Path.Combine(dir, "WebView2Loader.dll"));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static InstallResult InstallCurrentUser() =>
         InstallCurrentUser(Environment.ProcessPath, CanonicalInstallPath, new LiveDesktopRegistryStore());
 
@@ -82,11 +117,25 @@ public static class ScreensaverInstaller
             }
 
             string currentFull = Path.GetFullPath(exePathOverride);
-            string targetFull = Path.GetFullPath(targetPathOverride);
+            bool inPlaceUnbundled = IsZeroTempUnbundledLayout(currentFull) &&
+                                    currentFull.EndsWith(".scr", StringComparison.OrdinalIgnoreCase);
+            string targetFull = inPlaceUnbundled ? currentFull : Path.GetFullPath(targetPathOverride);
             string? targetDir = Path.GetDirectoryName(targetFull);
             if (!string.IsNullOrEmpty(targetDir))
             {
                 Directory.CreateDirectory(targetDir);
+            }
+
+            if (inPlaceUnbundled)
+            {
+                // Clean up any older standalone portable .scr copy at CanonicalInstallPath so only the MSI copy remains active.
+                string legacyPortable = Path.GetFullPath(targetPathOverride);
+                if (!string.Equals(legacyPortable, currentFull, StringComparison.OrdinalIgnoreCase) &&
+                    !IsZeroTempUnbundledLayout(legacyPortable))
+                {
+                    SweepStaleInstallArtifacts(legacyPortable);
+                    TryDelete(legacyPortable);
+                }
             }
 
             SweepStaleInstallArtifacts(targetFull);
@@ -195,7 +244,7 @@ public static class ScreensaverInstaller
             {
                 string targetFull = Path.GetFullPath(targetPathOverride);
                 SweepStaleInstallArtifacts(targetFull);
-                if (File.Exists(targetFull))
+                if (File.Exists(targetFull) && !IsZeroTempUnbundledLayout(targetFull))
                 {
                     string? currentExe = currentExeOverride ?? Environment.ProcessPath;
                     bool isSelf = !string.IsNullOrWhiteSpace(currentExe) &&

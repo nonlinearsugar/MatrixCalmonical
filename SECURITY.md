@@ -37,7 +37,7 @@
 
 ## Verifying Release Binary Authenticity
 
-Official `.scr` binaries are built exclusively from source on GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml) using SHA-pinned GitHub Actions, accompanied by `.sha256` checksums and cryptographic **SLSA Build Provenance Attestations** (Sigstore).
+Official Windows (`.msi` & `.scr`), macOS, Linux, Android, and iOS binaries are built exclusively from source on GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml), accompanied by `.sha256` checksums, cryptographic **SLSA Build Provenance Attestations** (Sigstore), and Windows Authenticode signing governed by [**CODE_SIGNING.md**](CODE_SIGNING.md) (free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)).
 
 Before running a downloaded `.scr` binary, you can verify both its checksum and its cryptographic GitHub Actions provenance in PowerShell:
 
@@ -50,8 +50,8 @@ Get-Content .\MatrixCalmonical-win-x64.scr.sha256
 gh attestation verify .\MatrixCalmonical-win-x64.scr --repo nonlinearsugar/MatrixCalmonical
 ```
 
-> **Why does Windows SmartScreen prompt on first launch?**
-> `MatrixCalmonical` is a free, MIT-licensed indie open-source project and does not embed a paid commercial EV code-signing certificate. Verifying the `.sha256` digest and `gh attestation verify` SLSA signature above confirms byte-for-byte provenance from this repository's CI workflow, or you can compile your own binary directly from source with `dotnet publish`.
+> **Endpoint Controls (ThreatLocker / WDAC / SmartScreen):**
+> Enterprise endpoints with ThreatLocker Ringfencing or WDAC policies blocking `%TEMP%` native DLL self-extraction should install **`MatrixCalmonical-win-x64.msi`** (or `win-arm64.msi`), which places `MatrixCalmonical.scr` and its Microsoft-signed native runtime `.dll`s directly in `%LOCALAPPDATA%\Programs\MatrixCalmonical\` (`0` files extracted to `%TEMP%\.net`). See [**CODE_SIGNING.md**](CODE_SIGNING.md) for SignPath Foundation HSM Authenticode signing details and SLSA provenance verification.
 
 ---
 

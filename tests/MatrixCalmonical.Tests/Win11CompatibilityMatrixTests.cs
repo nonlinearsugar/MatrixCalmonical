@@ -3556,6 +3556,85 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Contains("compare/v1.7.0...v1.8.0", notesOut, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Cycle12_ZeroTempMsiInPlaceRegistrationAndSignPathPolicyVerification()
+    {
+        string repoRoot = FindRepoRoot();
+        string codeSigningDoc = Path.Combine(repoRoot, "CODE_SIGNING.md");
+        string wxsPath = Path.Combine(repoRoot, "packaging", "msi", "MatrixCalmonical.wxs");
+        string icoPath = Path.Combine(repoRoot, "packaging", "msi", "MatrixCalmonical.ico");
+        string signPathCfg = Path.Combine(repoRoot, "packaging", "msi", "signpath-artifact-config.xml");
+        string buildMsiScript = Path.Combine(repoRoot, "scripts", "Build-WindowsMsi.ps1");
+        string releaseYml = Path.Combine(repoRoot, ".github", "workflows", "release.yml");
+
+        Assert.True(File.Exists(codeSigningDoc));
+        Assert.True(File.Exists(wxsPath));
+        Assert.True(File.Exists(icoPath));
+        Assert.True(File.Exists(signPathCfg));
+        Assert.True(File.Exists(buildMsiScript));
+
+        // 1. Verify SignPath Foundation required OSS policy & privacy disclosures
+        string policyText = File.ReadAllText(codeSigningDoc);
+        Assert.Contains("SignPath.io", policyText, StringComparison.Ordinal);
+        Assert.Contains("SignPath Foundation", policyText, StringComparison.Ordinal);
+        Assert.Contains("This program will not transfer any information to other networked systems", policyText, StringComparison.Ordinal);
+
+        // 2. Verify WiX v5 per-user zero-TEMP MSI & SignPath XML parse cleanly as XML
+        var wxsXml = System.Xml.Linq.XDocument.Parse(File.ReadAllText(wxsPath));
+        Assert.Contains("Scope=\"perUser\"", wxsXml.ToString(), StringComparison.Ordinal);
+        Assert.Contains("EmbedCab=\"yes\"", wxsXml.ToString(), StringComparison.Ordinal);
+        _ = System.Xml.Linq.XDocument.Parse(File.ReadAllText(signPathCfg));
+
+        string wfText = File.ReadAllText(releaseYml);
+        Assert.Contains("signpath/github-action-submit-signing-request@", wfText, StringComparison.Ordinal);
+        Assert.Contains("Build-WindowsMsi.ps1", wfText, StringComparison.Ordinal);
+
+#if WINDOWS
+        // 3. Verify ScreensaverInstaller registers zero-TEMP unbundled MSI layouts in-place without stranding sibling DLLs
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"mc_c12_msi_{Guid.NewGuid():N}");
+        string msiDir = Path.Combine(tempRoot, "Programs", "MatrixCalmonical");
+        string legacyDir = Path.Combine(tempRoot, "LegacyAppData", "MatrixCalmonical");
+        Directory.CreateDirectory(msiDir);
+        Directory.CreateDirectory(legacyDir);
+
+        try
+        {
+            string msiScr = Path.Combine(msiDir, "MatrixCalmonical.scr");
+            string msiWv2 = Path.Combine(msiDir, "WebView2Loader.dll");
+            string msiWpf = Path.Combine(msiDir, "wpfgfx_cor3.dll");
+            string legacyPortableScr = Path.Combine(legacyDir, "MatrixCalmonical.scr");
+
+            File.WriteAllText(msiScr, "msi-scr");
+            File.WriteAllText(msiWv2, "wv2-dll");
+            File.WriteAllText(msiWpf, "wpf-dll");
+            File.WriteAllText(legacyPortableScr, "old-portable-scr");
+
+            Assert.True(ScreensaverInstaller.IsZeroTempUnbundledLayout(msiScr));
+            Assert.False(ScreensaverInstaller.IsZeroTempUnbundledLayout(legacyPortableScr));
+
+            var store = new InMemoryRegistryStore();
+            var inst = ScreensaverInstaller.InstallCurrentUser(msiScr, legacyPortableScr, store);
+            Assert.True(inst.Success, inst.Message);
+
+            // Registered SCRNSAVE.EXE must point to the in-place MSI directory (NOT copied alone to legacyPortableScr),
+            // and the stale standalone portable copy at legacyPortableScr must be cleaned up!
+            string registered = ScreensaverInstaller.ExpandLongPath(store.GetString("SCRNSAVE.EXE") ?? "");
+            Assert.Equal(Path.GetFullPath(msiScr), Path.GetFullPath(registered), ignoreCase: true);
+            Assert.False(File.Exists(legacyPortableScr));
+
+            // UninstallCurrentUser unregisters SCRNSAVE.EXE while leaving MSI-owned files intact for msiexec removal
+            var uninst = ScreensaverInstaller.UninstallCurrentUser(msiScr, store, currentExeOverride: Path.Combine(tempRoot, "other.exe"));
+            Assert.True(uninst.Success);
+            Assert.Null(store.GetString("SCRNSAVE.EXE"));
+            Assert.True(File.Exists(msiScr));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+#endif
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

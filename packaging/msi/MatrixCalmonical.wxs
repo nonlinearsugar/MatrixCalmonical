@@ -1,0 +1,136 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="MatrixCalmonical"
+           Manufacturer="nonlinearsugar"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="$(var.UpgradeCode)"
+           Language="1033"
+           Codepage="65001"
+           InstallerVersion="500"
+           Scope="perUser"
+           Compressed="yes">
+
+    <SummaryInformation Description="MatrixCalmonical — Standalone 120Hz+ GPU Matrix &amp; Animatrix Screensaver"
+                        Manufacturer="nonlinearsugar" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+                  Schedule="afterInstallInitialize" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="MatrixCalmonicalIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="MatrixCalmonicalIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://nonlinearsugar.github.io/MatrixCalmonical/" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/nonlinearsugar/MatrixCalmonical" />
+    <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
+    <Property Id="REGISTER_SCREENSAVER" Value="1" Secure="yes" />
+
+    <!-- Per-User Zero-UAC / Zero-%TEMP% Installation Root: %LOCALAPPDATA%\Programs\MatrixCalmonical -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="PerUserProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="MatrixCalmonical" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="MatrixCalmonical" />
+    </StandardDirectory>
+
+    <!-- Primary Screensaver Executable + Unbundled Native DLLs (Zero %TEMP%\.net Extraction for ThreatLocker/WDAC) -->
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="InstallDirRegistryMarker" Guid="*">
+        <RegistryValue Root="HKCU"
+                       Key="Software\nonlinearsugar\MatrixCalmonical"
+                       Name="InstallDir"
+                       Type="string"
+                       Value="[INSTALLFOLDER]"
+                       KeyPath="yes" />
+        <RemoveFolder Id="CleanInstallFolder"
+                      Directory="INSTALLFOLDER"
+                      On="uninstall" />
+        <RemoveFolder Id="CleanPerUserProgramsFolder"
+                      Directory="PerUserProgramsFolder"
+                      On="uninstall" />
+      </Component>
+
+      <Component Id="MainScreensaverBinary" Guid="*">
+        <File Id="MatrixCalmonicalScr"
+              Name="MatrixCalmonical.scr"
+              Source="$(var.StageDir)\MatrixCalmonical.scr" />
+      </Component>
+
+      <!-- Harvest all native runtime & WebView2Loader DLLs + open-source notices directly into INSTALLFOLDER -->
+      <Files Include="$(var.StageDir)\*.dll" />
+      <Files Include="$(var.StageDir)\*.md" />
+      <Files Include="$(var.StageDir)\LICENSE" />
+    </ComponentGroup>
+
+    <!-- Start Menu Shortcuts (Per-User HKCU KeyPath) -->
+    <ComponentGroup Id="StartMenuShortcuts" Directory="ApplicationProgramsFolder">
+      <Component Id="StartMenuShortcutComponent" Guid="*">
+        <RegistryValue Root="HKCU"
+                       Key="Software\nonlinearsugar\MatrixCalmonical"
+                       Name="StartMenuShortcutsInstalled"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+
+        <Shortcut Id="SettingsStudioShortcut"
+                  Name="MatrixCalmonical Settings"
+                  Description="Configure MatrixCalmonical presets, Calm/Canonical speeds, OLED protection, and local music pairing"
+                  Target="[INSTALLFOLDER]MatrixCalmonical.scr"
+                  Arguments="/c"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="MatrixCalmonicalIcon" />
+
+        <Shortcut Id="DemoWizardShortcut"
+                  Name="MatrixCalmonical Demo &amp; Setup Wizard"
+                  Description="Launch the 7-Step Auto-Rotating Interactive Demo &amp; Setup Wizard"
+                  Target="[INSTALLFOLDER]MatrixCalmonical.scr"
+                  Arguments="--wizard"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="MatrixCalmonicalIcon" />
+
+        <Shortcut Id="LaunchScreensaverShortcut"
+                  Name="Start MatrixCalmonical Screensaver"
+                  Description="Launch fullscreen 120Hz+ GPU Matrix rain across all connected displays"
+                  Target="[INSTALLFOLDER]MatrixCalmonical.scr"
+                  Arguments="/s"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="MatrixCalmonicalIcon" />
+
+        <RemoveFolder Id="CleanApplicationProgramsFolder"
+                      Directory="ApplicationProgramsFolder"
+                      On="uninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Optional In-Place HKCU Screensaver Registration (Suppress in silent enterprise deployments via REGISTER_SCREENSAVER=0) -->
+    <CustomAction Id="RegisterScreensaverOnInstall"
+                  FileRef="MatrixCalmonicalScr"
+                  ExeCommand="--install"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="ignore" />
+
+    <CustomAction Id="UnregisterScreensaverOnUninstall"
+                  FileRef="MatrixCalmonicalScr"
+                  ExeCommand="--uninstall"
+                  Execute="deferred"
+                  Impersonate="yes"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="RegisterScreensaverOnInstall"
+              After="InstallFiles"
+              Condition="(NOT Installed) AND (REGISTER_SCREENSAVER = &quot;1&quot;)" />
+      <Custom Action="UnregisterScreensaverOnUninstall"
+              Before="RemoveFiles"
+              Condition="(REMOVE = &quot;ALL&quot;) AND (NOT UPGRADINGPRODUCTCODE)" />
+    </InstallExecuteSequence>
+
+    <Feature Id="MainFeature" Title="MatrixCalmonical Screensaver &amp; Studio" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentGroupRef Id="StartMenuShortcuts" />
+    </Feature>
+  </Package>
+</Wix>
