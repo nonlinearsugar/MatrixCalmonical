@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using Microsoft.Win32;
 
@@ -183,6 +184,12 @@ public static class ScreensaverInstaller
             }
 
             string regPath = ResolveRegistrationPath(targetFull);
+            bool neutralizedDisplayFusion = false;
+            if (store is LiveDesktopRegistryStore)
+            {
+                neutralizedDisplayFusion = NeutralizeLiveDisplayFusionScreensaverOverride(regPath);
+            }
+
             store.SetString("SCRNSAVE.EXE", regPath);
             store.SetString("ScreenSaveActive", "1");
 
@@ -201,9 +208,13 @@ public static class ScreensaverInstaller
                     NativeWin32.SPIF_UPDATEINIFILE | NativeWin32.SPIF_SENDCHANGE);
             }
 
+            string suffix = neutralizedDisplayFusion
+                ? " (disabled conflicting DisplayFusion Screen Saver override)"
+                : string.Empty;
+
             return new InstallResult(
                 true,
-                $"Registered MatrixCalmonical as current-user screensaver: {regPath}",
+                $"Registered MatrixCalmonical as current-user screensaver: {regPath}{suffix}",
                 regPath);
         }
         catch (Exception ex)
@@ -453,5 +464,152 @@ public static class ScreensaverInstaller
         catch { }
 
         return trimmed;
+    }
+
+    private const string DisplayFusionScreenSaversSubKey = @"Software\Binary Fortress Software\DisplayFusion\ScreenSavers";
+
+    /// <summary>
+    /// Updates an in-memory representation of DisplayFusion's HKCU ScreenSavers key so DisplayFusion does not
+    /// overwrite HKCU\Control Panel\Desktop\SCRNSAVE.EXE back to a legacy screensaver (e.g., C:\WINDOWS\matrix.scr)
+    /// on login or monitor profile events. Returns true if an active hijack or stale path was neutralized.
+    /// </summary>
+    internal static bool ApplyDisplayFusionScreensaverNeutralization(
+        IDictionary<string, string> values,
+        string registeredScrPath)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (string.IsNullOrWhiteSpace(registeredScrPath))
+        {
+            return false;
+        }
+
+        bool wasEnabled = values.TryGetValue("ScreenSaversEnabled", out string? enabledVal) &&
+                          string.Equals(enabledVal?.Trim(), "1", StringComparison.Ordinal);
+
+        bool hadStaleSlot = false;
+        foreach (string key in values.Keys.ToArray())
+        {
+            if (key.StartsWith("ScreenSaver_", StringComparison.OrdinalIgnoreCase) &&
+                key.EndsWith("_File", StringComparison.OrdinalIgnoreCase))
+            {
+                string existing = (values[key] ?? string.Empty).Trim();
+                if (key.Equals("ScreenSaver_0_File", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.Equals(existing, registeredScrPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        values[key] = registeredScrPath;
+                        hadStaleSlot = true;
+                    }
+                }
+                else if (!string.IsNullOrEmpty(existing))
+                {
+                    values[key] = string.Empty;
+                    hadStaleSlot = true;
+                }
+            }
+        }
+
+        if (wasEnabled)
+        {
+            values["ScreenSaversEnabled"] = "0";
+            if (values.ContainsKey("ScreenSaversSpan"))
+            {
+                values["ScreenSaversSpan"] = "0";
+            }
+        }
+
+        return wasEnabled || hadStaleSlot;
+    }
+
+    private static bool NeutralizeLiveDisplayFusionScreensaverOverride(string registeredScrPath)
+    {
+        try
+        {
+            using var probeKey = Registry.CurrentUser.OpenSubKey(DisplayFusionScreenSaversSubKey, writable: false);
+            if (probeKey is null)
+            {
+                return false;
+            }
+
+            var snapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in probeKey.GetValueNames())
+            {
+                snapshot[name] = probeKey.GetValue(name)?.ToString() ?? string.Empty;
+            }
+
+            bool wasEnabled = snapshot.TryGetValue("ScreenSaversEnabled", out string? en) &&
+                              string.Equals(en.Trim(), "1", StringComparison.Ordinal);
+
+            if (!ApplyDisplayFusionScreensaverNeutralization(snapshot, registeredScrPath))
+            {
+                return false;
+            }
+
+            string? runningDfUiExe = null;
+            if (wasEnabled)
+            {
+                foreach (var proc in Process.GetProcessesByName("DisplayFusion.ui"))
+                {
+                    using (proc)
+                    {
+                        try
+                        {
+                            runningDfUiExe ??= proc.MainModule?.FileName;
+                            proc.Kill();
+                            proc.WaitForExit(3000);
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            using (var writeKey = Registry.CurrentUser.OpenSubKey(DisplayFusionScreenSaversSubKey, writable: true))
+            {
+                if (writeKey is not null)
+                {
+                    foreach (var kvp in snapshot)
+                    {
+                        RegistryValueKind kind = RegistryValueKind.String;
+                        try
+                        {
+                            if (writeKey.GetValue(kvp.Key) is not null)
+                            {
+                                kind = writeKey.GetValueKind(kvp.Key);
+                            }
+                        }
+                        catch { }
+
+                        if (kind == RegistryValueKind.DWord && int.TryParse(kvp.Value, out int dwordVal))
+                        {
+                            writeKey.SetValue(kvp.Key, dwordVal, RegistryValueKind.DWord);
+                        }
+                        else
+                        {
+                            writeKey.SetValue(kvp.Key, kvp.Value, RegistryValueKind.String);
+                        }
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(runningDfUiExe) && File.Exists(runningDfUiExe))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = runningDfUiExe,
+                        Arguments = "-StartedWithWindows",
+                        UseShellExecute = true
+                    });
+                }
+                catch { }
+            }
+
+            return wasEnabled;
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

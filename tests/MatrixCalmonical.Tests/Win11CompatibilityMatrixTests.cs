@@ -3627,6 +3627,25 @@ public sealed class Win11CompatibilityMatrixTests
             Assert.True(uninst.Success);
             Assert.Null(store.GetString("SCRNSAVE.EXE"));
             Assert.True(File.Exists(msiScr));
+
+            // 4. Verify DisplayFusion ScreenSavers hijack neutralization clears legacy C:\WINDOWS\matrix.scr overrides
+            var dfMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ScreenSaversEnabled"] = "1",
+                ["ScreenSaversSpan"] = "1",
+                ["ScreenSaver_0_File"] = @"C:\WINDOWS\matrix.scr",
+                ["ScreenSaver_0_UsePreview"] = "0",
+                ["ScreenSaver_1_File"] = @"C:\WINDOWS\matrix.scr",
+                ["ScreenSaver_1_UsePreview"] = "1",
+                ["ScreenSaver_2_File"] = string.Empty
+            };
+            bool changed = ScreensaverInstaller.ApplyDisplayFusionScreensaverNeutralization(dfMap, registered);
+            Assert.True(changed);
+            Assert.Equal("0", dfMap["ScreenSaversEnabled"]);
+            Assert.Equal("0", dfMap["ScreenSaversSpan"]);
+            Assert.Equal(registered, dfMap["ScreenSaver_0_File"]);
+            Assert.Equal(string.Empty, dfMap["ScreenSaver_1_File"]);
+            Assert.False(ScreensaverInstaller.ApplyDisplayFusionScreensaverNeutralization(dfMap, registered));
         }
         finally
         {
