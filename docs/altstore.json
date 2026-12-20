@@ -30,6 +30,16 @@
       ],
       "versions": [
         {
+          "version": "1.8.2",
+          "buildVersion": "182",
+          "date": "2026-12-20",
+          "localizedDescription": "MatrixCalmonical v1.8.2 for iOS & iPadOS: 120Hz ProMotion highp FP32 shaders, native Files.app & UIDocumentPicker local music import, lossless Ogg Vorbis audio support, zero-PII profile export/import, and Super Retina OLED protection.",
+          "downloadURL": "https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.8.2/MatrixCalmonical-ios-arm64.ipa",
+          "size": 19588866,
+          "sha256": "4c99de9b5d953d5e718ba0caf6c9a0ae9bd8373be883615d2e007fac8c58424d",
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "1.8.1",
           "buildVersion": "181",
           "date": "2026-12-20",
