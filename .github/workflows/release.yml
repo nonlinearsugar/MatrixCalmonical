@@ -607,17 +607,23 @@ jobs:
           set -euo pipefail
           dotnet workload install ios
 
-          # Select the newest installed Xcode on the runner so .NET iOS workload SDK bindings match (e.g. Xcode 27 for iOS 27+)
-          LATEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -E 'Xcode_[0-9]+\.[0-9]+(\.[0-9]+)?\.app$' | sort -V | tail -n 1 || true)
-          if [ -n "$LATEST_XCODE" ]; then
-            echo "Selecting newest Xcode: $LATEST_XCODE"
-            sudo xcode-select -s "$LATEST_XCODE"
+          # Select Xcode 26 to match pinned net10.0-ios26.0 SDK pack (prevents floating to unreleased Xcode 27 workload packs)
+          if compgen -G "/Applications/Xcode_26.0*.app" > /dev/null; then
+            XCODE_APP=$(compgen -G "/Applications/Xcode_26.0*.app" | sort -V | tail -n 1)
+          elif compgen -G "/Applications/Xcode_26*.app" > /dev/null; then
+            XCODE_APP=$(compgen -G "/Applications/Xcode_26*.app" | sort -V | tail -n 1)
+          else
+            XCODE_APP=""
+          fi
+          if [ -n "$XCODE_APP" ]; then
+            echo "Selecting Xcode for net10.0-ios26.0: $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP"
           fi
           xcodebuild -version
 
           dotnet build src/MatrixCalmonical.iOS/MatrixCalmonical.iOS.csproj \
             -c Release \
-            -f net10.0-ios \
+            -f net10.0-ios26.0 \
             -r ios-arm64 \
             -p:EnableCodeSigning=false \
             -p:CodesignRequireProvisioningProfile=false \
