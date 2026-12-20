@@ -223,11 +223,15 @@ public sealed class SaverConfig
         return Path.GetTempPath();
     }
 
+    internal static string? TestConfigFilePathOverride { get; set; }
+
     public static string ConfigFilePath =>
-        Path.Combine(
-            GetAppDataRoot(),
-            "MatrixCalmonical",
-            "config.json");
+        !string.IsNullOrWhiteSpace(TestConfigFilePathOverride)
+            ? TestConfigFilePathOverride
+            : Path.Combine(
+                GetAppDataRoot(),
+                "MatrixCalmonical",
+                "config.json");
 
     internal static string LegacyConfigFilePath =>
         Path.Combine(

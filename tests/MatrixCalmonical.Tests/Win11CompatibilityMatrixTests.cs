@@ -17,6 +17,17 @@ namespace MatrixCalmonical.Tests;
 
 public sealed class Win11CompatibilityMatrixTests
 {
+    static Win11CompatibilityMatrixTests()
+    {
+        // Isolate all unit tests from the host user's real %APPDATA%\MatrixCalmonical\config.json
+        string isolatedCfg = Path.Combine(Path.GetTempPath(), $"mc_unit_test_cfg_{Environment.ProcessId}.json");
+        SaverConfig.TestConfigFilePathOverride = isolatedCfg;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try { if (File.Exists(isolatedCfg)) File.Delete(isolatedCfg); } catch { }
+        };
+    }
+
     private sealed class FakeDisplayEnvironmentProbe : IDisplayEnvironmentProbe
     {
         public IReadOnlyList<RawMonitorInfo> Monitors { get; init; } = [];
