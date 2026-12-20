@@ -3680,6 +3680,96 @@ public sealed class Win11CompatibilityMatrixTests
 #endif
     }
 
+    [Fact]
+    public void OptInUpdater_And_WebBootstrappers_ValidateSemVerAssetsSha256AndCliParsing()
+    {
+        // 1. SemVer parsing & comparison
+        Assert.True(AppUpdater.IsNewerVersion("1.8.1", "v1.8.2"));
+        Assert.True(AppUpdater.IsNewerVersion("1.8.1+abc123", "1.9.0"));
+        Assert.False(AppUpdater.IsNewerVersion("1.8.1", "v1.8.1"));
+        Assert.False(AppUpdater.IsNewerVersion("1.9.0", "v1.8.1"));
+        Assert.False(AppUpdater.IsNewerVersion("1.8.1", "not-a-version"));
+
+        // 2. Platform asset selection across all 3 desktop OSes and 2 architectures
+        Assert.Equal("MatrixCalmonical-win-x64.msi", AppUpdater.SelectPlatformAssetName(OSPlatform.Windows, Architecture.X64, preferMsiOnWindows: true));
+        Assert.Equal("MatrixCalmonical-win-arm64.msi", AppUpdater.SelectPlatformAssetName(OSPlatform.Windows, Architecture.Arm64, preferMsiOnWindows: true));
+        Assert.Equal("MatrixCalmonical-win-x64.scr", AppUpdater.SelectPlatformAssetName(OSPlatform.Windows, Architecture.X64, preferMsiOnWindows: false));
+        Assert.Equal("MatrixCalmonical-macos-arm64.tar.gz", AppUpdater.SelectPlatformAssetName(OSPlatform.OSX, Architecture.Arm64));
+        Assert.Equal("MatrixCalmonical-macos-x64.tar.gz", AppUpdater.SelectPlatformAssetName(OSPlatform.OSX, Architecture.X64));
+        Assert.Equal("MatrixCalmonical-linux-x64.tar.gz", AppUpdater.SelectPlatformAssetName(OSPlatform.Linux, Architecture.X64));
+        Assert.Equal("MatrixCalmonical-linux-arm64.tar.gz", AppUpdater.SelectPlatformAssetName(OSPlatform.Linux, Architecture.Arm64));
+
+        // 3. GitHub Release JSON parsing
+        string sampleJson = """
+            {
+              "tag_name": "v1.9.0",
+              "html_url": "https://github.com/nonlinearsugar/MatrixCalmonical/releases/tag/v1.9.0",
+              "assets": [
+                {
+                  "name": "MatrixCalmonical-win-x64.msi",
+                  "size": 85647360,
+                  "browser_download_url": "https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.9.0/MatrixCalmonical-win-x64.msi"
+                },
+                {
+                  "name": "MatrixCalmonical-win-x64.msi.sha256",
+                  "size": 94,
+                  "browser_download_url": "https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.9.0/MatrixCalmonical-win-x64.msi.sha256"
+                }
+              ]
+            }
+            """;
+        var parsed = AppUpdater.ParseLatestReleaseJson(sampleJson, "1.8.1", "MatrixCalmonical-win-x64.msi");
+        Assert.Null(parsed.ErrorMessage);
+        Assert.True(parsed.IsUpdateAvailable);
+        Assert.Equal("1.9.0", parsed.LatestVersion);
+        Assert.NotNull(parsed.Release);
+        Assert.Equal(85647360L, parsed.Release!.AssetSizeBytes);
+
+        var upToDate = AppUpdater.ParseLatestReleaseJson(sampleJson, "1.9.0", "MatrixCalmonical-win-x64.msi");
+        Assert.False(upToDate.IsUpdateAvailable);
+
+        // 4. SHA-256 verification (valid + tamper rejection)
+        string tmpFile = Path.Combine(Path.GetTempPath(), $"mc_upd_test_{Guid.NewGuid():N}.bin");
+        try
+        {
+            byte[] payload = System.Text.Encoding.UTF8.GetBytes("MatrixCalmonical verified update payload");
+            File.WriteAllBytes(tmpFile, payload);
+            string goodHex = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+            Assert.True(AppUpdater.VerifyFileSha256(tmpFile, $"{goodHex}  MatrixCalmonical-win-x64.msi", out string actual, out string expected));
+            Assert.Equal(goodHex, actual);
+            Assert.Equal(goodHex, expected);
+
+            string badHex = new string('0', 64);
+            Assert.False(AppUpdater.VerifyFileSha256(tmpFile, $"{badHex}  MatrixCalmonical-win-x64.msi", out _, out _));
+        }
+        finally
+        {
+            if (File.Exists(tmpFile)) File.Delete(tmpFile);
+        }
+
+        // 5. CLI flag parsing (--update, --check-updates, --update --check)
+        var upd = Program.ParseArguments(new[] { "--update" });
+        Assert.Equal(Program.LaunchMode.Update, upd.Mode);
+        Assert.False(upd.CheckOnly);
+
+        var chk1 = Program.ParseArguments(new[] { "--check-updates" });
+        Assert.Equal(Program.LaunchMode.Update, chk1.Mode);
+        Assert.True(chk1.CheckOnly);
+
+        var chk2 = Program.ParseArguments(new[] { "--update", "--check" });
+        Assert.Equal(Program.LaunchMode.Update, chk2.Mode);
+        Assert.True(chk2.CheckOnly);
+
+        // 6. Web bootstrapper scripts exist and enforce SHA-256 verification
+        string repoRoot = FindRepoRoot();
+        string ps1 = File.ReadAllText(Path.Combine(repoRoot, "docs", "install.ps1"));
+        string sh = File.ReadAllText(Path.Combine(repoRoot, "docs", "install.sh"));
+        Assert.Contains("Get-FileHash", ps1, StringComparison.Ordinal);
+        Assert.Contains("msiexec.exe", ps1, StringComparison.Ordinal);
+        Assert.Contains("sha256sum", sh, StringComparison.Ordinal);
+        Assert.Contains("shasum -a 256", sh, StringComparison.Ordinal);
+    }
+
     private static string FindRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

@@ -44,6 +44,7 @@ internal static class Program
             LaunchMode.Preview => MiniPreviewHost.Run(parsed.TargetHwnd),
             LaunchMode.Install => RunCliInstall(install: true),
             LaunchMode.Uninstall => RunCliInstall(install: false),
+            LaunchMode.Update => RunCliUpdate(parsed.CheckOnly),
             LaunchMode.Version => RunCliVersion(),
             _ => RunConfigWindow(parsed.TargetHwnd, parsed.OpenWizard)
         };
@@ -60,6 +61,7 @@ internal static class Program
         Preview,
         Install,
         Uninstall,
+        Update,
         Version
     }
 
@@ -69,7 +71,8 @@ internal static class Program
         bool SelfTest,
         bool SimulateOled,
         string? CapturePreviewsDir,
-        bool OpenWizard = false);
+        bool OpenWizard = false,
+        bool CheckOnly = false);
 
     internal static ParsedArgs ParseArguments(string[] args)
     {
@@ -78,6 +81,7 @@ internal static class Program
         bool selfTest = false;
         bool simulateOled = false;
         bool openWizard = false;
+        bool checkOnly = false;
         string? capturePreviewsDir = null;
 
         for (int i = 0; i < args.Length; i++)
@@ -116,6 +120,22 @@ internal static class Program
                 mode = LaunchMode.Uninstall;
                 continue;
             }
+            if (lower == "--update")
+            {
+                mode = LaunchMode.Update;
+                continue;
+            }
+            if (lower is "--check-updates" or "--check-update")
+            {
+                mode = LaunchMode.Update;
+                checkOnly = true;
+                continue;
+            }
+            if (lower == "--check" && mode == LaunchMode.Update)
+            {
+                checkOnly = true;
+                continue;
+            }
             if (lower is "--version" or "-v")
             {
                 mode = LaunchMode.Version;
@@ -140,7 +160,55 @@ internal static class Program
             }
         }
 
-        return new ParsedArgs(mode, hwnd, selfTest, simulateOled, capturePreviewsDir, openWizard);
+        return new ParsedArgs(mode, hwnd, selfTest, simulateOled, capturePreviewsDir, openWizard, checkOnly);
+    }
+
+    private static int RunCliUpdate(bool checkOnly)
+    {
+        if (!Console.IsOutputRedirected)
+        {
+            NativeWin32.AttachConsole(NativeWin32.ATTACH_PARENT_PROCESS);
+        }
+
+        try
+        {
+            var result = AppUpdater.CheckForUpdateAsync().GetAwaiter().GetResult();
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                Console.Error.WriteLine(result.ErrorMessage);
+                return 1;
+            }
+
+            if (!result.IsUpdateAvailable || result.Release is null)
+            {
+                Console.WriteLine($"MatrixCalmonical {result.CurrentVersion} is up to date (latest: {result.LatestVersion}).");
+                return 0;
+            }
+
+            Console.WriteLine($"Update available: v{result.CurrentVersion} -> {result.Release.TagName} ({result.Release.AssetName})");
+            if (checkOnly)
+            {
+                Console.WriteLine($"Release page: {result.Release.HtmlUrl}");
+                Console.WriteLine("Run with --update to download, verify SHA-256, and install.");
+                return 0;
+            }
+
+            string stageDir = Path.Combine(Path.GetTempPath(), $"MatrixCalmonical-Update-{result.Release.Version}");
+            Console.WriteLine($"Downloading and verifying {result.Release.AssetName}...");
+            string verifiedPath = AppUpdater.DownloadAndVerifyAssetAsync(result.Release, stageDir).GetAwaiter().GetResult();
+            Console.WriteLine($"SHA-256 verified. Launching per-user installer ({Path.GetFileName(verifiedPath)})...");
+            if (!AppUpdater.LaunchWindowsUpgradeDetached(verifiedPath, passiveUi: false))
+            {
+                Console.Error.WriteLine("Failed to launch installer process.");
+                return 1;
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Update failed: {ex.Message}");
+            return 1;
+        }
     }
 
     private static int RunCliVersion()

@@ -1708,6 +1708,7 @@
                        FontSize="11"
                        Foreground="#8BA597" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CheckUpdatesButton" Content="Check for Updates" Style="{StaticResource DarkButton}" ToolTip="Opt-in check for newer GitHub Releases with SHA-256 verification (zero background polling)." Click="CheckUpdates_Click" Margin="0,0,8,0" />
                 <Button x:Name="ImportProfileButton" Content="Import Profile..." Style="{StaticResource DarkButton}" ToolTip="Import a portable MatrixCalmonical .json profile (Windows, macOS, Linux, Android, or iOS)." Click="ImportProfile_Click" Margin="0,0,8,0" />
                 <Button x:Name="ExportProfileButton" Content="Export Profile..." Style="{StaticResource DarkButton}" ToolTip="Export a shareable zero-PII .json profile (strips local filesystem paths &amp; monitor IDs)." Click="ExportProfile_Click" Margin="0,0,8,0" />
                 <Button Content="Reset Defaults" Style="{StaticResource DarkButton}" ToolTip="Restore factory defaults and clear per-monitor overrides." Click="ResetDefaults_Click" Margin="0,0,8,0" />

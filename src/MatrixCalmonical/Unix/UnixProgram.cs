@@ -36,6 +36,7 @@ internal static class Program
         InstallIdle,
         UninstallIdle,
         IdleCheck,
+        Update,
         Version,
         Help
     }
@@ -47,7 +48,8 @@ internal static class Program
         bool SimulateOled,
         string? CapturePreviewsDir,
         bool OpenWizard = false,
-        int IdleMinutes = 10);
+        int IdleMinutes = 10,
+        bool CheckOnly = false);
 
     private static int Main(string[] args)
     {
@@ -68,6 +70,7 @@ internal static class Program
             LaunchMode.InstallIdle => RunCliIdleAgent(install: true, parsed.IdleMinutes),
             LaunchMode.UninstallIdle => RunCliIdleAgent(install: false, parsed.IdleMinutes),
             LaunchMode.IdleCheck => RunCliIdleCheck(parsed.IdleMinutes),
+            LaunchMode.Update => RunCliUpdate(parsed.CheckOnly),
             LaunchMode.Screensaver or LaunchMode.Preview => RunPlatformScreensaver(parsed.SimulateOled),
             _ => RunPlatformStudio(parsed.OpenWizard)
         };
@@ -80,6 +83,7 @@ internal static class Program
         bool simulateOled = false;
         bool openWizard = false;
         int idleMinutes = 10;
+        bool checkOnly = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -115,6 +119,22 @@ internal static class Program
             if (lower == "--uninstall")
             {
                 mode = LaunchMode.Uninstall;
+                continue;
+            }
+            if (lower == "--update")
+            {
+                mode = LaunchMode.Update;
+                continue;
+            }
+            if (lower is "--check-updates" or "--check-update")
+            {
+                mode = LaunchMode.Update;
+                checkOnly = true;
+                continue;
+            }
+            if (lower == "--check" && mode == LaunchMode.Update)
+            {
+                checkOnly = true;
                 continue;
             }
             if (lower == "--install-idle")
@@ -169,7 +189,88 @@ internal static class Program
             }
         }
 
-        return new ParsedArgs(mode, IntPtr.Zero, selfTest, simulateOled, null, openWizard, idleMinutes);
+        return new ParsedArgs(mode, IntPtr.Zero, selfTest, simulateOled, null, openWizard, idleMinutes, checkOnly);
+    }
+
+    private static int RunCliUpdate(bool checkOnly)
+    {
+        try
+        {
+            var result = AppUpdater.CheckForUpdateAsync().GetAwaiter().GetResult();
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                Console.Error.WriteLine(result.ErrorMessage);
+                return 1;
+            }
+
+            if (!result.IsUpdateAvailable || result.Release is null)
+            {
+                Console.WriteLine($"MatrixCalmonical {result.CurrentVersion} is up to date (latest: {result.LatestVersion}).");
+                return 0;
+            }
+
+            Console.WriteLine($"Update available: v{result.CurrentVersion} -> {result.Release.TagName} ({result.Release.AssetName})");
+            if (checkOnly)
+            {
+                Console.WriteLine($"Release page: {result.Release.HtmlUrl}");
+                Console.WriteLine("Run with --update to download, verify SHA-256, and install.");
+                return 0;
+            }
+
+            string stageDir = Path.Combine(Path.GetTempPath(), $"MatrixCalmonical-Update-{result.Release.Version}-{Guid.NewGuid():N}");
+            try
+            {
+                Console.WriteLine($"Downloading and verifying {result.Release.AssetName}...");
+                string verifiedTar = AppUpdater.DownloadAndVerifyAssetAsync(result.Release, stageDir).GetAwaiter().GetResult();
+                Console.WriteLine("SHA-256 verified. Extracting and running --install...");
+
+                var tarProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "tar",
+                    ArgumentList = { "-C", stageDir, "-xzf", verifiedTar },
+                    UseShellExecute = false
+                });
+                tarProc?.WaitForExit();
+                if (tarProc is null || tarProc.ExitCode != 0)
+                {
+                    Console.Error.WriteLine("Failed to extract update archive.");
+                    return 1;
+                }
+
+                string newBin = Path.Combine(stageDir, "matrixcalmonical");
+                if (!File.Exists(newBin))
+                {
+                    Console.Error.WriteLine("Extracted archive did not contain 'matrixcalmonical' binary.");
+                    return 1;
+                }
+
+                var chmod = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "chmod",
+                    ArgumentList = { "0755", newBin },
+                    UseShellExecute = false
+                });
+                chmod?.WaitForExit();
+
+                var installProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = newBin,
+                    ArgumentList = { "--install" },
+                    UseShellExecute = false
+                });
+                installProc?.WaitForExit();
+                return installProc?.ExitCode ?? 1;
+            }
+            finally
+            {
+                try { if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Update failed: {ex.Message}");
+            return 1;
+        }
     }
 
     private static int RunCliVersion()
@@ -197,6 +298,8 @@ internal static class Program
               matrixcalmonical --install-idle [m] Install zero-daemon idle trigger (macOS LaunchAgent / Linux systemd --user timer, default 10m)
               matrixcalmonical --uninstall-idle   Remove idle LaunchAgent / systemd --user timer
               matrixcalmonical --uninstall        Remove user-level installation
+              matrixcalmonical --update           Opt-in check, SHA-256 verified download & install of latest GitHub release
+              matrixcalmonical --check-updates    Opt-in read-only check for newer GitHub releases
               matrixcalmonical --self-test        Run automated engine, 16-preset, Studio API & WebGL verification
               matrixcalmonical --version (-v)     Print version
             """);

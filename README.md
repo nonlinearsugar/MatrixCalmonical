@@ -39,16 +39,24 @@ Most desktop Matrix screensavers are either legacy 32-bit GDI ports that stutter
 
 ## 30-Second Quick Start (Windows 11, macOS, Linux, Android & iOS)
 
-### Windows 11 (`x64` & `ARM64` — Per-User `.msi` Installer or Portable `.scr`)
-1. **Option A — Per-User Zero-`%TEMP%` Windows Installer (`MatrixCalmonical-win-x64.msi` / `win-arm64.msi`, Recommended for ThreatLocker / WDAC / Enterprise):**
+### Windows 11 (`x64` & `ARM64` — One-Line Installer, Per-User `.msi`, or Portable `.scr`)
+1. **Option A — One-Line Per-User Bootstrapper (PowerShell, Zero UAC, SHA-256 Verified):**
+   ```powershell
+   irm https://nonlinearsugar.github.io/MatrixCalmonical/install.ps1 | iex
+   ```
+   *(Automatically detects `x64`/`ARM64`, downloads the latest zero-`%TEMP%` `.msi`, verifies its SHA-256 digest & optional SLSA attestation, and registers MatrixCalmonical per-user.)*
+2. **Option B — Per-User Zero-`%TEMP%` Windows Installer (`MatrixCalmonical-win-x64.msi` / `win-arm64.msi`, Recommended for ThreatLocker / WDAC / Enterprise):**
    - Installs per-user into `%LOCALAPPDATA%\Programs\MatrixCalmonical\` (**zero UAC / Admin required**) with unbundled native runtime DLLs so **zero executable files ever extract to `%TEMP%`**, creates Start Menu shortcuts, and supports silent deployment (`msiexec /i MatrixCalmonical-win-x64.msi /qn`).
-2. **Option B — Zero-Install Single-File Portable `.scr` (`MatrixCalmonical-win-x64.scr` / `win-arm64.scr`):**
+3. **Option C — Zero-Install Single-File Portable `.scr` (`MatrixCalmonical-win-x64.scr` / `win-arm64.scr`):**
    - Grab **`MatrixCalmonical-win-x64.scr`** from [**GitHub Releases**](https://github.com/nonlinearsugar/MatrixCalmonical/releases/latest) and double-click it to open Settings (or register per-user via `.\MatrixCalmonical-win-x64.scr --install`).
-   - *Code Signing & Verification:* See [**CODE_SIGNING.md**](CODE_SIGNING.md) and [**SECURITY.md**](SECURITY.md#verifying-release-binary-authenticity). Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+   - *Verification & Integrity:* Every release binary is compiled on GitHub-hosted runners with SHA-256 sidecars and cryptographic **GitHub SLSA Build Provenance** — see [**SECURITY.md**](SECURITY.md#verifying-release-binary-authenticity) and [**CODE_SIGNING.md**](CODE_SIGNING.md).
 
 ### macOS (`Apple Silicon arm64` & `Intel x64`)
 ```bash
-# Option A: Install via Homebrew Cask (/Applications/MatrixCalmonical.app + matrixcalmonical CLI):
+# Option A: One-line per-user bootstrapper (SHA-256 verified, installs ~/Applications + ~/.local/bin):
+curl -fsSL https://nonlinearsugar.github.io/MatrixCalmonical/install.sh | bash
+
+# Option B: Install via Homebrew Cask (/Applications/MatrixCalmonical.app + matrixcalmonical CLI):
 brew install --cask --no-quarantine \
   https://raw.githubusercontent.com/nonlinearsugar/MatrixCalmonical/main/packaging/homebrew/Casks/matrixcalmonical.rb
 
@@ -214,6 +222,8 @@ Each active `HMONITOR` is correlated across `EnumDisplayMonitors`, `QueryDisplay
 | `MatrixCalmonical.scr /p <HWND>` | Embeds lightweight DPI-aware GDI+ preview inside `desk.cpl` |
 | `MatrixCalmonical.scr --install` | Registers `.scr` in `HKCU\Control Panel\Desktop` (zero UAC) |
 | `MatrixCalmonical.scr --uninstall` | Unregisters current-user Windows screensaver integration |
+| `MatrixCalmonical.scr --update` | Opt-in check, SHA-256 verified download, and per-user upgrade to the latest GitHub Release (zero background polling) |
+| `MatrixCalmonical.scr --check-updates` | Opt-in read-only check for newer GitHub Releases |
 | `MatrixCalmonical.scr --version` *(or `-v`)* | Prints version string and exits (`0`) |
 | `MatrixCalmonical.scr --self-test [--simulate-oled]` | Runs headless JSON diagnostics (bundle integrity, display probing, offscreen WebGL pixel readback, hot-swap, audio hooks & 7-step WPF UI checks) |
 

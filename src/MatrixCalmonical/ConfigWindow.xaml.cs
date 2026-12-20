@@ -1567,6 +1567,109 @@ public partial class ConfigWindow : Window
         return true;
     }
 
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (CheckUpdatesButton is null)
+        {
+            return;
+        }
+
+        CheckUpdatesButton.IsEnabled = false;
+        CheckUpdatesButton.Content = "Checking...";
+        _installNote = "Checking GitHub Releases...";
+        UpdateStatusLine();
+
+        try
+        {
+            var result = await AppUpdater.CheckForUpdateAsync();
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                _installNote = result.ErrorMessage;
+                UpdateStatusLine();
+                System.Windows.MessageBox.Show(
+                    this,
+                    result.ErrorMessage,
+                    "MatrixCalmonical — Check for Updates",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!result.IsUpdateAvailable || result.Release is null)
+            {
+                _installNote = $"Up to date (v{result.CurrentVersion})";
+                UpdateStatusLine();
+                System.Windows.MessageBox.Show(
+                    this,
+                    $"MatrixCalmonical v{result.CurrentVersion} is already the latest release.",
+                    "MatrixCalmonical — Up to Date",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            double sizeMb = result.Release.AssetSizeBytes > 0
+                ? result.Release.AssetSizeBytes / (1024.0 * 1024.0)
+                : 0.0;
+            string sizeNote = sizeMb > 0 ? $" ({sizeMb:F1} MB)" : "";
+            var confirm = System.Windows.MessageBox.Show(
+                this,
+                $"A new version of MatrixCalmonical is available:\n\n" +
+                $"  Installed:  v{result.CurrentVersion}\n" +
+                $"  Latest:     {result.Release.TagName}\n" +
+                $"  Package:    {result.Release.AssetName}{sizeNote}\n\n" +
+                "Download, verify its SHA-256 checksum, and run the per-user installer now?",
+                "MatrixCalmonical — Update Available",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (confirm != MessageBoxResult.Yes)
+            {
+                _installNote = $"Update available: {result.Release.TagName}";
+                UpdateStatusLine();
+                return;
+            }
+
+            CheckUpdatesButton.Content = "Downloading...";
+            var progress = new Progress<double>(p =>
+            {
+                int pct = (int)Math.Round(p * 100.0);
+                CheckUpdatesButton.Content = $"Downloading {pct}%";
+                _installNote = $"Downloading {result.Release.AssetName} ({pct}%)...";
+                UpdateStatusLine();
+            });
+
+            string stageDir = Path.Combine(Path.GetTempPath(), $"MatrixCalmonical-Update-{result.Release.Version}");
+            string verifiedPath = await AppUpdater.DownloadAndVerifyAssetAsync(result.Release, stageDir, progress);
+            _installNote = $"Verified {result.Release.TagName} SHA-256 · Launching installer...";
+            UpdateStatusLine();
+
+            if (AppUpdater.LaunchWindowsUpgradeDetached(verifiedPath, passiveUi: true))
+            {
+                Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            _installNote = $"Update failed: {ex.Message}";
+            UpdateStatusLine();
+            System.Windows.MessageBox.Show(
+                this,
+                $"Could not complete update:\n\n{ex.Message}",
+                "MatrixCalmonical — Update Error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            if (CheckUpdatesButton is not null)
+            {
+                CheckUpdatesButton.Content = "Check for Updates";
+                CheckUpdatesButton.IsEnabled = true;
+            }
+        }
+    }
+
     private void ExportProfile_Click(object sender, RoutedEventArgs e)
     {
         if (_surfaceMode == ConfigSurfaceMode.ManualStudio)
