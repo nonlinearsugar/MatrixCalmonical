@@ -607,11 +607,11 @@ jobs:
           set -euo pipefail
           dotnet workload install ios
 
-          # Prefer exact Xcode 26.0 if pre-installed on runner, else use active/latest Xcode (with _ValidateXcodeVersion override)
-          PREF_XCODE=$(ls -d /Applications/Xcode_26.0*.app 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$PREF_XCODE" ]; then
-            echo "Selecting preferred Xcode: $PREF_XCODE"
-            sudo xcode-select -s "$PREF_XCODE"
+          # Select the newest installed Xcode on the runner so .NET iOS workload SDK bindings match (e.g. Xcode 27 for iOS 27+)
+          LATEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -E 'Xcode_[0-9]+\.[0-9]+(\.[0-9]+)?\.app$' | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting newest Xcode: $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE"
           fi
           xcodebuild -version
 
