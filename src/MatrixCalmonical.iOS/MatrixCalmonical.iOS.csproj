@@ -15,9 +15,11 @@
 
     <ApplicationId>io.github.nonlinearsugar.MatrixCalmonical</ApplicationId>
     <ApplicationTitle>MatrixCalmonical</ApplicationTitle>
-    <ApplicationDisplayVersion>1.8.0</ApplicationDisplayVersion>
-    <ApplicationVersion>180</ApplicationVersion>
-    <Version>1.8.0</Version>
+    <ApplicationDisplayVersion>1.8.1</ApplicationDisplayVersion>
+    <ApplicationVersion>181</ApplicationVersion>
+    <Version>1.8.1</Version>
+    <Deterministic>true</Deterministic>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))=/_/MatrixCalmonical</PathMap>
     <Authors>nonlinearsugar</Authors>
     <Company>nonlinearsugar</Company>
     <Copyright>Copyright (c) 2026 nonlinearsugar (MIT). Includes Rezmason/matrix by Jeremy Sachs (MIT).</Copyright>

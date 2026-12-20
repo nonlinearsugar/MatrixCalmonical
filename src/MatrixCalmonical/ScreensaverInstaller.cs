@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace MatrixCalmonical;
@@ -206,6 +208,7 @@ public static class ScreensaverInstaller
                     1,
                     IntPtr.Zero,
                     NativeWin32.SPIF_UPDATEINIFILE | NativeWin32.SPIF_SENDCHANGE);
+                TrySyncActiveUserWindowsTheme(regPath);
             }
 
             string suffix = neutralizedDisplayFusion
@@ -246,6 +249,7 @@ public static class ScreensaverInstaller
                         0,
                         IntPtr.Zero,
                         NativeWin32.SPIF_UPDATEINIFILE | NativeWin32.SPIF_SENDCHANGE);
+                    TrySyncActiveUserWindowsTheme(null);
                 }
                 unregistered = true;
             }
@@ -548,12 +552,17 @@ public static class ScreensaverInstaller
             string? runningDfUiExe = null;
             if (wasEnabled)
             {
+                int currentSessionId = Process.GetCurrentProcess().SessionId;
                 foreach (var proc in Process.GetProcessesByName("DisplayFusion.ui"))
                 {
                     using (proc)
                     {
                         try
                         {
+                            if (proc.SessionId != currentSessionId)
+                            {
+                                continue;
+                            }
                             runningDfUiExe ??= proc.MainModule?.FileName;
                             proc.Kill();
                             proc.WaitForExit(3000);
@@ -611,5 +620,64 @@ public static class ScreensaverInstaller
         {
             return false;
         }
+    }
+
+    internal static bool SyncWindowsThemeFileScreensaver(string? themeFilePath, string? registeredScrPath)
+    {
+        if (string.IsNullOrWhiteSpace(themeFilePath) || !File.Exists(themeFilePath))
+        {
+            return false;
+        }
+
+        string raw = File.ReadAllText(themeFilePath, Encoding.Latin1);
+        var match = Regex.Match(raw, @"(?m)^SCRNSAVE\.EXE=([^\r\n]*)");
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        string existingVal = match.Groups[1].Value.Trim();
+        if (registeredScrPath is null)
+        {
+            if (!IsMatrixCalmonicalPath(existingVal) && !IsLegacyMatrixCanonicalPath(existingVal))
+            {
+                return false;
+            }
+        }
+
+        string targetVal = registeredScrPath ?? string.Empty;
+        string updated = Regex.Replace(raw, @"(?m)^SCRNSAVE\.EXE=[^\r\n]*", $"SCRNSAVE.EXE={targetVal}");
+        if (string.Equals(updated, raw, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        File.WriteAllText(themeFilePath, updated, Encoding.Latin1);
+        return true;
+    }
+
+    private static void TrySyncActiveUserWindowsTheme(string? registeredScrPath)
+    {
+        try
+        {
+            using var themesKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes", writable: false);
+            string? currentTheme = themesKey?.GetValue("CurrentTheme")?.ToString();
+            if (string.IsNullOrWhiteSpace(currentTheme) || !File.Exists(currentTheme))
+            {
+                return;
+            }
+
+            string localRoot = Path.GetFullPath(GetLocalAppDataRoot())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            string fullThemePath = Path.GetFullPath(currentTheme);
+            if (!fullThemePath.StartsWith(localRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            SyncWindowsThemeFileScreensaver(fullThemePath, registeredScrPath);
+        }
+        catch { }
     }
 }

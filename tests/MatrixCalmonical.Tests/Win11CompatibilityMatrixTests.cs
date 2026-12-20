@@ -3514,23 +3514,25 @@ public sealed class Win11CompatibilityMatrixTests
         string iosPlist = File.ReadAllText(Path.Combine(repoRoot, "src", "MatrixCalmonical.iOS", "Info.plist"));
         string changelog = File.ReadAllText(Path.Combine(repoRoot, "CHANGELOG.md"));
 
-        Assert.Contains("<Version>1.8.0</Version>", desktopCsproj, StringComparison.Ordinal);
-        Assert.Contains("<AssemblyVersion>1.8.0.0</AssemblyVersion>", desktopCsproj, StringComparison.Ordinal);
-        Assert.Contains("<FileVersion>1.8.0.0</FileVersion>", desktopCsproj, StringComparison.Ordinal);
-        Assert.Contains("version=\"1.8.0.0\"", winManifest, StringComparison.Ordinal);
+        Assert.Contains("<Version>1.8.1</Version>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("<AssemblyVersion>1.8.1.0</AssemblyVersion>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("<FileVersion>1.8.1.0</FileVersion>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("version=\"1.8.1.0\"", winManifest, StringComparison.Ordinal);
 
-        Assert.Contains("<ApplicationDisplayVersion>1.8.0</ApplicationDisplayVersion>", androidCsproj, StringComparison.Ordinal);
-        Assert.Contains("<ApplicationVersion>180</ApplicationVersion>", androidCsproj, StringComparison.Ordinal);
-        Assert.Contains("<ApplicationDisplayVersion>1.8.0</ApplicationDisplayVersion>", iosCsproj, StringComparison.Ordinal);
-        Assert.Contains("<ApplicationVersion>180</ApplicationVersion>", iosCsproj, StringComparison.Ordinal);
-        Assert.Contains("<string>1.8.0</string>", iosPlist, StringComparison.Ordinal);
-        Assert.Contains("<string>180</string>", iosPlist, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationDisplayVersion>1.8.1</ApplicationDisplayVersion>", androidCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationVersion>181</ApplicationVersion>", androidCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationDisplayVersion>1.8.1</ApplicationDisplayVersion>", iosCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationVersion>181</ApplicationVersion>", iosCsproj, StringComparison.Ordinal);
+        Assert.Contains("<string>1.8.1</string>", iosPlist, StringComparison.Ordinal);
+        Assert.Contains("<string>181</string>", iosPlist, StringComparison.Ordinal);
 
-        Assert.StartsWith("1.8.0", BuildInfo.Current.Version, StringComparison.Ordinal);
+        Assert.StartsWith("1.8.1", BuildInfo.Current.Version, StringComparison.Ordinal);
+        Assert.Contains("## [1.8.1]", changelog, StringComparison.Ordinal);
+        Assert.Contains("[1.8.1]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.8.0...v1.8.1", changelog, StringComparison.Ordinal);
         Assert.Contains("## [1.8.0]", changelog, StringComparison.Ordinal);
         Assert.Contains("[1.8.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.7.0...v1.8.0", changelog, StringComparison.Ordinal);
 
-        // Verify Get-ReleaseNotes.ps1 extracts the v1.8.0 changelog section cleanly
+        // Verify Get-ReleaseNotes.ps1 extracts the v1.8.1 changelog section cleanly
         string notesScript = Path.Combine(repoRoot, "scripts", "Get-ReleaseNotes.ps1");
         var psi = new System.Diagnostics.ProcessStartInfo("pwsh")
         {
@@ -3543,7 +3545,7 @@ public sealed class Win11CompatibilityMatrixTests
         psi.ArgumentList.Add("-File");
         psi.ArgumentList.Add(notesScript);
         psi.ArgumentList.Add("-Tag");
-        psi.ArgumentList.Add("v1.8.0");
+        psi.ArgumentList.Add("v1.8.1");
 
         using var proc = System.Diagnostics.Process.Start(psi);
         Assert.NotNull(proc);
@@ -3551,9 +3553,9 @@ public sealed class Win11CompatibilityMatrixTests
         string notesErr = proc.StandardError.ReadToEnd();
         proc.WaitForExit();
         Assert.True(proc.ExitCode == 0, $"Get-ReleaseNotes.ps1 failed ({proc.ExitCode}): {notesErr}");
-        Assert.Contains("## MatrixCalmonical v1.8.0", notesOut, StringComparison.Ordinal);
-        Assert.Contains("PATCH_REV=14", notesOut, StringComparison.Ordinal);
-        Assert.Contains("compare/v1.7.0...v1.8.0", notesOut, StringComparison.Ordinal);
+        Assert.Contains("## MatrixCalmonical v1.8.1", notesOut, StringComparison.Ordinal);
+        Assert.Contains("signpath-artifact-config.xml", notesOut, StringComparison.Ordinal);
+        Assert.Contains("compare/v1.8.0...v1.8.1", notesOut, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -3579,11 +3581,17 @@ public sealed class Win11CompatibilityMatrixTests
         Assert.Contains("SignPath Foundation", policyText, StringComparison.Ordinal);
         Assert.Contains("This program will not transfer any information to other networked systems", policyText, StringComparison.Ordinal);
 
-        // 2. Verify WiX v5 per-user zero-TEMP MSI & SignPath XML parse cleanly as XML
+        // 2. Verify WiX v5 per-user zero-TEMP MSI & SignPath XML parse cleanly and match official v1.xsd contract
         var wxsXml = System.Xml.Linq.XDocument.Parse(File.ReadAllText(wxsPath));
         Assert.Contains("Scope=\"perUser\"", wxsXml.ToString(), StringComparison.Ordinal);
         Assert.Contains("EmbedCab=\"yes\"", wxsXml.ToString(), StringComparison.Ordinal);
-        _ = System.Xml.Linq.XDocument.Parse(File.ReadAllText(signPathCfg));
+        string spRaw = File.ReadAllText(signPathCfg);
+        _ = System.Xml.Linq.XDocument.Parse(spRaw);
+        Assert.Contains("http://signpath.io/artifact-configuration/v1", spRaw, StringComparison.Ordinal);
+        Assert.Contains("authenticode-sign", spRaw, StringComparison.Ordinal);
+        Assert.Contains("authenticode-verify", spRaw, StringComparison.Ordinal);
+        Assert.Contains("max-matches=\"unbounded\"", spRaw, StringComparison.Ordinal);
+        Assert.DoesNotContain("<cab-file", spRaw, StringComparison.Ordinal);
 
         string wfText = File.ReadAllText(releaseYml);
         Assert.Contains("signpath/github-action-submit-signing-request@", wfText, StringComparison.Ordinal);
@@ -3646,6 +3654,24 @@ public sealed class Win11CompatibilityMatrixTests
             Assert.Equal(registered, dfMap["ScreenSaver_0_File"]);
             Assert.Equal(string.Empty, dfMap["ScreenSaver_1_File"]);
             Assert.False(ScreensaverInstaller.ApplyDisplayFusionScreensaverNeutralization(dfMap, registered));
+
+            // 5. Verify Encoding.Latin1-safe Custom.theme [boot] SCRNSAVE.EXE synchronization (preserves 0xA9 copyright byte)
+            string themePath = Path.Combine(tempRoot, "Custom.theme");
+            string initialTheme = "; Copyright \u00A9 Microsoft Corp.\r\n[boot]\r\nSCRNSAVE.EXE=\r\n";
+            File.WriteAllText(themePath, initialTheme, System.Text.Encoding.Latin1);
+            Assert.True(ScreensaverInstaller.SyncWindowsThemeFileScreensaver(themePath, msiScr));
+            byte[] afterWriteBytes = File.ReadAllBytes(themePath);
+            Assert.Contains((byte)0xA9, afterWriteBytes);
+            Assert.Contains($"SCRNSAVE.EXE={msiScr}", System.Text.Encoding.Latin1.GetString(afterWriteBytes), StringComparison.Ordinal);
+
+            // Uninstall clears only MatrixCalmonical paths and leaves third-party screensavers untouched
+            Assert.True(ScreensaverInstaller.SyncWindowsThemeFileScreensaver(themePath, null));
+            Assert.Contains("SCRNSAVE.EXE=\r\n", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(themePath)), StringComparison.Ordinal);
+
+            string thirdPartyTheme = Path.Combine(tempRoot, "ThirdParty.theme");
+            File.WriteAllText(thirdPartyTheme, "[boot]\r\nSCRNSAVE.EXE=C:\\Windows\\System32\\scrnsave.scr\r\n", System.Text.Encoding.Latin1);
+            Assert.False(ScreensaverInstaller.SyncWindowsThemeFileScreensaver(thirdPartyTheme, null));
+            Assert.Contains("scrnsave.scr", File.ReadAllText(thirdPartyTheme, System.Text.Encoding.Latin1), StringComparison.Ordinal);
         }
         finally
         {

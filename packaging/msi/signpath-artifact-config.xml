@@ -1,16 +1,35 @@
 <!-- SignPath.io Artifact Configuration for MatrixCalmonical (Windows x64 & ARM64) -->
+<!-- Validated against https://app.signpath.io/Web/artifact-configuration/v1.xsd -->
 <!-- Paste into SignPath -> Projects -> matrixcalmonical -> Artifact Configurations -> zip-scr-and-msi -->
-<artifact-configuration xmlns="http://schema.signpath.io/artifact-configuration/v1">
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
     <!-- 1. Standalone single-file portable Windows screensaver (.scr) -->
-    <pe-file path="MatrixCalmonical-win-*.scr" />
+    <pe-file path="MatrixCalmonical-win-*.scr">
+      <authenticode-sign />
+    </pe-file>
 
-    <!-- 2. Per-user zero-%TEMP% Windows Installer (.msi) + inner MatrixCalmonical.scr inside embedded CAB -->
-    <!--    (Sibling Microsoft .NET / WebView2Loader DLLs retain their native Microsoft Corporation signatures) -->
+    <!-- 2. Per-user zero-%TEMP% Windows Installer (.msi) with deep-signed inner MatrixCalmonical.scr -->
     <msi-file path="MatrixCalmonical-win-*.msi">
-      <cab-file path="*.cab">
-        <pe-file path="MatrixCalmonical.scr" />
-      </cab-file>
+      <pe-file path="**/MatrixCalmonical.scr">
+        <authenticode-sign />
+      </pe-file>
+
+      <!-- Verify existing Microsoft Corporation Authenticode signatures on redistributed .NET / WebView2 native DLLs -->
+      <pe-file-set>
+        <include path="**/*.dll" min-matches="1" max-matches="unbounded" />
+        <for-each>
+          <authenticode-verify />
+        </for-each>
+      </pe-file-set>
+
+      <!-- Explicitly allow bundled open-source license & documentation files inside the MSI -->
+      <file-set>
+        <include path="**/LICENSE" />
+        <include path="**/*.md" min-matches="1" max-matches="unbounded" />
+      </file-set>
+
+      <!-- Sign the outer Windows Installer (.msi) container -->
+      <authenticode-sign />
     </msi-file>
   </zip-file>
 </artifact-configuration>

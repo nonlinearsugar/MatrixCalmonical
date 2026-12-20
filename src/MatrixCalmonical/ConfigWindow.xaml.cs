@@ -341,7 +341,18 @@ public partial class ConfigWindow : Window
             return;
         }
 
-        await InitializePreviewWebViewAsync();
+        try
+        {
+            await InitializePreviewWebViewAsync();
+        }
+        catch (Exception ex)
+        {
+            if (!_isClosed)
+            {
+                PreviewFallbackText.Text = $"Preview initialization error: {ex.Message}";
+                PreviewFallbackOverlay.Visibility = Visibility.Visible;
+            }
+        }
     }
 
     private void ConfigWindow_Closed(object? sender, EventArgs e)

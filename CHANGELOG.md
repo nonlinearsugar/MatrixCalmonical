@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.8.1] - 2026-12-20
+
+### Added
+- **Per-User Zero-`%TEMP%` Windows Installer (`.msi`) & SignPath Foundation HSM Pipeline (`packaging/msi/`, `scripts/Build-WindowsMsi.ps1`, `CODE_SIGNING.md`, `.github/workflows/release.yml`):**
+  - Added WiX Toolset v5 `Scope="perUser"` installers (`MatrixCalmonical-win-x64.msi` and `MatrixCalmonical-win-arm64.msi`, zero UAC) compiled with `IncludeNativeLibrariesForSelfExtract=false` so `MatrixCalmonical.scr` and its 6 Microsoft-signed native runtime DLLs reside directly under `%LOCALAPPDATA%\Programs\MatrixCalmonical\` with **`0` files extracted to `%TEMP%\.net`** (compatible with ThreatLocker, WDAC, and AppLocker).
+  - Updated `ScreensaverInstaller` to register zero-`%TEMP%` MSI layouts in-place without stranding sibling DLLs, published the SignPath Foundation code-signing & zero-network privacy policy (`CODE_SIGNING.md`), validated `packaging/msi/signpath-artifact-config.xml` against the official production `https://app.signpath.io/Web/artifact-configuration/v1.xsd` deep-signing schema (`http://signpath.io/artifact-configuration/v1`), and extended GitHub SLSA Build Provenance Attestations (`actions/attest@v4`) across all **10** release binaries.
+- **Dual-Speed (`Calmonical` Default + `1:1 Canonical`) 120fps 10-Bit `SVT-AV1` Showcase & Interactive Gallery (`docs/`, `README.md`):**
+  - Rendered and published **34** `120.00 fps` 10-bit `yuv420p10le` `SVT-AV1` videos (`2 × 64.0s` `1280×720` 16-mode showcases + `32 × 15.0s` `960×540` preset hover clips), **32** posters, dual seamless `40fps` hero WebPs, and a live timestamp-preserving `Calmonical ↔ 1:1 Canonical` A/B speed switcher (`M` hotkey).
+
+### Fixed
+- **DisplayFusion & Windows 11 `Custom.theme` Screensaver Persistence Hardening (`ScreensaverInstaller.cs`, `ConfigWindow.xaml.cs`):**
+  - Automatically neutralizes conflicting `HKCU\Software\Binary Fortress Software\DisplayFusion\ScreenSavers` overrides on `--install` (restarting `DisplayFusion.ui.exe` strictly within the current Windows session ID so its in-memory cache cannot overwrite `SCRNSAVE.EXE` back to legacy screensavers on logoff).
+  - Synchronizes `[boot] SCRNSAVE.EXE` in `%LOCALAPPDATA%\Microsoft\Windows\Themes\Custom.theme` using `Encoding.Latin1` (preserving raw `0xA9` `©` bytes without UTF-8 corruption) on install and safely clears only `MatrixCalmonical` entries on uninstall.
+  - Added deterministic `<Deterministic>true</Deterministic>` + `<PathMap>` build path normalization across Windows, Android, and iOS projects and wrapped `InitializePreviewWebViewAsync()` in `ConfigWindow_Loaded` with a fallback UI guard.
+
+---
+
 ## [1.8.0] - 2026-12-12
 
 ### Added
@@ -222,6 +239,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.8.1]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.5.0...v1.6.0
