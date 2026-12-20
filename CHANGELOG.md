@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [1.8.2] - 2026-12-20
+
+### Added
+- **One-Line Per-User Web Bootstrappers (`docs/install.ps1`, `docs/install.sh`):**
+  - Windows 11 (`x64` & `ARM64`): `irm https://nonlinearsugar.github.io/MatrixCalmonical/install.ps1 | iex` — auto-detects CPU architecture, downloads the latest zero-`%TEMP%` `.msi` (or portable `.scr` via `-PortableScr`), verifies its SHA-256 digest and optional GitHub SLSA attestation, and installs per-user with zero UAC.
+  - macOS & Linux (`x64` & `ARM64`): `curl -fsSL https://nonlinearsugar.github.io/MatrixCalmonical/install.sh | bash` — verifies SHA-256 & optional SLSA provenance, strips macOS quarantine attributes, and runs `--install`.
+- **Opt-In SHA-256 Verified In-App Updater (`AppUpdater.cs`, `Program.cs`, `UnixProgram.cs`, `ConfigWindow.xaml`):**
+  - Added `--update` and `--check-updates` CLI switches on Windows, macOS, and Linux plus a **Check for Updates** button in the Windows Settings Studio footer.
+  - Strictly user-triggered (zero background polling, zero scheduled tasks, 100% offline screensaver playback preserved) with mandatory SHA-256 verification before launching the per-user installer.
+
+### Fixed
+- **iOS CI SDK Stability (`MatrixCalmonical.iOS.csproj`, `.github/workflows/release.yml`):**
+  - Pinned `<TargetFramework>net10.0-ios26.0</TargetFramework>` (preserving `<SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>`) so upstream `.NET 10` workload updates never float against unreleased Xcode 27 SDKs on `macos-latest`.
+
+---
+
 ## [1.8.1] - 2026-12-20
 
 ### Added
@@ -239,6 +255,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant 3-Tier `/c` Settings UI & `/p` Preview:** Dark WPF configuration dialog with 0 ms uniform/palette updates, ~20 ms in-place REGL pipeline hot-swaps against preloaded MSDF font atlases/GLSL shaders, pre-warmed fullscreen test pool, battery-aware power profiles (`Auto` / `Performance` / `Efficiency`), optional DPMS monitor sleep, and lightweight GDI+ `/p` `desk.cpl` mini-preview.
 - **Headless `--self-test` Diagnostics:** Built-in WebGL pixel-readback and offscreen WPF UI verification mode running in CI.
 
+[1.8.2]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.6.0...v1.7.0

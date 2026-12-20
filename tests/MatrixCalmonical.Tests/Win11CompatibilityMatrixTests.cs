@@ -3514,25 +3514,25 @@ public sealed class Win11CompatibilityMatrixTests
         string iosPlist = File.ReadAllText(Path.Combine(repoRoot, "src", "MatrixCalmonical.iOS", "Info.plist"));
         string changelog = File.ReadAllText(Path.Combine(repoRoot, "CHANGELOG.md"));
 
-        Assert.Contains("<Version>1.8.1</Version>", desktopCsproj, StringComparison.Ordinal);
-        Assert.Contains("<AssemblyVersion>1.8.1.0</AssemblyVersion>", desktopCsproj, StringComparison.Ordinal);
-        Assert.Contains("<FileVersion>1.8.1.0</FileVersion>", desktopCsproj, StringComparison.Ordinal);
-        Assert.Contains("version=\"1.8.1.0\"", winManifest, StringComparison.Ordinal);
+        Assert.Contains("<Version>1.8.2</Version>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("<AssemblyVersion>1.8.2.0</AssemblyVersion>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("<FileVersion>1.8.2.0</FileVersion>", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("version=\"1.8.2.0\"", winManifest, StringComparison.Ordinal);
 
-        Assert.Contains("<ApplicationDisplayVersion>1.8.1</ApplicationDisplayVersion>", androidCsproj, StringComparison.Ordinal);
-        Assert.Contains("<ApplicationVersion>181</ApplicationVersion>", androidCsproj, StringComparison.Ordinal);
-        Assert.Contains("<ApplicationDisplayVersion>1.8.1</ApplicationDisplayVersion>", iosCsproj, StringComparison.Ordinal);
-        Assert.Contains("<ApplicationVersion>181</ApplicationVersion>", iosCsproj, StringComparison.Ordinal);
-        Assert.Contains("<string>1.8.1</string>", iosPlist, StringComparison.Ordinal);
-        Assert.Contains("<string>181</string>", iosPlist, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationDisplayVersion>1.8.2</ApplicationDisplayVersion>", androidCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationVersion>182</ApplicationVersion>", androidCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationDisplayVersion>1.8.2</ApplicationDisplayVersion>", iosCsproj, StringComparison.Ordinal);
+        Assert.Contains("<ApplicationVersion>182</ApplicationVersion>", iosCsproj, StringComparison.Ordinal);
+        Assert.Contains("<string>1.8.2</string>", iosPlist, StringComparison.Ordinal);
+        Assert.Contains("<string>182</string>", iosPlist, StringComparison.Ordinal);
 
-        Assert.StartsWith("1.8.1", BuildInfo.Current.Version, StringComparison.Ordinal);
-        Assert.Contains("## [1.8.1]", changelog, StringComparison.Ordinal);
-        Assert.Contains("[1.8.1]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.8.0...v1.8.1", changelog, StringComparison.Ordinal);
+        Assert.StartsWith("1.8.2", BuildInfo.Current.Version, StringComparison.Ordinal);
+        Assert.Contains("## [1.8.2]", changelog, StringComparison.Ordinal);
+        Assert.Contains("[1.8.2]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.8.1...v1.8.2", changelog, StringComparison.Ordinal);
         Assert.Contains("## [1.8.0]", changelog, StringComparison.Ordinal);
         Assert.Contains("[1.8.0]: https://github.com/nonlinearsugar/MatrixCalmonical/compare/v1.7.0...v1.8.0", changelog, StringComparison.Ordinal);
 
-        // Verify Get-ReleaseNotes.ps1 extracts the v1.8.1 changelog section cleanly
+        // Verify Get-ReleaseNotes.ps1 extracts the v1.8.2 changelog section cleanly
         string notesScript = Path.Combine(repoRoot, "scripts", "Get-ReleaseNotes.ps1");
         var psi = new System.Diagnostics.ProcessStartInfo("pwsh")
         {
@@ -3545,7 +3545,7 @@ public sealed class Win11CompatibilityMatrixTests
         psi.ArgumentList.Add("-File");
         psi.ArgumentList.Add(notesScript);
         psi.ArgumentList.Add("-Tag");
-        psi.ArgumentList.Add("v1.8.1");
+        psi.ArgumentList.Add("v1.8.2");
 
         using var proc = System.Diagnostics.Process.Start(psi);
         Assert.NotNull(proc);
@@ -3553,9 +3553,9 @@ public sealed class Win11CompatibilityMatrixTests
         string notesErr = proc.StandardError.ReadToEnd();
         proc.WaitForExit();
         Assert.True(proc.ExitCode == 0, $"Get-ReleaseNotes.ps1 failed ({proc.ExitCode}): {notesErr}");
-        Assert.Contains("## MatrixCalmonical v1.8.1", notesOut, StringComparison.Ordinal);
-        Assert.Contains("signpath-artifact-config.xml", notesOut, StringComparison.Ordinal);
-        Assert.Contains("compare/v1.8.0...v1.8.1", notesOut, StringComparison.Ordinal);
+        Assert.Contains("## MatrixCalmonical v1.8.2", notesOut, StringComparison.Ordinal);
+        Assert.Contains("install.ps1", notesOut, StringComparison.Ordinal);
+        Assert.Contains("compare/v1.8.1...v1.8.2", notesOut, StringComparison.Ordinal);
     }
 
     [Fact]

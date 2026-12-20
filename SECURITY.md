@@ -5,7 +5,7 @@
 | Version | Supported | Target Platform |
 | :--- | :---: | :--- |
 | `1.8.x` | Yes | Windows 11 (`x64` & `ARM64`), macOS (`Apple Silicon` & `Intel`), Linux (`x64` & `ARM64`), Android (`8.0+`), iOS / iPadOS (`15.0+`) |
-| `< 1.8.1` | Upgrade recommended | Windows 11, macOS, Linux, Android, iOS |
+| `< 1.8.2` | Upgrade recommended | Windows 11, macOS, Linux, Android, iOS |
 
 ---
 

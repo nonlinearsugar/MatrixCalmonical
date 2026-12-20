@@ -15,9 +15,9 @@
 
     <ApplicationId>io.github.nonlinearsugar.MatrixCalmonical</ApplicationId>
     <ApplicationTitle>MatrixCalmonical</ApplicationTitle>
-    <ApplicationDisplayVersion>1.8.1</ApplicationDisplayVersion>
-    <ApplicationVersion>181</ApplicationVersion>
-    <Version>1.8.1</Version>
+    <ApplicationDisplayVersion>1.8.2</ApplicationDisplayVersion>
+    <ApplicationVersion>182</ApplicationVersion>
+    <Version>1.8.2</Version>
     <Deterministic>true</Deterministic>
     <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))=/_/MatrixCalmonical</PathMap>
     <Authors>nonlinearsugar</Authors>
