@@ -1,17 +1,17 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
 
 PackageIdentifier: nonlinearsugar.MatrixCalmonical
-PackageVersion: 1.8.0
+PackageVersion: 1.8.1
 InstallerType: portable
 Commands:
 - matrixcalmonical
-ReleaseDate: 2026-12-12
+ReleaseDate: 2026-12-20
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.8.0/MatrixCalmonical-win-x64.scr
-  InstallerSha256: 8DDCC7A26335050E7CE4C34E9C58579F4820D99FD481D8F7D1B06F196E194313
+  InstallerUrl: https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.8.1/MatrixCalmonical-win-x64.scr
+  InstallerSha256: D839B3F30607299E3C0A397394EA571C15FCB03F3B5E6D7BB793ACAC9CE1B5A9
 - Architecture: arm64
-  InstallerUrl: https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.8.0/MatrixCalmonical-win-arm64.scr
-  InstallerSha256: AFDB046C6FF659071523ADE72D017A38936C8262A9AE037A419CD30737AFE25B
+  InstallerUrl: https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v1.8.1/MatrixCalmonical-win-arm64.scr
+  InstallerSha256: EA0753A02396C8308E52BDA11788CB54FE94E651099E3149AE52133780F386D5
 ManifestType: installer
 ManifestVersion: 1.12.0

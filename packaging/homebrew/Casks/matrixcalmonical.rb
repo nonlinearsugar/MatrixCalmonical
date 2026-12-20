@@ -1,9 +1,9 @@
 cask "matrixcalmonical" do
   arch arm: "arm64", intel: "x64"
 
-  version "1.8.0"
-  sha256 arm:   "c53ea60bb10e428b7c416535c128e9d8a2e8c58ef4b459dc69ba317be49651d1",
-         intel: "2511fa104ecfb59f6110161939bf48225b94941acb0f0f92b14bf5ecd83a0fd3"
+  version "1.8.1"
+  sha256 arm:   "bf0b555d9fcf08b5fc900d51080ffc5ee279f194fa209f2ab56be06ee5ed4ea1",
+         intel: "1f28a936c08702333a9b788dd22b7749a9002975d1b310a15c1a8ca260c10937"
 
   url "https://github.com/nonlinearsugar/MatrixCalmonical/releases/download/v#{version}/MatrixCalmonical-macos-#{arch}.tar.gz",
       verified: "github.com/nonlinearsugar/MatrixCalmonical/"
